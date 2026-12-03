@@ -1,0 +1,14 @@
+// HUD / in-car screen pixel shader: vertex color times the font atlas alpha.
+void main
+(
+    float2 uv    : TEXCOORD0,
+    float4 color : TEXCOORD1,
+
+    uniform sampler2D fontTex,
+
+    out float4 oColor : COLOR
+)
+{
+    float a = tex2D(fontTex, uv).a;
+    oColor = float4(color.rgb, color.a * a);
+}

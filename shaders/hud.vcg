@@ -1,0 +1,18 @@
+// HUD / in-car screen vertex shader: 2D canvas pixels -> clip space via one matrix.
+void main
+(
+    float2 position : POSITION,
+    float2 texcoord : TEXCOORD0,
+    float4 color    : COLOR,
+
+    uniform float4x4 mvp,
+
+    out float4 oPosition : POSITION,
+    out float2 oUv       : TEXCOORD0,
+    out float4 oColor    : TEXCOORD1
+)
+{
+    oPosition = mul(mvp, float4(position, 0.0f, 1.0f));
+    oUv = texcoord;
+    oColor = color;
+}

@@ -1,0 +1,8 @@
+build/
+preview/
+shaders/compiled/
+*.elf
+*.self
+*.pkg
+*.map
+*.o

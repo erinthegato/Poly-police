@@ -1,0 +1,150 @@
+// Poly Police - PS3 entry point.
+// Reads the controller, runs the game simulation, renders, and streams audio.
+#include <stdio.h>
+#include <string.h>
+#include <malloc.h>
+#include <ppu-types.h>
+#include <sys/process.h>
+#include <sysutil/sysutil.h>
+#include <io/pad.h>
+#include <audio/audio.h>
+#include <lv2/systime.h>
+
+#include "../../game/Game.h"
+#include "../../game/Audio.h"
+#include "../../render/Scene.h"
+#include "Renderer.h"
+
+SYS_PROCESS_PARAM(1001, 0x100000);
+
+static volatile bool running = true;
+
+// Big objects live in static memory, not on the stack.
+static Game game;
+static MeshLibrary meshes;
+static Scene scene;
+static Renderer renderer;
+static AudioMixer mixer;
+
+extern "C" {
+static void onSysutilEvent(u64 status, u64 param, void* user) {
+    (void)param; (void)user;
+    if (status == SYSUTIL_EXIT_GAME) running = false;
+}
+}
+
+// ------------------------------------------------------------------ controller
+static float stickAxis(unsigned int raw) {
+    float v = ((float)raw - 128.0f) / 127.0f;
+    if (v > -0.12f && v < 0.12f) return 0.0f;       // dead zone
+    return clampf(v, -1.0f, 1.0f);
+}
+
+static padData lastPad;
+static bool havePad = false;
+
+static void readInput(Input& in) {
+    padInfo info;
+    ioPadGetInfo(&info);
+    if (info.status[0]) {
+        padData d;
+        // ioPadGetData only returns new data when something changed; keep the last state otherwise.
+        if (ioPadGetData(0, &d) == 0 && d.len > 0) { lastPad = d; havePad = true; }
+    } else {
+        havePad = false;
+    }
+    in.clear();
+    if (!havePad) return;
+    const padData& p = lastPad;
+    in.lx = stickAxis(p.ANA_L_H);
+    in.ly = stickAxis(p.ANA_L_V);
+    in.rx = stickAxis(p.ANA_R_H);
+    in.ry = stickAxis(p.ANA_R_V);
+    // Pressure-sensitive triggers when available, digital otherwise.
+    in.r2 = p.PRE_R2 > 0 ? p.PRE_R2 / 255.0f : (p.BTN_R2 ? 1.0f : 0.0f);
+    in.l2 = p.PRE_L2 > 0 ? p.PRE_L2 / 255.0f : (p.BTN_L2 ? 1.0f : 0.0f);
+    in.cross = p.BTN_CROSS; in.circle = p.BTN_CIRCLE; in.square = p.BTN_SQUARE; in.triangle = p.BTN_TRIANGLE;
+    in.l1 = p.BTN_L1; in.r1 = p.BTN_R1; in.l3 = p.BTN_L3; in.r3 = p.BTN_R3;
+    in.up = p.BTN_UP; in.down = p.BTN_DOWN; in.left = p.BTN_LEFT; in.right = p.BTN_RIGHT;
+    in.start = p.BTN_START; in.select = p.BTN_SELECT;
+}
+
+// ------------------------------------------------------------------ audio
+static u32 audioPort;
+static audioPortConfig audioConfig;
+static bool audioOk = false;
+static u32 audioWriteBlock = 1;
+static float mixBuffer[AUDIO_BLOCK_SAMPLES * 2];
+
+static void initAudio() {
+    if (audioInit() != 0) return;
+    audioPortParam params;
+    memset(&params, 0, sizeof(params));
+    params.numChannels = AUDIO_PORT_2CH;
+    params.numBlocks = AUDIO_BLOCK_16;
+    params.attrib = 0;
+    params.level = 1.0f;
+    if (audioPortOpen(&params, &audioPort) != 0) return;
+    if (audioGetPortConfig(audioPort, &audioConfig) != 0) return;
+    audioPortStart(audioPort);
+    audioOk = true;
+}
+
+// Keep a few blocks queued ahead of the hardware read position.
+static void pumpAudio() {
+    if (!audioOk) return;
+    const u32 blocks = (u32)audioConfig.numBlocks;
+    u64 readBlock = *(volatile u64*)(u64)audioConfig.readIndex;
+    float* start = (float*)(u64)audioConfig.audioDataStart;
+    for (int guard = 0; guard < 8; ++guard) {
+        u32 ahead = (audioWriteBlock + blocks - (u32)readBlock) % blocks;
+        if (ahead >= 6 || audioWriteBlock == readBlock) break;
+        mixer.render(mixBuffer, AUDIO_BLOCK_SAMPLES);
+        memcpy(start + audioWriteBlock * AUDIO_BLOCK_SAMPLES * 2, mixBuffer, sizeof(mixBuffer));
+        audioWriteBlock = (audioWriteBlock + 1) % blocks;
+    }
+}
+
+static void shutdownAudio() {
+    if (!audioOk) return;
+    audioPortStop(audioPort);
+    audioPortClose(audioPort);
+    audioQuit();
+}
+
+// ------------------------------------------------------------------ main
+int main(int argc, const char* argv[]) {
+    (void)argc; (void)argv;
+    printf("Poly Police starting\n");
+    if (!renderer.init()) return 1;
+    ioPadInit(7);
+    ioPadSetPortSetting(0, PAD_SETTINGS_PRESS_ON);   // pressure-sensitive R2/L2 throttle
+    sysUtilRegisterCallback(0, onSysutilEvent, NULL);
+    initAudio();
+
+    game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
+    meshes.build(game.world);
+    renderer.upload(meshes);
+
+    s64 last = sysGetSystemTime();
+    Input input;
+    while (running) {
+        sysUtilCheckCallback();
+        s64 now = sysGetSystemTime();
+        float dt = (float)(now - last) / 1000000.0f;
+        last = now;
+
+        readInput(input);
+        game.update(input, dt);
+        mixer.update(game);
+        scene.build(game, meshes, renderer.aspect());
+        renderer.draw(scene, game.cullFlip);
+        pumpAudio();
+        renderer.flip();
+        pumpAudio();
+    }
+    shutdownAudio();
+    renderer.shutdown();
+    ioPadEnd();
+    return 0;
+}

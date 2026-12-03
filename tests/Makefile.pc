@@ -1,0 +1,32 @@
+# PC builds for development (no PS3 needed):
+#   make -f tests/Makefile.pc test      gameplay + rendering checks
+#   make -f tests/Makefile.pc preview   CPU-rendered screenshots into ./preview/
+CXX ?= g++
+CXXFLAGS ?= -std=c++11 -O2 -g -Wall -Wextra
+GAME := $(wildcard source/game/*.cpp)
+RENDER := source/render/Mesh.cpp source/render/Scene.cpp
+
+.PHONY: test preview clean
+test: build/pc_tests build/pc_render
+	./build/pc_tests
+	./build/pc_render
+
+build/pc_tests: tests/test_main.cpp $(GAME) | build
+	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $@ tests/test_main.cpp $(GAME) -lm
+
+build/pc_render: tests/test_render.cpp $(GAME) $(RENDER) | build
+	$(CXX) $(CXXFLAGS) -o $@ tests/test_render.cpp $(GAME) $(RENDER) -lm
+
+build/softrender: tests/softrender.cpp $(GAME) $(RENDER) | build
+	$(CXX) $(CXXFLAGS) -o $@ tests/softrender.cpp $(GAME) $(RENDER) -lm
+
+preview: build/softrender
+	mkdir -p preview
+	./build/softrender preview
+	@echo "Screenshots in ./preview (PPM format)"
+
+build:
+	mkdir -p build
+
+clean:
+	rm -rf build preview

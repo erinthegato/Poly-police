@@ -1,0 +1,104 @@
+// Turns the game state into lists of things to draw: 3D objects, the car interior,
+// the in-car screens (CAD laptop, gauges, radar, GPS, light controller) and a
+// minimal 2D overlay. Platform independent: the PS3 renderer just walks these lists.
+#pragma once
+#include "../core/Math.h"
+#include "Mesh.h"
+
+class Game;
+
+enum DrawPass {
+    PASS_SKY = 0,     // drawn first, no depth writes
+    PASS_OPAQUE,      // the world
+    PASS_BLEND,       // shadows, smoke (alpha blended, no depth writes)
+    PASS_INTERIOR     // car cabin: depth is cleared first, uses its own near plane
+};
+
+struct DrawItem {
+    int mesh;
+    int pass;
+    Mat4 model;
+    float tint[4];    // paint / clothing color, alpha for blended items
+    float flash[4];   // x red bar, y blue bar, z headlights/lamps, w brake lights (people: skin color)
+};
+
+struct HudVertex { float x, y, u, v; uint8_t r, g, b, a; };
+
+// A group of 2D quads drawn with one transform: either the flat overlay, or one
+// of the physical screens inside the car (projected into 3D, depth tested).
+struct Canvas {
+    Mat4 mvp;         // canvas pixels -> clip space
+    int quadStart, quadCount;
+    bool depthTest;
+    bool interior;    // uses the interior depth range
+};
+
+struct Lighting {
+    Vec3 sunDir;      // direction TOWARD the sun
+    Vec3 sunColor, skyColor, horizonColor, groundColor, fogColor;
+    float fogStart, fogRange, fogMax;
+    float night;      // 0 = day, 1 = full night
+};
+
+class Scene {
+public:
+    static const int MAX_ITEMS = 1600;
+    static const int MAX_HUD_QUADS = 4000;
+    static const int MAX_CANVASES = 8;
+    static constexpr float HUD_W = 1280.0f, HUD_H = 720.0f;
+
+    Scene();
+    void build(const Game& game, const MeshLibrary& lib, float aspect);
+
+    DrawItem items[MAX_ITEMS];
+    int itemCount;
+    HudVertex hud[MAX_HUD_QUADS * 4];
+    int hudQuadCount;
+    Canvas canvases[MAX_CANVASES];
+    int canvasCount;
+    Mat4 view, proj, viewProj;
+    Mat4 projInterior, viewProjInterior;
+    bool interiorVisible;
+    Vec3 eye;
+    Lighting light;
+    int culledChunks, drawnChunks;
+
+    // 2D drawing into the current canvas (pixels; y goes down).
+    void rect(float x, float y, float w, float h, uint32_t rgba);
+    void quad4(const float xs[4], const float ys[4], uint32_t rgba);
+    float text(float x, float y, const char* s, float scale, uint32_t rgba);
+    float textWidth(const char* s, float scale) const;
+    void textShadow(float x, float y, const char* s, float scale, uint32_t rgba);
+    int textWrapped(float x, float y, const char* s, float scale, float maxW, float lineH, uint32_t rgba, int maxLines);
+
+private:
+    DrawItem* add(int mesh, int pass, const Mat4& m);
+    bool visible(const Vec3& center, float radius) const;
+    void computeLighting(const Game& g);
+    void addVehicles(const Game& g);
+    void addPeds(const Game& g);
+    void addInterior(const Game& g);
+    void beginCanvas(const Mat4& mvp, bool depthTest, bool interior);
+    void endCanvas();
+    void setClip(float x, float y, float w, float h) { clipOn = true; clipX = x; clipY = y; clipW = w; clipH = h; }
+    void clearClip() { clipOn = false; }
+
+    // In-car screens
+    void drawCad(const Game& g, float w, float h);
+    void drawCluster(const Game& g, float w, float h);
+    void drawRadar(const Game& g, float w, float h);
+    void drawGps(const Game& g, float w, float h);
+    void drawConsole(const Game& g, float w, float h);
+    // Flat overlay (kept to the minimum)
+    void drawOverlay(const Game& g);
+    void drawMenu(const Game& g);
+
+    float planes[6][4];
+    Mat4 carBody;   // the player's car body transform (for the cabin)
+    bool clipOn;
+    float clipX, clipY, clipW, clipH;
+};
+
+inline uint32_t RGBA(int r, int g, int b, int a = 255) {
+    return ((uint32_t)r << 24) | ((uint32_t)g << 16) | ((uint32_t)b << 8) | (uint32_t)a;
+}

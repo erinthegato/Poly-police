@@ -1,0 +1,312 @@
+// The whole game simulation. It never touches PS3 hardware directly, so it can be
+// tested on a PC (see tests/). The PS3 code only feeds it Input and draws its state.
+#pragma once
+#include "../core/Math.h"
+#include "World.h"
+#include "Vehicle.h"
+#include "Profile.h"
+
+// ---------------------------------------------------------------- input
+struct Input {
+    float lx, ly;   // left stick, -1..1 (ly = -1 is pushed up/forward)
+    float rx, ry;   // right stick
+    float r2, l2;   // analog triggers 0..1
+    bool cross, circle, square, triangle;
+    bool l1, r1, l3, r3;
+    bool up, down, left, right;
+    bool start, select;
+    Input() { clear(); }
+    void clear();
+};
+
+// ---------------------------------------------------------------- people
+enum PedState {
+    PED_NONE = 0,
+    PED_IN_VEHICLE,
+    PED_STANDING,       // waiting next to their car during a stop
+    PED_WALK_TO_CAR,    // walking back to their car to leave
+    PED_FLEEING,        // running from police
+    PED_HANDS_UP,       // surrendering
+    PED_TACKLED,        // on the ground after a tackle
+    PED_CUFFED,         // handcuffed, follows the officer
+    PED_IN_CUSTODY,     // in the back of the police car
+    PED_LOITER,         // standing around (callout suspect on foot)
+    PED_KNOCKED         // hit by a car: falls, slides, then gets back up
+};
+
+struct Ped {
+    bool active;
+    bool isPlayer;
+    bool isCop;
+    Vec2 pos;
+    float heading;
+    Vec2 vel;
+    int state;
+    float stateTimer;
+    int vehicle;          // vehicle index while inside one
+    int homeCar;          // the car this person drives (to walk back to)
+    float animPhase;      // walk cycle
+    float stamina;        // running from police drains this
+    bool resisted;        // fled or fought: arrest is justified
+    bool arrestJustified; // decided when the cuffs go on
+    int prevState;        // state to return to after being knocked down
+    Vec2 fallDir;         // direction they were thrown
+    float turnRate;       // for leaning into turns
+    float lookYaw;        // head turn relative to the body (animation)
+    uint8_t shirt[3], pants[3], skin[3];
+    Profile profile;
+};
+
+// ---------------------------------------------------------------- AI driving
+enum DriveMode {
+    DRIVE_NONE = 0,
+    DRIVE_CRUISE,     // normal traffic
+    DRIVE_YIELD,      // moving to the curb for a siren
+    DRIVE_PULL_OVER,  // being pulled over
+    DRIVE_STOPPED,    // stopped at the curb, engine idle
+    DRIVE_FLEE,       // evading police
+    DRIVE_CHASE,      // police backup chasing a suspect
+    DRIVE_PARKED      // abandoned / empty
+};
+
+struct AiDriver {
+    int mode;
+    Node from, to, next;
+    float laneOffset;      // current sideways offset from road center (right is positive)
+    float targetOffset;
+    float cruiseSpeed;
+    float timer;
+    float stuckTimer;
+    float reverseTimer;
+    float yieldTimer;
+    float waitTimer;
+    int chaseTarget;       // vehicle index for DRIVE_CHASE
+    bool drunk;
+    float weavePhase;
+};
+
+// ---------------------------------------------------------------- UI
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE };
+
+enum MenuAction {
+    ACT_NONE = 0,
+    ACT_ASK_ID, ACT_RUN_ID, ACT_RUN_PLATE, ACT_BREATH, ACT_ORDER_OUT, ACT_SEARCH,
+    ACT_CITE, ACT_ARREST, ACT_WARN, ACT_CLOSE,
+    ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
+    ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL
+};
+
+struct MenuItem { char text[64]; int action; bool enabled; };
+
+struct Menu {
+    int id;
+    char title[64];
+    MenuItem items[12];
+    int count;
+    int selected;
+};
+
+struct Notice {
+    char text[112];
+    float time;      // seconds left on screen
+    int kind;        // 0 = info, 1 = dispatch radio, 2 = good, 3 = bad, 4 = dialogue
+};
+
+enum CalloutType { CALLOUT_NONE = 0, CALLOUT_DUI, CALLOUT_STOLEN, CALLOUT_WANTED, CALLOUT_TYPES };
+enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
+
+// ---------------------------------------------------------------- CAD (in-car computer)
+enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_TABS };
+enum UnitStatus { UNIT_AVAILABLE = 0, UNIT_ENROUTE, UNIT_ONSCENE, UNIT_PURSUIT, UNIT_TRANSPORT };
+
+struct CadPerson {
+    bool valid;
+    char name[40];
+    int age;
+    int license;
+    int warrant;
+    int minutes;      // when the query came back (game clock)
+};
+
+struct CadVehicle {
+    bool valid;
+    char plate[8];
+    char description[40];   // "Red Sedan"
+    char owner[40];
+    bool registrationExpired;
+    bool stolen;
+    int minutes;
+};
+
+struct CadLogEntry {
+    int minutes;
+    int kind;               // 0 = info, 1 = good, 2 = alert
+    char text[60];
+};
+
+enum StopStage { STOP_NONE = 0, STOP_SIGNALING, STOP_STOPPED };
+
+// Things the audio code should react to this frame.
+struct GameEvents {
+    int radioChirps;     // dispatch radio beeps
+    int doorSlams;
+    int cuffs;
+    int tackles;
+    float crash;         // biggest crash impact this frame
+    void clear() { radioChirps = doorSlams = cuffs = tackles = 0; crash = 0.0f; }
+};
+
+class Game {
+public:
+    static const int MAX_VEHICLES = 40;
+    static const int MAX_PEDS = 48;
+    static const int MAX_NOTICES = 6;
+    static const int TRAFFIC_TARGET = 18;
+    static constexpr float SPEED_LIMIT = 11.2f;  // 25 mph in m/s
+    static constexpr float STEP = 1.0f / 60.0f;
+
+    Game();
+    void init(uint32_t seed);
+    // Advance the game by 'dt' seconds (internally uses fixed 60 Hz steps).
+    void update(const Input& in, float dt);
+
+    // ---- state the renderer and tests read
+    World world;
+    Vehicle vehicles[MAX_VEHICLES];
+    AiDriver ai[MAX_VEHICLES];
+    Ped peds[MAX_PEDS];
+    int playerPed;
+    int playerCar;
+
+    Vec3 camPos, camTarget;
+    float camYaw, camPitch, camDist;
+    float camOrbit;              // in the car: look offset from straight ahead
+    float camRoll;               // head tilt (falls, g-forces)
+    float headBob;               // walking bob phase
+    Vec3 camUp() const;
+
+    // police work
+    int stopVehicle, stopPed, stopStage;
+    float stopTimer;
+    float fleeTimer;             // >0 means the stopped driver will bolt when it hits 0
+    bool pursuit;
+    int pursuitVehicle, pursuitPed;
+    float lostTimer;
+    int custodyPed;              // suspect walking with the player or sitting in the car
+    int backupCount;
+    float radioWait;             // dispatch is checking something
+    int radioPending;            // which check (ACT_RUN_ID / ACT_RUN_PLATE)
+    float cuffProgress;
+
+    // callouts
+    int calloutState, calloutType;
+    Vec2 calloutPos;
+    float calloutTimer, nextCalloutIn;
+    int calloutVehicle, calloutPed;
+    bool calloutSpotted;
+
+    bool cullFlip;               // graphics option: flip which triangle side is culled
+
+    // CAD
+    bool cadOpen;
+    int cadTab;
+    int incidentNumber;         // current/last incident number
+    int callPriority;           // 1 = emergency, 2 = urgent, 3 = routine
+    char callNarrative[2][60];  // what the caller reported
+    CadPerson cadPerson;
+    CadVehicle cadVehicle;
+    static const int CAD_LOG_SIZE = 9;
+    CadLogEntry cadLog[CAD_LOG_SIZE];   // newest first
+    int cadLogCount;
+    int unitStatus() const;
+    int gameMinutes() const { return 16 * 60 + 30 + (int)(clock / 30.0f); }  // starts 4:30 PM, 1 real min = 2 game min
+    void addCadLog(int kind, const char* fmt, ...);
+
+    // UI
+    Menu menu;
+    Notice notices[MAX_NOTICES];
+    char objective[112];
+    char prompt[80];
+    char subtitle[112];
+    float subtitleTime;
+    bool hasWaypoint;
+    Vec2 waypoint;
+    float radarSpeed;            // speed of the car ahead (shown when locking on)
+    int radarTarget;
+
+    // stats
+    int score, arrests, citations, warnings, mistakes, escapes;
+    float clock;                 // seconds since start
+    GameEvents events;
+    Rng rng;
+
+    // helpers used by tests and renderer
+    bool playerInCar() const { return peds[playerPed].vehicle >= 0; }
+    Vec2 playerPos() const;
+    void notice(int kind, const char* fmt, ...);
+    void say(const char* fmt, ...);  // dialogue subtitle
+
+private:
+    Input prevInput, cur;
+    bool inputEaten;   // a UI used this frame's button press
+    float accumulator;
+
+    bool pressed(bool Input::*b) const { return (cur.*b) && !(prevInput.*b); }
+    void step(float dt);
+
+    // Game.cpp
+    void updatePlayerOnFoot(float dt);
+    void updatePlayerInCar(float dt);
+    void updateCamera(float dt);
+    void updateNotices(float dt);
+    void tryEnterOrExit();
+    int spawnPed(const Vec2& pos, float heading, float crimeLevel);
+    int spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver);
+    void despawnVehicle(int v);
+    void manageTraffic(float dt);
+    bool isInvolved(int v) const;
+    void randomCivilianLook(Ped& p);
+    void makePlate(char* out);
+
+    // Traffic.cpp
+    void initAiOnLane(int v, const Node& from, const Node& to);
+    Node pickNextNode(int v, const Node& from, const Node& to);
+    void updateAi(int v, float dt);
+    void steerToward(int v, const Vec2& target, float targetSpeed, float dt);
+
+    // Peds.cpp
+    void updatePeds(float dt);
+    void movePed(Ped& p, const Vec2& wish, float speed, float dt);
+    void exitVehicle(int pedIdx);
+    void enterVehicleAsDriver(int pedIdx, int v);
+
+    // Police.cpp
+    void updatePolice(float dt);
+    void beginTrafficStop(int v);
+    void startPursuit(int v, int pedIdx);
+    void endPursuit(bool caught);
+    void endStop();
+    void openStopMenu();
+    void openRadioMenu();
+    void openPauseMenu();
+    void rebuildStopMenu();
+    void handleMenu();
+    void doAction(int action);
+    void resolveStop(int action);
+    void bookSuspect();
+    void updateFootChase(float dt);
+    void updateCallouts(float dt);
+    void offerCallout();
+    void startCallout();
+    void endCallout(const char* reason);
+    int findTargetAhead() const;
+    int stopTargetPed() const;
+    Vec2 interactPoint() const;
+    void addMenuItem(const char* text, int action, bool enabled);
+    void spawnBackup();
+    void updateCad();
+    void cadRunPlate(int v);
+};
+
+const char* modelName(int model);
+void colorName(const uint8_t c[3], char* out, int size);

@@ -1,0 +1,97 @@
+name: Build PS3 package
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # Gameplay + rendering checks on a normal Linux runner (no PS3 needed).
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run gameplay and render tests
+        run: make -f tests/Makefile.pc test
+      - name: Render preview screenshots
+        run: |
+          make -f tests/Makefile.pc preview
+          python3 -m pip install --quiet pillow
+          python3 -c "import glob; from PIL import Image; [Image.open(p).save(p[:-4] + '.png') for p in glob.glob('preview/*.ppm')]"
+          rm preview/*.ppm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-screenshots
+          path: preview/
+
+  # Compile the Cg shaders with PSL1GHT's cgcomp (needs NVIDIA's Cg toolkit).
+  shaders:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install NVIDIA Cg toolkit
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nvidia-cg-toolkit
+      - name: Build cgcomp
+        run: |
+          git clone --depth 1 https://github.com/ps3dev/PSL1GHT.git /tmp/psl1ght
+          make -C /tmp/psl1ght/tools/cgcomp
+          ls -l /tmp/psl1ght/tools/cgcomp/cgcomp
+      - name: Compile shaders
+        run: |
+          mkdir -p shaders/compiled
+          for f in shaders/*.vcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -v "$f" "shaders/compiled/$(basename "${f%.vcg}").vpo"; done
+          for f in shaders/*.fcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -f "$f" "shaders/compiled/$(basename "${f%.fcg}").fpo"; done
+          ls -l shaders/compiled
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiled-shaders
+          path: shaders/compiled/
+
+  # Build the PS3 executable and installable .pkg inside a PS3 toolchain container.
+  ps3:
+    needs: shaders
+    runs-on: ubuntu-24.04
+    container: hldtux/ps3dev:latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: compiled-shaders
+          path: shaders/compiled
+      - name: Build
+        run: |
+          export PS3DEV=/usr/local/ps3dev
+          export PSL1GHT=$PS3DEV
+          export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
+          make pkg
+          ls -l *.self *.pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polypolice-ps3
+          path: |
+            polypolice.pkg
+            polypolice.gnpdrm.pkg
+            polypolice.self
+
+  # Every push to main updates a "latest" pre-release with the newest package.
+  release:
+    needs: [test, ps3]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: polypolice-ps3
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest build
+          prerelease: true
+          files: |
+            polypolice.pkg
+            polypolice.self

@@ -1,0 +1,79 @@
+// World pixel shader: sun + sky lighting, glossy paint and glass with sky
+// reflections (Fresnel), procedural building windows, emissive lights, distance haze.
+// Materials are decoded per vertex in world.vcg to keep this shader short.
+void main
+(
+    float3 world    : TEXCOORD0,
+    float3 normal   : TEXCOORD1,
+    float2 uv       : TEXCOORD2,
+    float4 base     : TEXCOORD3,
+    float4 emissive : TEXCOORD4,
+    float4 params   : TEXCOORD5,
+
+    uniform float3 sunDir,
+    uniform float3 sunColor,
+    uniform float3 skyColor,
+    uniform float3 horizonColor,
+    uniform float3 groundColor,
+    uniform float3 fogColor,
+    uniform float4 fogParams,   // x = start, y = 1/range, z = max amount, w = night (0..1)
+    uniform float3 eyePos,
+
+    out float4 oColor : COLOR
+)
+{
+    float kind = params.w;
+    float3 V = normalize(eyePos - world);
+
+    // Special kinds: shadow, sky, unlit glow
+    if (kind > 3.5f) {
+        if (kind > 5.5f) { oColor = float4(emissive.rgb, base.a); return; }
+        if (kind > 4.5f) { oColor = float4(0.0f, 0.0f, 0.0f, base.a); return; }
+        float3 dir = -V;
+        float g = saturate(dot(dir, sunDir));
+        g *= g; g *= g; g *= g; g *= g; g *= g * g * g;
+        float3 sky = lerp(horizonColor, skyColor, saturate(dir.y * 2.2f));
+        oColor = float4(sky + sunColor * g * 0.6f, 1.0f);
+        return;
+    }
+
+    half3 albedo = (half3)base.rgb;
+    half3 emis = (half3)emissive.rgb;
+    float spec = params.x, shininess = params.y, reflectAmt = params.z;
+
+    // Building facades: windows from wall UVs (meters)
+    if (kind > 0.5f) {
+        float2 cell = kind > 2.5f ? float2(1.6f, 3.4f) : (kind > 1.5f ? float2(3.2f, 4.6f) : float2(3.2f, 3.4f));
+        float2 f = frac(uv / cell);
+        float2 lo = kind > 2.5f ? float2(0.06f, 0.08f) : (kind > 1.5f ? float2(0.1f, 0.05f) : float2(0.22f, 0.25f));
+        float2 hi = kind > 2.5f ? float2(1.0f, 1.0f) : (kind > 1.5f ? float2(0.9f, 0.75f) : float2(0.78f, 0.85f));
+        if (all(f > lo) && all(f < hi)) {
+            float h = frac(dot(floor(uv / cell), float2(0.618034f, 0.414214f)) * 7.123f);
+            albedo = half3(0.08h, 0.10h, 0.13h) + half3(0.05h, 0.05h, 0.04h) * (half)h;
+            spec = 0.8f; shininess = 50.0f; reflectAmt = 0.5f;
+            if (h > 0.55f) emis += half3(0.9h, 0.75h, 0.45h) * (half)fogParams.w;   // lit rooms at night
+        }
+    }
+
+    float3 N = normalize(normal);
+    float ndl = saturate(dot(N, sunDir));
+    float3 H = normalize(sunDir + V);
+    float s = pow(saturate(dot(N, H)), shininess) * spec;
+    half3 ambient = lerp((half3)groundColor, (half3)skyColor, (half)(N.y * 0.5f + 0.5f));
+    half3 c = albedo * ((half3)sunColor * (half)ndl + ambient * 0.9h) + (half3)sunColor * (half)s + emis;
+
+    if (reflectAmt > 0.0f) {
+        half ff = 1.0h - (half)saturate(dot(N, V));
+        half f2 = ff * ff;
+        half fres = 0.04h + 0.96h * f2 * f2 * ff;
+        float ry = 2.0f * dot(N, V) * N.y - V.y;
+        half3 env = lerp((half3)horizonColor, (half3)skyColor, (half)saturate(ry * 2.0f));
+        c = lerp(c, env, fres * (half)reflectAmt);
+    }
+
+    float dist = length(world - eyePos);
+    half fog = (half)(saturate((dist - fogParams.x) * fogParams.y) * fogParams.z);
+    c = lerp(c, (half3)fogColor, fog);
+    c = c / (1.0h + c * 0.12h);
+    oColor = float4((float3)c, base.a);
+}

@@ -1,0 +1,69 @@
+// World vertex shader. Besides transforming geometry, it decodes the material
+// (stored in vertex alpha, see Material in source/render/Mesh.h) once per vertex,
+// so the pixel shader stays short and fast on the RSX.
+void main
+(
+    float3 position : POSITION,
+    float3 normal   : NORMAL,
+    float2 texcoord : TEXCOORD0,
+    float4 color    : COLOR,
+
+    uniform float4x4 mvp,     // model -> clip space
+    uniform float4x4 model,   // model -> world space
+    uniform float4 tint,      // paint / clothing color (+ alpha)
+    uniform float4 flash,     // x red bar, y blue bar, z headlights/lamps, w brake lights (people: skin color)
+
+    out float4 oPosition : POSITION,
+    out float3 oWorld    : TEXCOORD0,
+    out float3 oNormal   : TEXCOORD1,
+    out float2 oUv       : TEXCOORD2,
+    out float4 oBase     : TEXCOORD3,   // rgb albedo, a = output alpha
+    out float4 oEmissive : TEXCOORD4,   // rgb emissive
+    out float4 oParams   : TEXCOORD5    // x specular, y shininess, z reflection, w kind
+)
+{
+    float4 p = float4(position, 1.0f);
+    oPosition = mul(mvp, p);
+    oWorld = mul(model, p).xyz;
+    oNormal = mul((float3x3)model, normal);
+    oUv = texcoord;
+
+    float mat = color.a * 255.0f;
+    float3 base = color.rgb;
+    float3 emissive = float3(0.0f, 0.0f, 0.0f);
+    float alpha = tint.a;
+    // kind: 0 lit, 1 punched windows, 2 shop windows, 3 glass tower, 4 sky, 5 shadow, 6 unlit glow
+    float4 params = float4(0.15f, 16.0f, 0.0f, 0.0f);
+
+    if (mat < 12.0f) {                       // blob shadow: red channel = softness
+        params.w = 5.0f;
+        alpha = color.r * tint.a;
+    } else if (mat < 25.0f) {                // sky
+        params.w = 4.0f;
+    } else if (mat > 55.0f && mat < 135.0f) {
+        float k = 1.0f;
+        if (mat < 65.0f) k = flash.y;
+        else if (mat < 85.0f) k = flash.x;
+        else if (mat < 115.0f) k = max(flash.w, 0.15f);
+        else if (mat < 125.0f) k = flash.z;
+        if (mat > 125.0f) {
+            params.w = 6.0f;
+            emissive = base * tint.rgb * 1.2f;
+        } else {
+            emissive = base * (0.25f + k);
+            base *= 0.2f;
+        }
+    } else if (mat > 155.0f && mat < 175.0f) {
+        params.w = mat > 168.0f ? 3.0f : (mat > 163.0f ? 2.0f : 1.0f);
+    } else if (mat > 195.0f && mat < 215.0f) {   // glass, water
+        params.xyz = float3(0.9f, 64.0f, 0.8f);
+    } else if (mat > 228.0f && mat < 232.0f) {   // skin
+        base *= flash.rgb;
+    } else if (mat > 238.0f && mat < 242.0f) {   // paint / clothing
+        base *= tint.rgb;
+        params.xyz = float3(0.55f, 40.0f, 0.45f);
+    }
+    oBase = float4(base, alpha);
+    oEmissive = float4(emissive, 0.0f);
+    oParams = params;
+}

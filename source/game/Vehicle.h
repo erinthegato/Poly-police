@@ -1,0 +1,89 @@
+// Car physics: a "bicycle model" with tire slip, so cars grip, slide and spin realistically.
+#pragma once
+#include "../core/Math.h"
+
+class World;
+
+enum VehicleModel {
+    MODEL_POLICE = 0,   // police interceptor sedan
+    MODEL_SEDAN,
+    MODEL_TAXI,
+    MODEL_SUV,
+    MODEL_VAN,
+    MODEL_COUNT
+};
+
+struct VehicleSpec {
+    const char* name;
+    float mass;          // kg
+    float length, width, height;
+    float wheelbase;
+    float engineForce;   // N at standstill
+    float topSpeed;      // m/s
+    float brakeForce;    // N
+    float grip;          // tire friction multiplier
+    float steerMax;      // radians
+};
+
+const VehicleSpec& vehicleSpec(int model);
+
+enum SirenMode { SIREN_OFF = 0, SIREN_WAIL, SIREN_YELP };
+
+struct VehicleControls {
+    float throttle;   // 0..1
+    float brake;      // 0..1 (also reverse when nearly stopped)
+    float steer;      // -1 (left) .. 1 (right)
+    bool handbrake;
+    VehicleControls() : throttle(0), brake(0), steer(0), handbrake(false) {}
+};
+
+struct Vehicle {
+    bool active;
+    int model;
+    Vec2 pos;
+    float heading;
+    Vec2 vel;          // world velocity
+    float yawRate;     // radians/s, positive = turning right
+    float steerAngle;  // current front wheel angle
+    float wheelSpin;   // for rendering wheel rotation
+    float bodyRoll, bodyPitch;  // body lean from the suspension (radians)
+    float rollVel, pitchVel;    // suspension spring velocities
+    float accelLong, accelLat;  // measured g-forces (m/s^2), used for weight transfer and camera sway
+    float bounce, bounceVel;    // vertical body motion
+    float health;      // 0..100, at 0 the car is disabled
+    float rpm;         // 0..1 engine sound
+    float skid;        // 0..1 tire screech amount
+    uint8_t color[3];
+    char plate[8];
+
+    // Police equipment
+    bool lightsOn;
+    int siren;
+    bool horn;
+
+    // Who is inside (ped indices, -1 = empty)
+    int driver;
+    int rearPassenger;
+
+    VehicleControls controls;
+    float lastImpact;  // strength of the last crash (for sounds / effects)
+
+    void reset(int model_, const Vec2& p, float heading_);
+    const VehicleSpec& spec() const { return vehicleSpec(model); }
+    Vec2 forward() const { return headingDir(heading); }
+    Vec2 right() const { return headingDir(heading).right(); }
+    float forwardSpeed() const { return vel.dot(forward()); }
+    float speed() const { return vel.len(); }
+    bool disabled() const { return health <= 0.0f; }
+    // Door positions for getting in and out.
+    Vec2 driverDoorPos() const;
+    Vec2 rearDoorPos() const;
+
+    void update(float dt, const World& world);
+    // Two circles approximate the car's body for collisions.
+    void collisionCircles(Vec2 out[2], float* radius) const;
+};
+
+// Pushes two cars apart and applies crash impulses (makes PIT maneuvers possible).
+// Returns impact speed (m/s) or 0 if no contact.
+float collideVehicles(Vehicle& a, Vehicle& b);

@@ -1,0 +1,795 @@
+#include "Scene.h"
+#include "FontData.h"
+#include "../game/Game.h"
+#include <stdio.h>
+#include <string.h>
+
+static const float MPH = 2.23694f;
+
+Scene::Scene() : itemCount(0), hudQuadCount(0), canvasCount(0), interiorVisible(false),
+                 culledChunks(0), drawnChunks(0), clipOn(false), clipX(0), clipY(0), clipW(0), clipH(0) {}
+
+DrawItem* Scene::add(int mesh, int pass, const Mat4& m) {
+    if (itemCount >= MAX_ITEMS) return 0;
+    DrawItem* it = &items[itemCount++];
+    it->mesh = mesh;
+    it->pass = pass;
+    it->model = m;
+    for (int i = 0; i < 4; ++i) { it->tint[i] = 1.0f; it->flash[i] = 0.0f; }
+    return it;
+}
+
+bool Scene::visible(const Vec3& c, float r) const {
+    for (int i = 0; i < 6; ++i)
+        if (planes[i][0] * c.x + planes[i][1] * c.y + planes[i][2] * c.z + planes[i][3] < -r) return false;
+    return true;
+}
+
+static void setColor(float* out, const uint8_t c[3], float a = 1.0f) {
+    out[0] = c[0] / 255.0f; out[1] = c[1] / 255.0f; out[2] = c[2] / 255.0f; out[3] = a;
+}
+
+// ------------------------------------------------------------------ lighting / time of day
+void Scene::computeLighting(const Game& g) {
+    float minutes = 16.0f * 60.0f + 30.0f + g.clock / 30.0f;
+    float dayT = fmodf(minutes, 1440.0f);
+    // Sun rises at 6:00 and sets at 19:30.
+    float t = (dayT - 360.0f) / (1170.0f - 360.0f);
+    float elev = sinf(clampf(t, -0.2f, 1.2f) * PI);
+    float azimuth = lerpf(-1.9f, 1.9f, clampf(t, 0.0f, 1.0f));
+    Vec3 sun(sinf(azimuth) * cosf(elev * 1.2f), maxf(elev, -0.3f), -0.35f);
+    light.sunDir = sun.normalized();
+    float day = clampf(elev * 3.0f + 0.15f, 0.0f, 1.0f);
+    float golden = clampf(1.0f - elev * 2.2f, 0.0f, 1.0f) * day;
+    light.night = 1.0f - day;
+    light.sunColor = Vec3(lerpf(1.0f, 1.25f, golden), lerpf(0.97f, 0.78f, golden), lerpf(0.9f, 0.5f, golden)) * (1.15f * day);
+    light.skyColor = lerp3(Vec3(0.03f, 0.05f, 0.10f), Vec3(0.32f, 0.52f, 0.85f), day);
+    light.horizonColor = lerp3(Vec3(0.10f, 0.10f, 0.16f), lerp3(Vec3(0.75f, 0.80f, 0.86f), Vec3(1.0f, 0.70f, 0.45f), golden), day);
+    light.groundColor = lerp3(Vec3(0.04f, 0.04f, 0.05f), Vec3(0.30f, 0.27f, 0.24f), day);
+    light.fogColor = light.horizonColor * 0.95f;
+    light.fogStart = 70.0f;
+    light.fogRange = lerpf(450.0f, 650.0f, day);
+    light.fogMax = 0.92f;
+}
+
+// ------------------------------------------------------------------ build
+void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
+    itemCount = 0;
+    hudQuadCount = 0;
+    canvasCount = 0;
+    clipOn = false;
+    computeLighting(g);
+
+    eye = g.camPos;
+    view = Mat4::lookAt(g.camPos, g.camTarget, g.camUp());
+    bool inCar = g.playerInCar();
+    // ~64 degrees vertical; using the laptop narrows the view like leaning in to read it.
+    float fov = inCar ? (g.cadOpen ? 0.66f : 1.12f) : 1.08f;
+    // The world uses a farther near plane (better depth precision); the cabin gets its own.
+    proj = Mat4::perspective(fov, aspect, inCar ? 0.45f : 0.15f, 1500.0f);
+    projInterior = Mat4::perspective(fov, aspect, 0.03f, 4.0f);
+    viewProj = proj * view;
+    viewProjInterior = projInterior * view;
+    const Mat4& M = viewProj;
+    for (int i = 0; i < 3; ++i) {
+        for (int s = 0; s < 2; ++s) {
+            float* p = planes[i * 2 + s];
+            float sign = s == 0 ? 1.0f : -1.0f;
+            for (int k = 0; k < 4; ++k) p[k] = M.at(3, k) + sign * M.at(i, k);
+            float l = sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            for (int k = 0; k < 4; ++k) p[k] /= l;
+        }
+    }
+
+    add(MESH_SKY, PASS_SKY, Mat4::translation(eye) * Mat4::scale(Vec3(1200, 1200, 1200)));
+    DrawItem* out = add(MeshLibrary::MESH_OUTSKIRTS, PASS_OPAQUE, Mat4());
+    if (out) out->flash[2] = light.night;
+
+    culledChunks = drawnChunks = 0;
+    for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) {
+        const MeshData& m = lib.get(MeshLibrary::MESH_CHUNK0 + c);
+        if (m.indexCount == 0) continue;
+        float dist = (m.center - eye).len() - m.radius;
+        if (dist > 750.0f || !visible(m.center, m.radius)) { culledChunks++; continue; }
+        DrawItem* it = add(MeshLibrary::MESH_CHUNK0 + c, PASS_OPAQUE, Mat4());
+        if (it) it->flash[2] = light.night;  // street lamps glow at night
+        drawnChunks++;
+    }
+    addVehicles(g);
+    addPeds(g);
+    interiorVisible = inCar;
+    if (inCar) addInterior(g);
+    drawOverlay(g);
+}
+
+// ------------------------------------------------------------------ vehicles
+static Mat4 vehicleBody(const Vehicle& car) {
+    return Mat4::trs(Vec3(car.pos, 0.05f + car.bounce), car.heading) * Mat4::rotationX(car.bodyPitch) *
+           Mat4::rotationZ(car.bodyRoll);
+}
+
+void Scene::addVehicles(const Game& g) {
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) {
+        const Vehicle& car = g.vehicles[v];
+        if (!car.active) continue;
+        Vec3 c(car.pos, 1.0f);
+        if ((c - eye).len() > 420.0f || !visible(c, car.spec().length)) continue;
+        Mat4 base = Mat4::trs(Vec3(car.pos, 0.0f), car.heading);
+        Mat4 body = vehicleBody(car);
+        DrawItem* it = add(MESH_CAR_POLICE + car.model, PASS_OPAQUE, body);
+        if (!it) return;
+        setColor(it->tint, car.color);
+        float dmg = 1.0f - (100.0f - car.health) * 0.004f;
+        for (int k = 0; k < 3; ++k) it->tint[k] *= dmg;
+        bool occupied = car.driver >= 0;
+        float night = light.night;
+        if (car.lightsOn) {
+            float t = fmodf(g.clock * 1.6f, 1.0f);
+            float strobe = fmodf(g.clock * 14.0f, 1.0f) < 0.6f ? 1.0f : 0.35f;
+            it->flash[0] = t < 0.5f ? 3.0f * strobe : 0.15f;
+            it->flash[1] = t >= 0.5f ? 3.0f * strobe : 0.15f;
+            it->flash[2] = (fmodf(g.clock * 3.2f, 1.0f) < 0.5f) ? 1.6f : 0.3f;   // wig-wag headlights
+        } else {
+            it->flash[0] = it->flash[1] = 0.1f;
+            it->flash[2] = occupied ? 0.25f + night * 1.2f : 0.05f;
+        }
+        bool braking = car.controls.brake > 0.1f || car.controls.handbrake;
+        it->flash[3] = (braking && occupied) ? 1.6f : (occupied ? 0.3f + night * 0.5f : 0.1f);
+
+        const CarShape& cs = carShape(car.model);
+        for (int w = 0; w < 4; ++w) {
+            bool front = w < 2;
+            float side = (w % 2 == 0) ? 1.0f : -1.0f;
+            // Wheels stay on the road while the body rolls above them.
+            Mat4 wm = base * Mat4::translation(Vec3(side * cs.wheelX, cs.wheelRadius, front ? cs.wheelFrontZ : cs.wheelRearZ));
+            if (front) wm = wm * Mat4::rotationY(car.steerAngle);
+            if (side < 0) wm = wm * Mat4::rotationY(PI);
+            wm = wm * Mat4::rotationX(side < 0 ? car.wheelSpin : -car.wheelSpin);
+            wm = wm * Mat4::scale(Vec3(cs.wheelWidth, cs.wheelRadius, cs.wheelRadius));
+            add(MESH_WHEEL, PASS_OPAQUE, wm);
+        }
+        DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND,
+                           base * Mat4::translation(Vec3(0, 0.03f, 0)) * Mat4::scale(Vec3(car.spec().width * 0.75f, 1, car.spec().length * 0.62f)));
+        if (sh) sh->tint[3] = 0.6f;
+        if (car.health < 25.0f) {
+            for (int p = 0; p < 3; ++p) {
+                float ph = fmodf(g.clock * 0.7f + p / 3.0f, 1.0f);
+                Vec3 sp = base.transformPoint(Vec3(0, 1.0f + ph * 3.0f, -car.spec().length * 0.38f - ph * 0.8f));
+                DrawItem* s = add(MESH_SMOKE, PASS_BLEND, Mat4::translation(sp) * Mat4::scale(Vec3(0.4f + ph, 0.4f + ph, 0.4f + ph)));
+                if (s) { s->tint[0] = s->tint[1] = s->tint[2] = car.health <= 0 ? 0.15f : 0.5f; s->tint[3] = 0.45f * (1.0f - ph); }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ people (procedural animation)
+void Scene::addPeds(const Game& g) {
+    const Vec2 playerPos = g.peds[g.playerPed].pos;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) {
+        const Ped& p = g.peds[i];
+        if (!p.active || p.vehicle >= 0 || p.isPlayer) continue;   // first person: never draw yourself
+        Vec3 c(p.pos, 1.0f);
+        if ((c - eye).len() > 160.0f || !visible(c, 1.2f)) continue;
+        float ground = g.world.onRoad(p.pos) ? 0.0f : 0.15f;
+        float spd = p.vel.len();
+        float walk = clampf(spd / 1.4f, 0.0f, 1.0f);             // 0 standing .. 1 walking
+        float run = clampf((spd - 2.2f) / 3.2f, 0.0f, 1.0f);     // 0 walking .. 1 sprinting
+        float ph = p.animPhase;
+        float tPerson = g.clock + i * 1.37f;
+
+        // ---- body tilt (falls, tackles) and its pivot
+        float tilt = 0.0f;       // + = falling backwards, - = face down
+        float heading = p.heading;
+        float flail = 0.0f, crouch = 0.0f;
+        if (p.state == PED_KNOCKED) {
+            float t = p.stateTimer;
+            heading = dirHeading(p.fallDir * -1.0f);   // facing the car that hit them
+            if (t < 0.45f) { tilt = (t / 0.45f) * (t / 0.45f) * PI * 0.5f; flail = 1.0f; }
+            else if (t < 1.6f) { tilt = PI * 0.5f; flail = clampf(1.0f - (t - 0.45f) * 2.0f, 0.0f, 1.0f) * 0.5f; }
+            else { float u = clampf((t - 1.6f) / 1.1f, 0.0f, 1.0f); tilt = (1.0f - u) * PI * 0.5f; crouch = sinf(u * PI); }
+            walk = run = 0.0f;
+        } else if (p.state == PED_TACKLED) {
+            tilt = -PI * 0.5f;
+            walk = run = 0.0f;
+            flail = 0.25f;
+        }
+        float lying = absf(tilt) / (PI * 0.5f);
+
+        // ---- pelvis: bob down at mid-stance, sway side to side when walking
+        float bob = (cosf(ph * 2.0f) * 0.022f - 0.01f) * walk * (1.0f + run);
+        float sway = sinf(ph) * 0.028f * walk * (1.0f - run);
+        float hipY = lerpf(0.93f + bob - crouch * 0.35f, 0.16f, lying);
+        Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading);
+        // Lean into turns, like a person carrying momentum.
+        float bank = clampf(-p.turnRate * spd * 0.035f, -0.25f, 0.25f);
+        Mat4 hip = base * Mat4::translation(Vec3(sway, hipY, 0)) * Mat4::rotationZ(bank) * Mat4::rotationX(tilt);
+
+        // ---- torso: forward lean with speed, counter-twist to the hips, breathing
+        float lean = -(0.04f * walk + 0.20f * run) + crouch * -0.6f;
+        float twist = sinf(ph) * 0.13f * walk;
+        float breathe = sinf(tPerson * 1.7f) * 0.012f;
+        Mat4 torso = hip * Mat4::rotationX(lean + breathe) * Mat4::rotationY(twist);
+
+        float shirt[4], pants[4], skin[4];
+        setColor(shirt, p.shirt);
+        setColor(pants, p.pants);
+        setColor(skin, p.skin);
+        if (p.isCop) { skin[0] = 0.6f; skin[1] = 0.44f; skin[2] = 0.32f; }
+        DrawItem* it;
+#define PART(MESH, MAT, COLOR) it = add(MESH, PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
+        PART(MESH_PED_TORSO, torso, shirt);
+
+        // ---- head: looks at the officer when nearby (or around while idle)
+        float lookYaw = 0.0f, lookPitch = 0.0f;
+        Vec2 toCop = playerPos - p.pos;
+        if (toCop.len() < 14.0f && lying < 0.5f) {
+            lookYaw = clampf(wrapAngle(dirHeading(toCop) - heading - twist), -1.1f, 1.1f);
+            lookPitch = -0.05f;
+        } else if (spd < 0.3f) {
+            lookYaw = sinf(tPerson * 0.35f) * 0.5f;
+        }
+        if (p.state == PED_FLEEING) lookYaw = sinf(tPerson * 0.8f) > 0.6f ? 1.4f : 0.0f;   // glances back
+        Mat4 head = torso * Mat4::translation(Vec3(0, 0.58f, 0)) * Mat4::rotationY(-lookYaw) * Mat4::rotationX(lookPitch - lean * 0.5f);
+        PART(MESH_PED_HEAD, head, shirt);
+        if (p.isCop) { PART(MESH_PED_HAT, head * Mat4::translation(Vec3(0, -0.01f, 0)), shirt); }
+        else { PART(MESH_PED_HAIR, head, shirt); }
+
+        for (int s = -1; s <= 1; s += 2) {
+            // ---- legs: thigh swing + knee bend that peaks during the swing phase
+            float legPh = ph + (s < 0 ? 0.0f : PI);
+            float thighA = sinf(legPh) * (0.42f + 0.38f * run) * walk;
+            float kneeA = walk * (0.08f + (0.55f + 0.85f * run) * 0.5f * (1.0f + sinf(legPh - 1.3f)));
+            thighA += crouch * 1.3f;
+            kneeA += crouch * 2.2f;
+            if (flail > 0.0f) { thighA += sinf(tPerson * 13.0f + s) * 0.5f * flail; kneeA += 0.4f * flail; }
+            if (p.state == PED_TACKLED) { thighA = 0.0f; kneeA = 0.25f + sinf(tPerson * 6.0f + s) * 0.2f; }
+            Mat4 thigh = hip * Mat4::translation(Vec3(s * 0.09f, 0, 0)) * Mat4::rotationX(thighA);
+            PART(MESH_PED_THIGH, thigh, pants);
+            Mat4 shin = thigh * Mat4::translation(Vec3(0, -0.46f, 0)) * Mat4::rotationX(-kneeA);
+            PART(MESH_PED_SHIN, shin, pants);
+
+            // ---- arms: swing opposite to the legs, elbows bend more when running
+            Mat4 shoulder = torso * Mat4::translation(Vec3(s * 0.27f, 0.55f, 0));
+            Mat4 upper, fore;
+            float armPh = ph + (s < 0 ? PI : 0.0f);
+            if (p.state == PED_HANDS_UP) {
+                float shake = sinf(tPerson * 9.0f) * 0.03f;
+                upper = shoulder * Mat4::rotationZ(s * (PI - 0.45f + shake)) * Mat4::rotationX(0.15f);
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(0.45f);
+            } else if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY) {
+                upper = shoulder * Mat4::rotationX(-0.45f) * Mat4::rotationZ(-s * 0.12f);
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(-0.5f) * Mat4::rotationZ(-s * 0.9f);
+            } else {
+                float swing = sinf(armPh) * (0.35f + 0.5f * run) * walk;
+                float spread = 0.07f + flail * (1.2f + sinf(tPerson * 11.0f + s) * 0.6f);
+                if (p.state == PED_STANDING && p.profile.attitude == ATT_NERVOUS) spread += sinf(tPerson * 2.3f) * 0.05f;
+                upper = shoulder * Mat4::rotationX(swing) * Mat4::rotationZ(s * spread);
+                float elbow = 0.18f + 0.25f * walk + 1.05f * run + flail * 0.6f;
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(elbow);
+            }
+            PART(MESH_PED_UPPERARM, upper, shirt);
+            PART(MESH_PED_FOREARM, fore, shirt);
+        }
+#undef PART
+        DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND, base * Mat4::translation(Vec3(0, 0.02f, 0)) *
+                                                             Mat4::scale(Vec3(0.45f + lying * 0.3f, 1, 0.45f + lying * 0.6f)));
+        if (sh) sh->tint[3] = 0.5f;
+    }
+}
+
+// ------------------------------------------------------------------ the cabin
+void Scene::addInterior(const Game& g) {
+    const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
+    carBody = vehicleBody(car);
+    DrawItem* it = add(MESH_INTERIOR, PASS_INTERIOR, carBody);
+    if (it) {
+        // Light from the lightbar spills into the cabin at night.
+        it->flash[2] = light.night;
+    }
+    // Steering wheel turns with the front wheels (about 14:1 ratio).
+    Mat4 wheel = carBody * Mat4::translation(cabin::WHEEL_CENTER) * Mat4::rotationX(cabin::WHEEL_TILT) *
+                 Mat4::rotationZ(-car.steerAngle * 7.5f);
+    add(MESH_STEERING, PASS_INTERIOR, wheel);
+
+    // Screens: each is a canvas mapped onto its physical place in the cabin.
+    for (int sIdx = 0; sIdx < cabin::SCREEN_COUNT; ++sIdx) {
+        const cabin::Screen& sc = cabin::screen(sIdx);
+        Vec3 o, r, d, n;
+        cabin::screenBasis(sIdx, &o, &r, &d, &n);
+        float sx = sc.w / sc.canvasW, sy = sc.h / sc.canvasH;
+        Mat4 local;
+        local.at(0, 0) = r.x * sx; local.at(0, 1) = d.x * sy; local.at(0, 2) = n.x; local.at(0, 3) = o.x + n.x * 0.002f;
+        local.at(1, 0) = r.y * sx; local.at(1, 1) = d.y * sy; local.at(1, 2) = n.y; local.at(1, 3) = o.y + n.y * 0.002f;
+        local.at(2, 0) = r.z * sx; local.at(2, 1) = d.z * sy; local.at(2, 2) = n.z; local.at(2, 3) = o.z + n.z * 0.002f;
+        beginCanvas(viewProjInterior * carBody * local, true, true);
+        float w = (float)sc.canvasW, h = (float)sc.canvasH;
+        switch (sIdx) {
+            case cabin::LAPTOP: drawCad(g, w, h); break;
+            case cabin::CLUSTER: drawCluster(g, w, h); break;
+            case cabin::RADAR: drawRadar(g, w, h); break;
+            case cabin::GPS: drawGps(g, w, h); break;
+            case cabin::CONSOLE: drawConsole(g, w, h); break;
+        }
+        endCanvas();
+    }
+}
+
+// ================================================================== 2D primitives
+static const float WHITE_U = (15 * 16 + 8 + 0.5f) / 256.0f, WHITE_V = (5 * 32 + 16 + 0.5f) / 256.0f;
+
+void Scene::beginCanvas(const Mat4& mvp, bool depthTest, bool interior) {
+    if (canvasCount >= MAX_CANVASES) return;
+    Canvas& c = canvases[canvasCount];
+    c.mvp = mvp;
+    c.quadStart = hudQuadCount;
+    c.quadCount = 0;
+    c.depthTest = depthTest;
+    c.interior = interior;
+}
+
+void Scene::endCanvas() {
+    if (canvasCount >= MAX_CANVASES) return;
+    Canvas& c = canvases[canvasCount];
+    c.quadCount = hudQuadCount - c.quadStart;
+    canvasCount++;
+    clipOn = false;
+}
+
+void Scene::quad4(const float xs[4], const float ys[4], uint32_t rgba) {
+    if (hudQuadCount >= MAX_HUD_QUADS) return;
+    HudVertex* v = &hud[hudQuadCount * 4];
+    for (int i = 0; i < 4; ++i) {
+        v[i].x = xs[i]; v[i].y = ys[i];
+        v[i].u = WHITE_U; v[i].v = WHITE_V;
+        v[i].r = (uint8_t)(rgba >> 24); v[i].g = (uint8_t)(rgba >> 16); v[i].b = (uint8_t)(rgba >> 8); v[i].a = (uint8_t)rgba;
+    }
+    hudQuadCount++;
+}
+
+void Scene::rect(float x, float y, float w, float h, uint32_t rgba) {
+    if (clipOn) {
+        float x0 = maxf(x, clipX), y0 = maxf(y, clipY);
+        float x1 = minf(x + w, clipX + clipW), y1 = minf(y + h, clipY + clipH);
+        if (x1 <= x0 || y1 <= y0) return;
+        x = x0; y = y0; w = x1 - x0; h = y1 - y0;
+    }
+    const float xs[4] = {x, x + w, x + w, x}, ys[4] = {y, y, y + h, y + h};
+    quad4(xs, ys, rgba);
+}
+
+float Scene::textWidth(const char* s, float scale) const {
+    float w = 0;
+    for (; *s; ++s) {
+        int c = (unsigned char)*s;
+        if (c < 32 || c > 127) c = '?';
+        w += font::advance[c - 32] * scale;
+    }
+    return w;
+}
+
+float Scene::text(float x, float y, const char* s, float scale, uint32_t rgba) {
+    float cx = x;
+    for (; *s; ++s) {
+        int c = (unsigned char)*s;
+        if (c < 32 || c > 127) c = '?';
+        int i = c - 32;
+        if (c != ' ' && hudQuadCount < MAX_HUD_QUADS) {
+            float u0 = (i % font::COLS) * font::CELL_W / (float)font::ATLAS;
+            float v0 = (i / font::COLS) * font::CELL_H / (float)font::ATLAS;
+            float u1 = u0 + font::CELL_W / (float)font::ATLAS, v1 = v0 + font::CELL_H / (float)font::ATLAS;
+            float w = font::CELL_W * scale, h = font::CELL_H * scale;
+            HudVertex* v = &hud[hudQuadCount * 4];
+            const float xs[4] = {cx, cx + w, cx + w, cx}, ys[4] = {y, y, y + h, y + h};
+            const float us[4] = {u0, u1, u1, u0}, vs[4] = {v0, v0, v1, v1};
+            for (int k = 0; k < 4; ++k) {
+                v[k].x = xs[k]; v[k].y = ys[k]; v[k].u = us[k]; v[k].v = vs[k];
+                v[k].r = (uint8_t)(rgba >> 24); v[k].g = (uint8_t)(rgba >> 16); v[k].b = (uint8_t)(rgba >> 8); v[k].a = (uint8_t)rgba;
+            }
+            hudQuadCount++;
+        }
+        cx += font::advance[i] * scale;
+    }
+    return cx - x;
+}
+
+void Scene::textShadow(float x, float y, const char* s, float scale, uint32_t rgba) {
+    text(x + 1.5f, y + 1.5f, s, scale, RGBA(0, 0, 0, (int)((rgba & 0xFF) * 0.75f)));
+    text(x, y, s, scale, rgba);
+}
+
+int Scene::textWrapped(float x, float y, const char* s, float scale, float maxW, float lineH, uint32_t rgba, int maxLines) {
+    char line[160];
+    int lines = 0;
+    const char* p = s;
+    while (*p && lines < maxLines) {
+        int len = 0, lastSpace = -1;
+        float w = 0;
+        while (p[len] && len < 158) {
+            int c = (unsigned char)p[len];
+            if (c < 32 || c > 127) c = '?';
+            float cw = font::advance[c - 32] * scale;
+            if (w + cw > maxW && len > 0) break;
+            if (p[len] == ' ') lastSpace = len;
+            w += cw;
+            len++;
+        }
+        if (p[len] && lastSpace > 0) len = lastSpace;
+        memcpy(line, p, len);
+        line[len] = 0;
+        textShadow(x, y + lines * lineH, line, scale, rgba);
+        lines++;
+        p += len;
+        while (*p == ' ') p++;
+    }
+    return lines;
+}
+
+// ================================================================== in-car screens
+static const char* unitStatusText(int s) {
+    switch (s) {
+        case UNIT_ENROUTE: return "EN ROUTE";
+        case UNIT_ONSCENE: return "ON SCENE";
+        case UNIT_PURSUIT: return "PURSUIT";
+        case UNIT_TRANSPORT: return "TRANSPORT";
+        default: return "AVAILABLE";
+    }
+}
+static uint32_t unitStatusColor(int s) {
+    switch (s) {
+        case UNIT_ENROUTE: return RGBA(230, 160, 30);
+        case UNIT_ONSCENE: return RGBA(50, 120, 230);
+        case UNIT_PURSUIT: return RGBA(220, 50, 45);
+        case UNIT_TRANSPORT: return RGBA(140, 80, 200);
+        default: return RGBA(40, 160, 80);
+    }
+}
+static void compass(const Vec2& d, char* out, int n) {
+    static const char* names[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    float a = atan2f(d.x, -d.z);
+    int i = ((int)floorf((a + PI / 8.0f) / (PI / 4.0f)) % 8 + 8) % 8;
+    snprintf(out, n, "%s", names[i]);
+}
+
+// ---- Laptop: the CAD. Clean layout: header, tabs, a few labeled fields, footer.
+void Scene::drawCad(const Game& g, float w, float h) {
+    const float x = 0, y = 0;
+    const float pad = 18, labelW = 128;
+    const uint32_t bg = RGBA(14, 18, 26), line = RGBA(52, 62, 80), muted = RGBA(140, 150, 165);
+    const uint32_t white = RGBA(236, 240, 245), green = RGBA(70, 190, 100), amber = RGBA(235, 165, 40), red = RGBA(230, 60, 55);
+    char buf[96];
+    rect(x, y, w, h, bg);
+    rect(x, y, w, 38, RGBA(22, 38, 70));
+    text(x + pad, y + 8, "HCPD MOBILE CAD", 0.55f, white);
+    int st = g.unitStatus();
+    int mins = g.gameMinutes() % 1440;
+    snprintf(buf, sizeof(buf), "%02d:%02d", mins / 60, mins % 60);
+    float tx = x + w - pad - textWidth(buf, 0.5f);
+    text(tx, y + 9, buf, 0.5f, muted);
+    float bw = textWidth(unitStatusText(st), 0.42f) + 18;
+    rect(tx - 14 - bw, y + 9, bw, 20, unitStatusColor(st));
+    text(tx - 14 - bw + 9, y + 9, unitStatusText(st), 0.42f, white);
+    text(tx - 30 - bw - textWidth("UNIT 27", 0.45f), y + 10, "UNIT 27", 0.45f, white);
+
+    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG"};
+    float tw = w / CAD_TABS, ty = y + 38;
+    rect(x, ty, w, 32, RGBA(18, 24, 34));
+    for (int i = 0; i < CAD_TABS; ++i) {
+        bool active = g.cadTab == i;
+        float tx0 = x + i * tw;
+        if (active) { rect(tx0, ty, tw, 32, RGBA(30, 40, 58)); rect(tx0, ty + 29, tw, 3, RGBA(240, 190, 50)); }
+        text(tx0 + (tw - textWidth(tabs[i], 0.48f)) * 0.5f, ty + 5, tabs[i], 0.48f, active ? white : muted);
+        bool dot = (i == CAD_CALL && g.calloutState == CO_OFFERED) ||
+                   (i == CAD_PERSON && g.cadPerson.valid && g.cadPerson.warrant != WARRANT_NONE) ||
+                   (i == CAD_VEHICLE && g.cadVehicle.valid && g.cadVehicle.stolen);
+        if (dot && !active) rect(tx0 + tw - 16, ty + 10, 7, 7, i == CAD_CALL ? amber : red);
+    }
+
+    float cx = x + pad, cy = ty + 32 + 16, vx = cx + labelW;
+    const float rowH = 30;
+    const char* hint = "";
+#define FIELD(LABEL, VALUE, COLOR) { text(cx, cy + 3, LABEL, 0.46f, muted); text(vx, cy, VALUE, 0.56f, COLOR); cy += rowH; }
+#define PILL(PX, PY, LABEL, COLOR) { float _w = textWidth(LABEL, 0.42f) + 16; rect(PX, PY, _w, 22, COLOR); text((PX) + 8, (PY) + 1, LABEL, 0.42f, white); }
+
+    if (g.cadTab == CAD_CALL) {
+        bool hasCall = g.calloutState != CO_IDLE || g.stopStage != STOP_NONE || g.pursuit || g.custodyPed >= 0;
+        if (!hasCall) {
+            text(cx, cy + 10, "No active incident", 0.65f, white);
+            text(cx, cy + 44, "Unit is available for calls.", 0.48f, muted);
+            char loc[64];
+            g.world.describeLocation(g.playerPos(), loc, sizeof(loc));
+            cy += 96;
+            FIELD("LOCATION", loc, white);
+            snprintf(buf, sizeof(buf), "%d pts   %d arrests   %d tickets", g.score, g.arrests, g.citations);
+            FIELD("THIS SHIFT", buf, white);
+        } else {
+            const char* type = g.pursuit ? "PURSUIT" : g.custodyPed >= 0 ? "PRISONER TRANSPORT" : g.calloutState != CO_IDLE ?
+                (g.calloutType == CALLOUT_DUI ? "POSSIBLE DUI" : g.calloutType == CALLOUT_STOLEN ? "STOLEN VEHICLE" : "WANTED PERSON")
+                : "TRAFFIC STOP";
+            int prio = g.pursuit ? 1 : g.callPriority;
+            snprintf(buf, sizeof(buf), "#%d", g.incidentNumber);
+            float px = cx + text(cx, cy, buf, 0.6f, muted) + 12;
+            char pl[4];
+            snprintf(pl, sizeof(pl), "P%d", prio);
+            PILL(px, cy + 2, pl, prio == 1 ? red : prio == 2 ? amber : RGBA(90, 100, 115));
+            text(px + 46, cy, type, 0.6f, white);
+            cy += 42;
+            Vec2 at = g.calloutState != CO_IDLE ? g.calloutPos : (g.stopVehicle >= 0 ? g.vehicles[g.stopVehicle].pos : g.playerPos());
+            if (g.hasWaypoint) at = g.waypoint;
+            char loc[64];
+            g.world.describeLocation(at, loc, sizeof(loc));
+            FIELD("LOCATION", loc, white);
+            const char* status = g.calloutState == CO_OFFERED ? "PENDING - awaiting unit" : unitStatusText(st);
+            FIELD("STATUS", status, g.calloutState == CO_OFFERED ? amber : white);
+            Vec2 d = at - g.playerPos();
+            char dir[4];
+            compass(d, dir, sizeof(dir));
+            snprintf(buf, sizeof(buf), "%d m %s", (int)d.len(), dir);
+            FIELD("DISTANCE", buf, white);
+            text(cx, cy + 2, "NEXT STEP", 0.42f, muted);
+            textWrapped(vx, cy, g.objective, 0.46f, w - vx - pad, 22, RGBA(240, 205, 110), 2);
+            cy += 50;
+            rect(cx, cy, w - pad * 2, 1, line);
+            cy += 10;
+            for (int i = 0; i < 2; ++i) if (g.callNarrative[i][0]) { text(cx, cy, g.callNarrative[i], 0.46f, RGBA(200, 206, 216)); cy += 22; }
+            if (g.calloutState == CO_OFFERED) hint = "X  Accept call";
+        }
+    } else if (g.cadTab == CAD_PERSON) {
+        const CadPerson& p = g.cadPerson;
+        if (!p.valid) {
+            text(cx, cy + 10, "No person query", 0.65f, white);
+            text(cx, cy + 44, "Ask for ID during a stop, then run it here.", 0.48f, muted);
+        } else {
+            text(cx, cy, p.name, 0.75f, white);
+            cy += 46;
+            snprintf(buf, sizeof(buf), "%d", p.age);
+            FIELD("AGE", buf, white);
+            uint32_t lc = p.license == LICENSE_VALID ? green : p.license == LICENSE_EXPIRED ? amber : red;
+            text(cx, cy + 2, "LICENSE", 0.42f, muted);
+            PILL(vx, cy, licenseText(p.license), lc);
+            cy += rowH + 4;
+            text(cx, cy + 2, "WARRANTS", 0.42f, muted);
+            if (p.warrant == WARRANT_NONE) PILL(vx, cy, "NONE", green)
+            else PILL(vx, cy, p.warrant == WARRANT_FELONY ? "FELONY WARRANT" : "MISDEMEANOR WARRANT", red)
+            cy += rowH + 4;
+            snprintf(buf, sizeof(buf), "%02d:%02d", (p.minutes % 1440) / 60, p.minutes % 60);
+            FIELD("QUERIED", buf, muted);
+        }
+        if (g.stopPed >= 0 && g.peds[g.stopPed].profile.idChecked && !g.peds[g.stopPed].profile.idRan) hint = "X  Run current subject's ID";
+    } else if (g.cadTab == CAD_VEHICLE) {
+        const CadVehicle& v = g.cadVehicle;
+        if (!v.valid) {
+            text(cx, cy + 10, "No vehicle query", 0.65f, white);
+            text(cx, cy + 44, "Get behind a car and press X to run its plate.", 0.48f, muted);
+        } else {
+            float pw = textWidth(v.plate, 0.8f) + 32;
+            rect(cx, cy, pw, 40, RGBA(240, 236, 220));
+            rect(cx, cy, pw, 6, RGBA(30, 60, 140));
+            text(cx + 16, cy + 6, v.plate, 0.8f, RGBA(25, 30, 60));
+            if (v.stolen) PILL(cx + pw + 14, cy + 9, "STOLEN", red)
+            else PILL(cx + pw + 14, cy + 9, "NO WANTS", green)
+            cy += 56;
+            FIELD("VEHICLE", v.description, white);
+            FIELD("OWNER", v.owner, white);
+            text(cx, cy + 2, "REGISTRATION", 0.42f, muted);
+            PILL(vx, cy, v.registrationExpired ? "EXPIRED" : "VALID", v.registrationExpired ? amber : green);
+            cy += rowH + 4;
+            snprintf(buf, sizeof(buf), "%02d:%02d", (v.minutes % 1440) / 60, v.minutes % 60);
+            FIELD("QUERIED", buf, muted);
+        }
+        if (g.stopVehicle >= 0) hint = "X  Run stopped vehicle's plate";
+        else if (g.radarTarget >= 0) hint = "X  Run plate of vehicle ahead";
+    } else {
+        if (g.cadLogCount == 0) text(cx, cy + 10, "No entries", 0.6f, muted);
+        for (int i = 0; i < g.cadLogCount; ++i) {
+            const CadLogEntry& e = g.cadLog[i];
+            float ry = cy + i * 28;
+            if (i % 2 == 0) rect(x + 8, ry - 3, w - 16, 28, RGBA(20, 26, 36));
+            snprintf(buf, sizeof(buf), "%02d:%02d", (e.minutes % 1440) / 60, e.minutes % 60);
+            text(cx, ry, buf, 0.44f, muted);
+            text(cx + 64, ry, e.text, 0.44f, e.kind == 2 ? RGBA(255, 120, 105) : e.kind == 1 ? RGBA(130, 220, 150) : white);
+        }
+    }
+#undef FIELD
+#undef PILL
+    rect(x, y + h - 32, w, 32, RGBA(18, 24, 34));
+    text(x + pad, y + h - 28, g.cadOpen ? "<  >  Tabs      O  Close" : "R1  Use terminal", 0.42f, muted);
+    if (hint[0] && g.cadOpen) text(x + w - pad - textWidth(hint, 0.42f), y + h - 28, hint, 0.42f, RGBA(240, 190, 50));
+}
+
+// ---- Gauge cluster: speed, a tachometer bar, gear and warning lights.
+void Scene::drawCluster(const Game& g, float w, float h) {
+    const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
+    char buf[16];
+    rect(0, 0, w, h, RGBA(4, 6, 10));
+    int mph = (int)(car.speed() * MPH + 0.5f);
+    snprintf(buf, sizeof(buf), "%d", mph);
+    float sw = textWidth(buf, 2.2f);
+    text((w - sw) * 0.5f, 8, buf, 2.2f, RGBA(235, 240, 250));
+    text((w - textWidth("MPH", 0.45f)) * 0.5f, 78, "MPH", 0.45f, RGBA(120, 140, 170));
+    // Tachometer: 12 segments on the left, turning amber/red near the limit
+    int lit = (int)(car.rpm * 12.0f + 0.5f);
+    for (int i = 0; i < 12; ++i) {
+        uint32_t c = i >= lit ? RGBA(26, 30, 38) : (i >= 10 ? RGBA(230, 60, 50) : i >= 8 ? RGBA(235, 165, 40) : RGBA(80, 170, 240));
+        rect(14 + i * 7, 96 - i * 6, 5, 10 + i * 6, c);
+    }
+    // Gear and warnings on the right
+    const char* gear = car.forwardSpeed() < -0.5f ? "R" : (car.speed() < 0.3f && car.controls.throttle < 0.05f ? "P" : "D");
+    text(w - 46, 14, gear, 1.0f, RGBA(235, 240, 250));
+    if (car.health < 50.0f) {
+        uint32_t c = car.health < 25.0f ? RGBA(235, 60, 50) : RGBA(235, 165, 40);
+        rect(w - 70, 72, 54, 22, c);
+        text(w - 66, 72, "ENG", 0.45f, RGBA(20, 20, 20));
+    }
+    if (car.controls.handbrake) {
+        rect(w - 70, 46, 54, 22, RGBA(220, 40, 40));
+        text(w - 63, 46, "(P)", 0.45f, RGBA(255, 255, 255));
+    }
+}
+
+// ---- Radar: target speed in red LED digits, patrol speed in green, plate of the target.
+void Scene::drawRadar(const Game& g, float w, float h) {
+    char buf[16];
+    rect(0, 0, w, h, RGBA(6, 4, 4));
+    bool hasTarget = g.radarTarget >= 0;
+    text(10, 2, "TARGET", 0.36f, RGBA(150, 80, 70));
+    snprintf(buf, sizeof(buf), hasTarget ? "%02d" : "--", (int)(g.radarSpeed * MPH + 0.5f));
+    bool fast = hasTarget && g.radarSpeed > Game::SPEED_LIMIT + 2.3f;
+    uint32_t red = fast && fmodf(g.clock * 3.0f, 1.0f) < 0.5f ? RGBA(255, 120, 90) : RGBA(255, 45, 35);
+    text(10, 16, buf, 1.5f, red);
+    const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
+    text(w - 92, 2, "PATROL", 0.36f, RGBA(70, 140, 80));
+    snprintf(buf, sizeof(buf), "%02d", (int)(car.speed() * MPH + 0.5f));
+    text(w - 92, 16, buf, 1.5f, RGBA(60, 240, 90));
+    if (hasTarget) text(96, 30, g.vehicles[g.radarTarget].plate, 0.45f, RGBA(255, 190, 120));
+    if (g.stopStage != STOP_NONE) text(110, 6, "LOCK", 0.4f, RGBA(255, 200, 60));
+}
+
+// ---- GPS: north-up map around the car with the waypoint.
+void Scene::drawGps(const Game& g, float w, float h) {
+    const World& wd = g.world;
+    rect(0, 0, w, h, RGBA(30, 34, 40));
+    float mapTop = 0, mapH = h - 24;
+    setClip(0, mapTop, w, mapH);
+    Vec2 center = g.playerPos();
+    float scale = 0.42f;  // pixels per meter
+    float cx = w * 0.5f, cy = mapTop + mapH * 0.5f;
+#define GX(X) (cx + ((X) - center.x) * scale)
+#define GY(Z) (cy + ((Z) - center.z) * scale)
+    // River and park
+    rect(GX(wd.minX() - 900), GY(wd.minZ() - 900), (900 - 6) * scale, (wd.maxZ() - wd.minZ() + 1800) * scale, RGBA(36, 70, 100));
+    {
+        float i = World::ROAD_HALF + World::SIDEWALK;
+        float px = wd.avenueX(wd.parkBlockA) + i, pz = wd.streetZ(wd.parkBlockS) + i;
+        rect(GX(px), GY(pz), (World::AVENUE_SPACING - 2 * i) * scale, (World::STREET_SPACING - 2 * i) * scale, RGBA(52, 96, 56));
+    }
+    uint32_t road = RGBA(170, 175, 185);
+    for (int a = 0; a < World::AVENUES; ++a)
+        rect(GX(wd.avenueX(a) - World::ROAD_HALF), GY(wd.minZ()), World::ROAD_HALF * 2 * scale, (wd.maxZ() - wd.minZ()) * scale, road);
+    for (int s = 0; s < World::STREETS; ++s)
+        rect(GX(wd.minX()), GY(wd.streetZ(s) - World::ROAD_HALF), (wd.maxX() - wd.minX()) * scale, World::ROAD_HALF * 2 * scale, road);
+    // Precinct
+    Vec2 pc = wd.precinctDropoff();
+    rect(GX(pc.x) - 5, GY(pc.z) - 5, 10, 10, RGBA(40, 90, 220));
+    clearClip();
+    // Waypoint: shown on the map, or as an edge marker pointing toward it
+    if (g.hasWaypoint) {
+        float wx = clampf(GX(g.waypoint.x), 6, w - 6), wy = clampf(GY(g.waypoint.z), mapTop + 6, mapTop + mapH - 6);
+        rect(wx - 6, wy - 6, 12, 12, RGBA(20, 20, 20));
+        rect(wx - 4, wy - 4, 8, 8, RGBA(250, 200, 40));
+    }
+    // The car: a small arrow showing heading
+    {
+        const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
+        Vec2 f = headingDir(car.heading), r = f.right();
+        Vec2 tip = f * 9.0f, l = r * -5.5f - f * 5.0f, rr = r * 5.5f - f * 5.0f, back = f * -2.0f;
+        const float xs[4] = {cx + tip.x, cx + rr.x, cx + back.x, cx + l.x};
+        const float ys[4] = {cy + tip.z, cy + rr.z, cy + back.z, cy + l.z};
+        quad4(xs, ys, RGBA(240, 60, 50));
+    }
+#undef GX
+#undef GY
+    // Status line: current street and distance to the waypoint
+    rect(0, h - 24, w, 24, RGBA(14, 16, 20));
+    char loc[64];
+    wd.describeLocation(center, loc, sizeof(loc));
+    text(6, h - 23, loc, 0.36f, RGBA(220, 225, 235));
+    if (g.hasWaypoint) {
+        char d[24];
+        snprintf(d, sizeof(d), "%.1f mi", (g.waypoint - center).len() / 1609.0f);
+        text(w - 6 - textWidth(d, 0.4f), h - 23, d, 0.4f, RGBA(250, 200, 40));
+    }
+}
+
+// ---- Lightbar / siren controller: lit buttons show what is on.
+void Scene::drawConsole(const Game& g, float w, float h) {
+    const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
+    rect(0, 0, w, h, RGBA(12, 12, 14));
+    struct Btn { const char* label; bool on; uint32_t color; } btns[6] = {
+        {"LIGHTS", car.lightsOn, RGBA(230, 50, 45)},
+        {"WAIL", car.siren == SIREN_WAIL, RGBA(235, 160, 40)},
+        {"YELP", car.siren == SIREN_YELP, RGBA(235, 160, 40)},
+        {"HORN", car.horn, RGBA(220, 220, 220)},
+        {"ALLEY", false, RGBA(220, 220, 220)},
+        {"PA", false, RGBA(220, 220, 220)},
+    };
+    float bw = (w - 16) / 3.0f, bh = (h - 14) / 2.0f;
+    for (int i = 0; i < 6; ++i) {
+        float x = 4 + (i % 3) * (bw + 4), y = 4 + (i / 3) * (bh + 6);
+        bool flashLit = btns[i].on && (i != 0 || fmodf(g.clock * 3.2f, 1.0f) < 0.6f);
+        rect(x, y, bw, bh, flashLit ? btns[i].color : RGBA(34, 34, 38));
+        text(x + (bw - textWidth(btns[i].label, 0.42f)) * 0.5f, y + bh * 0.5f - 7, btns[i].label, 0.42f,
+             flashLit ? RGBA(20, 20, 20) : RGBA(150, 150, 155));
+    }
+}
+
+// ================================================================== flat overlay (minimal)
+void Scene::drawOverlay(const Game& g) {
+    Mat4 ortho;
+    ortho.at(0, 0) = 2.0f / HUD_W; ortho.at(0, 3) = -1.0f;
+    ortho.at(1, 1) = -2.0f / HUD_H; ortho.at(1, 3) = 1.0f;
+    beginCanvas(ortho, false, false);
+
+    // Radio traffic and feedback: plain subtitles at the lower left, no boxes.
+    float y = 520;
+    int shown = 0;
+    for (int i = 0; i < Game::MAX_NOTICES && shown < 4; ++i) {
+        const Notice& n = g.notices[i];
+        if (n.time <= 0) continue;
+        int alpha = (int)(clampf(n.time / 0.6f, 0, 1) * 255);
+        uint32_t col = n.kind == 1 ? RGBA(150, 195, 255, alpha) : n.kind == 2 ? RGBA(140, 225, 150, alpha)
+                     : n.kind == 3 ? RGBA(255, 135, 120, alpha) : RGBA(230, 230, 230, alpha);
+        int lines = 1 + (int)(textWidth(n.text, 0.46f) / 560.0f);
+        if (lines > 2) lines = 2;
+        y -= lines * 20 + 6;
+        textWrapped(48, y, n.text, 0.46f, 570.0f, 20.0f, col, 2);
+        shown++;
+    }
+    // Spoken dialogue
+    if (g.subtitleTime > 0 && g.subtitle[0]) {
+        int a = (int)(clampf(g.subtitleTime / 0.5f, 0, 1) * 255);
+        float tw = minf(textWidth(g.subtitle, 0.6f), 820.0f);
+        textWrapped((HUD_W - tw) * 0.5f, 618, g.subtitle, 0.6f, 830.0f, 24.0f, RGBA(255, 255, 240, a), 2);
+    }
+    // Contextual prompt (the only always-needed UI) and a tiny aim dot on foot
+    if (g.prompt[0]) {
+        float tw = textWidth(g.prompt, 0.52f);
+        textShadow((HUD_W - tw) * 0.5f, 392, g.prompt, 0.52f, RGBA(255, 255, 255, 230));
+    }
+    if (!g.playerInCar() && g.menu.id == MENU_NONE) rect(HUD_W * 0.5f - 2, HUD_H * 0.5f - 2, 4, 4, RGBA(255, 255, 255, 150));
+    if (g.menu.id != MENU_NONE) drawMenu(g);
+    endCanvas();
+}
+
+void Scene::drawMenu(const Game& g) {
+    const Menu& m = g.menu;
+    if (m.id == MENU_PAUSE) {
+        rect(0, 0, HUD_W, HUD_H, RGBA(0, 0, 0, 160));
+        float x = 140, y = 140;
+        text(x, y, m.title, 0.9f, RGBA(255, 255, 255));
+        char buf[96];
+        snprintf(buf, sizeof(buf), "Score %d    Arrests %d    Tickets %d    Warnings %d    Mistakes %d",
+                 g.score, g.arrests, g.citations, g.warnings, g.mistakes);
+        text(x, y + 44, buf, 0.5f, RGBA(200, 205, 215));
+        textWrapped(x, y + 72, g.objective, 0.5f, 900, 22, RGBA(240, 205, 110), 2);
+        for (int i = 0; i < m.count; ++i) {
+            const MenuItem& it = m.items[i];
+            bool sel = i == m.selected;
+            float ry = y + 130 + i * 36;
+            if (sel) rect(x - 14, ry + 4, 6, 22, RGBA(240, 190, 50));
+            text(x, ry, it.text, 0.56f, sel ? RGBA(255, 255, 255) : (it.enabled ? RGBA(200, 200, 200) : RGBA(130, 134, 140)));
+        }
+        return;
+    }
+    // Dialogue / radio choices: a compact list above the subtitles, no panel.
+    float rowH = 27;
+    float y = 600 - m.count * rowH;
+    float x = 820;
+    textShadow(x, y - 30, m.title, 0.5f, RGBA(240, 205, 110));
+    for (int i = 0; i < m.count; ++i) {
+        const MenuItem& it = m.items[i];
+        bool sel = i == m.selected;
+        float ry = y + i * rowH;
+        if (sel) rect(x - 12, ry + 6, 5, 16, RGBA(240, 190, 50));
+        textShadow(x, ry, it.text, 0.5f, sel ? RGBA(255, 255, 255) : (it.enabled ? RGBA(200, 200, 200, 230) : RGBA(130, 134, 140, 200)));
+    }
+}
