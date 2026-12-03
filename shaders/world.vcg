@@ -18,7 +18,7 @@ void main
     out float3 oNormal   : TEXCOORD1,
     out float2 oUv       : TEXCOORD2,
     out float4 oBase     : TEXCOORD3,   // rgb albedo, a = output alpha
-    out float4 oEmissive : TEXCOORD4,   // rgb emissive
+    out float4 oEmissive : TEXCOORD4,   // rgb emissive, a = surface (1 brick, 2 asphalt, 3 sidewalk)
     out float4 oParams   : TEXCOORD5    // x specular, y shininess, z reflection, w kind
 )
 {
@@ -31,6 +31,7 @@ void main
     float mat = color.a * 255.0f;
     float3 base = color.rgb;
     float3 emissive = float3(0.0f, 0.0f, 0.0f);
+    float surface = 0.0f;
     float alpha = tint.a;
     // kind: 0 lit, 1 punched windows, 2 shop windows, 3 glass tower, 4 sky, 5 shadow, 6 unlit glow
     float4 params = float4(0.15f, 16.0f, 0.0f, 0.0f);
@@ -53,10 +54,17 @@ void main
             emissive = base * (0.25f + k);
             base *= 0.2f;
         }
+    } else if (mat > 35.0f && mat < 45.0f) {     // asphalt
+        surface = 2.0f;
+    } else if (mat > 45.0f && mat < 52.0f) {     // sidewalk
+        surface = 3.0f;
     } else if (mat > 155.0f && mat < 175.0f) {
         params.w = mat > 168.0f ? 3.0f : (mat > 163.0f ? 2.0f : 1.0f);
+        if (mat < 159.5f) surface = 1.0f;        // brick
     } else if (mat > 195.0f && mat < 215.0f) {   // glass, water
         params.xyz = float3(0.9f, 64.0f, 0.8f);
+    } else if (mat > 216.0f && mat < 224.0f) {   // chrome
+        params.xyz = float3(1.0f, 90.0f, 0.85f);
     } else if (mat > 228.0f && mat < 232.0f) {   // skin
         base *= flash.rgb;
     } else if (mat > 238.0f && mat < 242.0f) {   // paint / clothing
@@ -64,6 +72,6 @@ void main
         params.xyz = float3(0.55f, 40.0f, 0.45f);
     }
     oBase = float4(base, alpha);
-    oEmissive = float4(emissive, 0.0f);
+    oEmissive = float4(emissive, surface);
     oParams = params;
 }

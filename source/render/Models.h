@@ -1,0 +1,18 @@
+// Detailed procedural models (cars, wheels, people, street furniture).
+#pragma once
+#include "Mesh.h"
+
+void buildCarModel(MeshData* m, int model);
+void buildAlloyWheel(MeshData* m);
+void buildSteelWheel(MeshData* m);
+void buildPeople(MeshLibrary& lib);
+
+// Street furniture, placed into city chunks.
+void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool avenueGreen);
+void buildSteamStack(MeshBuilder& b, const Vec2& p);
+void buildTrashCan(MeshBuilder& b, const Vec2& p);
+void buildNewsBox(MeshBuilder& b, const Vec2& p, float heading, int colorIdx);
+void buildMailbox(MeshBuilder& b, const Vec2& p, float heading);
+void buildSubwayEntrance(MeshBuilder& b, const Vec2& p, float heading);
+void buildStreetTree(MeshBuilder& b, const Vec2& p, float size);
+void buildManhole(MeshBuilder& b, const Vec2& p);

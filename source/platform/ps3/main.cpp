@@ -125,6 +125,7 @@ int main(int argc, const char* argv[]) {
     game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
     meshes.build(game.world);
     renderer.upload(meshes);
+    meshes.releaseGeometry();   // the GPU has its own copy now
 
     s64 last = sysGetSystemTime();
     Input input;

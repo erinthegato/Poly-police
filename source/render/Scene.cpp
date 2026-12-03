@@ -97,6 +97,18 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     }
     addVehicles(g);
     addPeds(g);
+    // Steam rising from the street stacks
+    for (int i = 0; i < g.world.ventCount; ++i) {
+        Vec3 base(g.world.steamVents[i], 2.4f);
+        if ((base - eye).len() > 160.0f || !visible(base + Vec3(0, 3, 0), 5.0f)) continue;
+        for (int k = 0; k < 5; ++k) {
+            float ph = fmodf(g.clock * 0.35f + k / 5.0f + i * 0.13f, 1.0f);
+            float sz = 0.45f + ph * 1.8f;
+            Vec3 p = base + Vec3(sinf(g.clock * 0.7f + k) * ph * 0.6f, ph * 6.0f, ph * 1.2f);
+            DrawItem* st = add(MESH_SMOKE, PASS_BLEND, Mat4::translation(p) * Mat4::scale(Vec3(sz, sz * 0.8f, sz)));
+            if (st) { st->tint[0] = st->tint[1] = 0.92f; st->tint[2] = 0.95f; st->tint[3] = 0.32f * (1.0f - ph) * minf(1.0f, ph * 6.0f); }
+        }
+    }
     interiorVisible = inCar;
     if (inCar) addInterior(g);
     drawOverlay(g);
@@ -146,7 +158,7 @@ void Scene::addVehicles(const Game& g) {
             if (side < 0) wm = wm * Mat4::rotationY(PI);
             wm = wm * Mat4::rotationX(side < 0 ? car.wheelSpin : -car.wheelSpin);
             wm = wm * Mat4::scale(Vec3(cs.wheelWidth, cs.wheelRadius, cs.wheelRadius));
-            add(MESH_WHEEL, PASS_OPAQUE, wm);
+            add(car.model == MODEL_POLICE || car.model == MODEL_TAXI ? MESH_WHEEL_STEEL : MESH_WHEEL, PASS_OPAQUE, wm);
         }
         DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND,
                            base * Mat4::translation(Vec3(0, 0.03f, 0)) * Mat4::scale(Vec3(car.spec().width * 0.75f, 1, car.spec().length * 0.62f)));
@@ -217,7 +229,7 @@ void Scene::addPeds(const Game& g) {
         if (p.isCop) { skin[0] = 0.6f; skin[1] = 0.44f; skin[2] = 0.32f; }
         DrawItem* it;
 #define PART(MESH, MAT, COLOR) it = add(MESH, PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
-        PART(MESH_PED_TORSO, torso, shirt);
+        PART(p.isCop ? MESH_PED_TORSO_COP : MESH_PED_TORSO, torso, shirt);
 
         // ---- head: looks at the officer when nearby (or around while idle)
         float lookYaw = 0.0f, lookPitch = 0.0f;
@@ -232,7 +244,13 @@ void Scene::addPeds(const Game& g) {
         Mat4 head = torso * Mat4::translation(Vec3(0, 0.58f, 0)) * Mat4::rotationY(-lookYaw) * Mat4::rotationX(lookPitch - lean * 0.5f);
         PART(MESH_PED_HEAD, head, shirt);
         if (p.isCop) { PART(MESH_PED_HAT, head * Mat4::translation(Vec3(0, -0.01f, 0)), shirt); }
-        else { PART(MESH_PED_HAIR, head, shirt); }
+        else {
+            // Hair style picked from the person's appearance so it stays the same every frame
+            int style = (p.shirt[0] + p.pants[1] * 3 + p.skin[2]) % 5;
+            if (style == 1) { PART(MESH_PED_HAIR_LONG, head, shirt); }
+            else if (style == 2) { PART(MESH_PED_CAP, head, pants); }
+            else if (style != 4) { PART(MESH_PED_HAIR, head, shirt); }
+        }
 
         for (int s = -1; s <= 1; s += 2) {
             // ---- legs: thigh swing + knee bend that peaks during the swing phase

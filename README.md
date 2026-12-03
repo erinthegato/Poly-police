@@ -88,7 +88,8 @@ make -f tests/Makefile.pc preview   # CPU-rendered screenshots into ./preview/
 source/core/        math (vectors, matrices, random)
 source/game/        the simulation: world, car physics, people, AI drivers,
                     police procedures, CAD, procedural audio (no PS3 code here)
-source/render/      procedural meshes, cabin layout, scene/HUD building, font
+source/render/      procedural meshes (Models.cpp: cars, people, street furniture;
+                    Mesh.cpp: buildings, streets, cabin), scene/HUD building, font
 source/platform/ps3 RSX renderer, controller, audio output, main loop
 shaders/            Cg shaders (world lighting, HUD/screens)
 tests/              PC tests and the preview renderer
@@ -99,6 +100,10 @@ tools/make_font.py  regenerates the HUD font atlas
 
 - [x] Core gameplay: driving, traffic stops, CAD, arrests, pursuits, foot chases, callouts
 - [x] First-person cabin with in-car screens, GTA IV-style handling and body roll
+- [x] GTA IV-style models: smooth lofted cars with trim, lights and steel/alloy wheels; rounded people
+      with faces, uniforms and hair; brick buildings with fire escapes, stoops, cornices and water towers;
+      shop bays, traffic signals, steam stacks, street trees, subway entrances; brick, window, asphalt
+      and sidewalk surface detail; lit windows and sodium street light at night
 - [ ] Open world: more of Manhattan (avenues, bridges, Central Park, boroughs), streaming
 - [ ] AI behaviors: pedestrians on sidewalks, traffic lights, smarter pursuits, other units
 - [ ] Night shifts, weather, more callout types, partner officer

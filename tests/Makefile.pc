@@ -4,7 +4,7 @@
 CXX ?= g++
 CXXFLAGS ?= -std=c++11 -O2 -g -Wall -Wextra
 GAME := $(wildcard source/game/*.cpp)
-RENDER := source/render/Mesh.cpp source/render/Scene.cpp
+RENDER := $(wildcard source/render/*.cpp)
 
 .PHONY: test preview clean
 test: build/pc_tests build/pc_render

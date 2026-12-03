@@ -43,20 +43,57 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
         unlit = mat > 125;
     }
     if (mat >= 228 && mat <= 232) base = mul3(base, Vec3(it.flash[0], it.flash[1], it.flash[2]));
-    if (mat >= 238 && mat <= 242) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.6f; shin = 40; }
-    if (mat >= 195 && mat <= 215) { spec = 0.9f; shin = 60; }
+    if (mat >= 238 && mat <= 242) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.55f; shin = 40; }
+    if (mat >= 195 && mat <= 215) { spec = 0.9f; shin = 64; }
+    if (mat >= 216 && mat <= 224) { spec = 1.0f; shin = 90; }
+    float dist = (v.wp - sc.eye).len();
+    float detail = clampf(1.6f - dist * 0.025f, 0, 1);
     if (mat >= 155 && mat <= 175) {
-        // Procedural windows from the wall UVs (meters).
-        float fw = mat >= 168 ? 1.6f : 3.2f, fh = mat >= 163 && mat <= 167 ? 4.6f : 3.4f;
-        float cu = fractf(v.u / fw), cvv = fractf(v.v / fh);
-        bool win = mat >= 168 ? (cu > 0.06f && cvv > 0.08f) : (cu > 0.22f && cu < 0.78f && cvv > 0.25f && cvv < 0.85f);
-        if (mat >= 163 && mat <= 167) win = cu > 0.1f && cu < 0.9f && cvv > 0.05f && cvv < 0.75f;
-        if (win) {
-            float h = fractf(sinf(floorf(v.u / fw) * 12.9898f + floorf(v.v / fh) * 78.233f) * 43758.5f);
-            base = Vec3(0.08f, 0.1f, 0.13f) + Vec3(0.05f, 0.05f, 0.04f) * h;
-            spec = 0.8f; shin = 50;
-            if (L.night > 0.3f && h > 0.55f) emissive = Vec3(0.9f, 0.75f, 0.45f) * L.night;
+        int kind = mat > 168 ? 3 : (mat > 163 ? 2 : 1);
+        float cw = kind == 3 ? 1.6f : 3.2f, ch = kind == 2 ? 4.6f : 3.4f;
+        float fx = fractf(v.u / cw), fy = fractf(v.v / ch);
+        float lox = kind == 3 ? 0.06f : (kind == 2 ? 0.1f : 0.22f), loy = kind == 3 ? 0.08f : (kind == 2 ? 0.05f : 0.25f);
+        float hix = kind == 3 ? 1.0f : (kind == 2 ? 0.9f : 0.78f), hiy = kind == 3 ? 1.0f : (kind == 2 ? 0.75f : 0.85f);
+        if (fx > lox && fy > loy && fx < hix && fy < hiy) {
+            float h = fractf((floorf(v.u / cw) * 0.618034f + floorf(v.v / ch) * 0.414214f) * 7.123f);
+            float ix = (fx - lox) / (hix - lox), iy = (fy - loy) / (hiy - loy);
+            float edge = fminf(fminf(ix, 1 - ix) * (hix - lox) * cw, fminf(iy, 1 - iy) * (hiy - loy) * ch);
+            if (edge < 0.07f && kind < 3) base = Vec3(0.78f, 0.76f, 0.72f);
+            else {
+                base = Vec3(0.07f, 0.09f, 0.12f) + Vec3(0.05f, 0.05f, 0.04f) * h;
+                base = base * lerpf(1.0f, 0.55f, clampf((iy - 0.55f) * 2.2f, 0, 1) * (kind < 3 ? 1.0f : 0.3f));
+                if (h > 0.72f && iy > 0.55f && kind == 1) base = lerp3(Vec3(0.62f, 0.58f, 0.5f), Vec3(0.45f, 0.42f, 0.36f), fractf(v.v * 14.0f) * detail);
+                if (kind == 1 && (fabsf(ix - 0.5f) < 0.025f || fabsf(iy - 0.42f) < 0.02f)) base = Vec3(0.7f, 0.68f, 0.64f);
+                spec = 0.8f; shin = 50;
+                if (h > 0.66f) {
+                    Vec3 room = h > 0.93f ? Vec3(0.45f, 0.55f, 0.85f) : (h > 0.8f ? Vec3(0.95f, 0.78f, 0.5f) : Vec3(0.75f, 0.6f, 0.38f));
+                    emissive = room * (L.night * lerpf(1.0f, 0.55f, iy));
+                }
+            }
+        } else if (kind == 1 && fx > lox - 0.03f && fx < hix + 0.03f && fy < loy && fy > loy - 0.05f) base = Vec3(0.72f, 0.68f, 0.6f);
+        else if (kind == 1 && fx > lox && fx < hix && fy > hiy && fy < hiy + 0.05f) base = Vec3(0.66f, 0.62f, 0.55f);
+        else if (mat < 160 && detail > 0) {
+            float row = v.v / 0.076f, col = v.u / 0.215f + floorf(row) * 0.5f;
+            float bx = fractf(col), by = fractf(row);
+            float id = fractf((floorf(col) * 0.7548f + floorf(row) * 0.5698f) * 9.17f);
+            Vec3 brick = base * (0.9f + id * 0.2f);
+            if (bx < 0.06f || by < 0.13f) brick = Vec3(0.55f, 0.52f, 0.48f);
+            base = lerp3(base, brick, detail);
         }
+    }
+    if (mat > 35 && mat < 45) {
+        float ax = fabsf(fractf(v.wp.x / 160.0f + 0.5f) - 0.5f) * 160.0f, az = fabsf(fractf(v.wp.z / 80.0f + 0.5f) - 0.5f) * 80.0f;
+        float d = ax < 7 ? ax : az, track = fabsf(d - 2.6f), wear = 1;
+        if (track > 0.55f && track < 1.05f) wear = 0.93f;
+        if (track < 0.25f) wear = 0.95f;
+        if (fractf((floorf(v.wp.x / 5) * 0.4313f + floorf(v.wp.z / 5) * 0.7193f) * 13.7f) > 0.82f) wear *= 1.06f;
+        base = base * wear;
+    }
+    if (mat > 45 && mat < 52) {
+        float jx = fractf(v.wp.x / 1.5f), jz = fractf(v.wp.z / 1.5f);
+        float slab = fractf((floorf(v.wp.x / 1.5f) * 0.5731f + floorf(v.wp.z / 1.5f) * 0.3187f) * 11.3f);
+        base = base * (0.94f + slab * 0.1f);
+        if (jx < 0.025f || jz < 0.025f) base = base * lerpf(1, 0.72f, detail);
     }
     if (unlit) return emissive;
     float ndl = maxf(N.dot(L.sunDir), 0.0f);
@@ -64,11 +101,12 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     Vec3 Hh = (L.sunDir + V).normalized();
     float s = powf(maxf(N.dot(Hh), 0.0f), shin) * spec;
     Vec3 c = mul3(base, L.sunColor * ndl + amb * 0.9f) + L.sunColor * s + emissive;
-    if (mat >= 195 && mat <= 242) {
+    c = c + mul3(base, Vec3(1.0f, 0.62f, 0.28f)) * (L.night * clampf(1.0f - v.wp.y * 0.12f, 0, 1) * 0.55f);
+    if ((mat >= 195 && mat <= 242) || (spec >= 0.8f)) {
         float fres = 0.04f + 0.96f * powf(1.0f - maxf(N.dot(V), 0.0f), 5.0f);
         Vec3 R = (V * -1.0f) + N * (2.0f * N.dot(V));
         Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1));
-        c = lerp3(c, env, fres * (mat >= 238 ? 0.5f : 0.8f));
+        c = lerp3(c, env, fres * (mat >= 238 ? 0.45f : (mat >= 216 && mat <= 224 ? 0.85f : (mat >= 195 && mat <= 215 ? 0.8f : 0.5f))));
     }
     if (it.pass != PASS_INTERIOR) {
         float dist = (v.wp - sc.eye).len();
@@ -226,59 +264,113 @@ static void render(const Scene& sc, const MeshLibrary& lib, const char* path) {
     printf("wrote %s (items %d)\n", path, sc.itemCount);
 }
 
-int main(int argc, char** argv) {
-    const char* outDir = argc > 1 ? argv[1] : ".";
-    static Game game;
-    game.init(1);
-    static MeshLibrary lib;
-    lib.build(game.world);
-    static Scene scene;
+static Game game;
+static MeshLibrary lib;
+static Scene scene;
+
+static void look(const Vec3& from, const Vec3& at) {
+    Input none;
+    game.update(none, 0.0f);   // no simulation step; keeps the camera we set
+    game.camPos = from;
+    game.camTarget = at;
+    game.camRoll = 0;
+}
+
+static void shot(const char* dir, const char* name) {
     char path[256];
-    Input in;
-    // 1) On foot, looking at the cruiser and the street
-    game.update(in, 0.5f);
-    game.camYaw = game.vehicles[game.playerCar].heading + 1.2f;
-    in.ry = 0; game.update(in, 1.0f / 60.0f);
+    snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
     scene.build(game, lib, 16.0f / 9.0f);
-    snprintf(path, sizeof(path), "%s/1_on_foot.ppm", outDir); render(scene, lib, path);
-    // 2) In the driver's seat
-    in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
-    in.r2 = 0.7f; for (int i = 0; i < 150; ++i) game.update(in, 1.0f / 60.0f);
-    in.r2 = 0; in.l2 = 0.3f; for (int i = 0; i < 20; ++i) game.update(in, 1.0f / 60.0f); in.l2 = 0;
-    in.circle = true; game.update(in, 1.0f / 60.0f); in.circle = false;
-    for (int i = 0; i < 30; ++i) game.update(in, 1.0f / 60.0f);
-    scene.build(game, lib, 16.0f / 9.0f);
-    snprintf(path, sizeof(path), "%s/2_driving.ppm", outDir); render(scene, lib, path);
-    // 3) Using the CAD laptop
-    in.r1 = true; game.update(in, 1.0f / 60.0f); in.r1 = false;
-    for (int i = 0; i < 60; ++i) game.update(in, 1.0f / 60.0f);
-    scene.build(game, lib, 16.0f / 9.0f);
-    snprintf(path, sizeof(path), "%s/3_cad.ppm", outDir); render(scene, lib, path);
-    in.r1 = true; game.update(in, 1.0f / 60.0f); in.r1 = false;
-    // 4) People: put three pedestrians in front of an on-foot officer in different poses
-    in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
-    for (int i = 0; i < 40; ++i) game.update(in, 1.0f / 60.0f);
-    Ped& me = game.peds[game.playerPed];
-    game.camPitch = -0.1f;
-    Vec2 f = headingDir(game.camYaw), r = f.right();
-    int states[3] = {PED_FLEEING, PED_HANDS_UP, PED_KNOCKED};
-    for (int k = 0; k < 3; ++k) {
-        for (int i = 0; i < Game::MAX_PEDS; ++i) {
-            Ped& p = game.peds[i];
-            if (p.active) continue;
-            p = Ped(); p.active = true; p.vehicle = -1; p.homeCar = -1;
-            p.pos = me.pos + f * 4.5f + r * ((k - 1) * 1.6f);
-            p.heading = game.camYaw + PI + (k == 0 ? 1.2f : 0.0f);
-            p.state = states[k]; p.prevState = PED_STANDING;
-            p.shirt[0] = 150; p.shirt[1] = 40 + k * 60; p.shirt[2] = 40; p.pants[0] = p.pants[1] = 40; p.pants[2] = 80;
-            p.skin[0] = 200; p.skin[1] = 150; p.skin[2] = 110;
-            p.vel = k == 0 ? headingDir(p.heading) * 5.0f : Vec2();
-            p.animPhase = 1.0f; p.fallDir = headingDir(game.camYaw); p.stateTimer = 0.3f;
-            Rng rr(5); p.profile.generate(rr, 0);
-            break;
+    render(scene, lib, path);
+}
+
+static void clearArea(const Vec2& c, float r) {
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v)
+        if (v != game.playerCar && game.vehicles[v].active && (game.vehicles[v].pos - c).len() < r) {
+            if (game.vehicles[v].driver >= 0) game.peds[game.vehicles[v].driver].active = false;
+            game.vehicles[v].active = false;
         }
+}
+
+static int placeCar(int model, const Vec2& pos, float heading, uint8_t r, uint8_t g, uint8_t b) {
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) {
+        if (game.vehicles[v].active || v == game.playerCar) continue;
+        Vehicle& c = game.vehicles[v];
+        c.reset(model, pos, heading);
+        c.color[0] = r; c.color[1] = g; c.color[2] = b;
+        game.ai[v].mode = DRIVE_PARKED;
+        return v;
     }
-    scene.build(game, lib, 16.0f / 9.0f);
-    snprintf(path, sizeof(path), "%s/4_people.ppm", outDir); render(scene, lib, path);
+    return -1;
+}
+
+static void placePed(const Vec2& pos, float heading, bool cop, int state, uint8_t shirt0, uint8_t shirt1, uint8_t shirt2, int skin) {
+    static const uint8_t skins[4][3] = {{235, 195, 165}, {200, 150, 110}, {150, 100, 70}, {95, 62, 42}};
+    for (int i = 0; i < Game::MAX_PEDS; ++i) {
+        Ped& p = game.peds[i];
+        if (p.active) continue;
+        p = Ped(); p.active = true; p.vehicle = -1; p.homeCar = -1;
+        p.pos = pos; p.heading = heading; p.state = state; p.isCop = cop;
+        p.shirt[0] = shirt0; p.shirt[1] = shirt1; p.shirt[2] = shirt2;
+        p.pants[0] = cop ? 22 : 40; p.pants[1] = cop ? 26 : 45; p.pants[2] = cop ? 44 : 70;
+        for (int k = 0; k < 3; ++k) p.skin[k] = skins[skin % 4][k];
+        p.animPhase = 0.7f + i;
+        Rng rr(i + 3); p.profile.generate(rr, 0);
+        return;
+    }
+}
+
+int main(int argc, char** argv) {
+    const char* dir = argc > 1 ? argv[1] : ".";
+    game.init(1);
+    lib.build(game.world);
+    const World& w = game.world;
+    Input in;
+    game.update(in, 0.3f);
+
+    // 1) Street level on a cross street, looking down the block
+    Vec2 corner = w.nodePos(Node{1, 2});
+    clearArea(corner + Vec2(80, 0), 120.0f);
+    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    shot(dir, "1_street");
+
+    // 2) Car lineup at the curb
+    Vec2 lot = w.nodePos(Node{4, 6}) + Vec2(40.0f, World::CURB_OFFSET);
+    clearArea(lot, 60.0f);
+    placeCar(MODEL_POLICE, lot + Vec2(0, 0), PI * 0.5f, 235, 235, 235);
+    placeCar(MODEL_TAXI, lot + Vec2(7.0f, 0), PI * 0.5f, 240, 190, 20);
+    placeCar(MODEL_SEDAN, lot + Vec2(14.0f, 0), PI * 0.5f, 110, 20, 26);
+    placeCar(MODEL_SUV, lot + Vec2(21.5f, 0), PI * 0.5f, 30, 32, 38);
+    look(Vec3(lot.x - 6.0f, 1.6f, lot.z - 7.5f), Vec3(lot.x + 6.0f, 0.6f, lot.z));
+    shot(dir, "2_cars");
+    look(Vec3(lot.x - 1.5f, 1.2f, lot.z - 3.2f), Vec3(lot.x + 0.4f, 0.8f, lot.z));
+    shot(dir, "3_police_car_closeup");
+
+    // 3) People: an officer and civilians in different poses
+    Vec2 sw = w.nodePos(Node{2, 7}) + Vec2(30.0f, World::ROAD_HALF + 2.0f);
+    clearArea(sw, 30.0f);
+    placePed(sw + Vec2(0.0f, 0.0f), 0.0f, true, PED_STANDING, 28, 36, 64, 1);
+    placePed(sw + Vec2(1.3f, 0.3f), 0.3f, false, PED_STANDING, 170, 40, 40, 0);
+    placePed(sw + Vec2(2.6f, -0.2f), -0.2f, false, PED_HANDS_UP, 60, 90, 140, 3);
+    placePed(sw + Vec2(-1.4f, 0.2f), 0.6f, false, PED_STANDING, 90, 110, 60, 2);
+    look(Vec3(sw.x + 0.6f, 1.55f, sw.z - 3.2f), Vec3(sw.x + 0.6f, 1.1f, sw.z));
+    shot(dir, "4_people");
+
+    // 4) In the cruiser
+    in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
+    if (!game.playerInCar()) {
+        Ped& me = game.peds[game.playerPed];
+        me.pos = game.vehicles[game.playerCar].driverDoorPos();
+        in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
+    }
+    in.r2 = 0.7f; for (int i = 0; i < 150; ++i) game.update(in, 1.0f / 60.0f);
+    in.r2 = 0; in.circle = true; game.update(in, 1.0f / 60.0f); in.circle = false;
+    for (int i = 0; i < 30; ++i) game.update(in, 1.0f / 60.0f);
+    shot(dir, "5_driving");
+
+    // 5) Night: same street, 3.5 hours later
+    in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
+    game.clock += 30.0f * 60.0f * 3.6f;
+    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    shot(dir, "6_night");
     return 0;
 }

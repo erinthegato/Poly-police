@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
-World::World() : buildingCount(0), treeCount(0), lampCount(0),
+World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), parkTreeCount(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {}
 
 void World::addBuilding(float x0, float z0, float x1, float z1, float h, int style, uint32_t seed) {
@@ -14,7 +14,7 @@ void World::addBuilding(float x0, float z0, float x1, float z1, float h, int sty
 
 void World::generate(uint32_t seed) {
     Rng rng(seed);
-    buildingCount = 0; treeCount = 0; lampCount = 0;
+    buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here.
@@ -80,6 +80,34 @@ void World::generate(uint32_t seed) {
             }
         }
     }
+
+    parkTreeCount = treeCount;
+    // Street trees along the cross streets (not in front of the precinct)
+    for (int st = 0; st < STREETS; ++st) {
+        for (int side = -1; side <= 1; side += 2) {
+            for (float x = minX() + 30.0f; x < maxX() - 20.0f; x += 26.0f) {
+                if (treeCount >= MAX_TREES) break;
+                float xx = fmodf(x, AVENUE_SPACING);
+                if (xx < inset + 6.0f || xx > AVENUE_SPACING - inset - 6.0f) continue;
+                if (st == precinctBlockS && side > 0 && x > avenueX(precinctBlockA) && x < avenueX(precinctBlockA + 1)) continue;
+                if (rng.chance(0.3f)) continue;
+                Tree& t = trees[treeCount++];
+                t.pos = Vec2(x + rng.range(-3.0f, 3.0f), streetZ(st) + side * (ROAD_HALF + 1.3f));
+                t.size = rng.range(0.85f, 1.15f);
+            }
+        }
+    }
+    // Steam stacks over manholes near some intersections
+    for (int a = 0; a < AVENUES && ventCount < MAX_VENTS; ++a)
+        for (int st = 0; st < STREETS && ventCount < MAX_VENTS; ++st) {
+            if (!rng.chance(0.28f)) continue;
+            bool onAvenue = rng.chance(0.5f);
+            float d = rng.range(ROAD_HALF + 10.0f, ROAD_HALF + 25.0f) * (rng.chance(0.5f) ? 1.0f : -1.0f);
+            Vec2 p = onAvenue ? Vec2(avenueX(a) + rng.range(-0.6f, 0.6f), streetZ(st) + d) : Vec2(avenueX(a) + d * 2.0f, streetZ(st) + rng.range(-0.6f, 0.6f));
+            if (p.x < minX() + 3 || p.x > maxX() - 3 || p.z < minZ() + 3 || p.z > maxZ() - 3) continue;
+            if (!onRoad(p)) continue;
+            steamVents[ventCount++] = p;
+        }
 
     // Lamp posts along every sidewalk, every ~30 m, on both sides of each road.
     for (int a = 0; a < AVENUES; ++a) {
@@ -194,6 +222,18 @@ bool World::collideCircle(Vec2& pos, float radius, Vec2* normal) const {
     for (int i = 0; i < treeCount; ++i) {
         Vec2 d = pos - trees[i].pos;
         float r = radius + 0.4f;
+        float dl = d.len();
+        if (dl < r && dl > 1e-4f) {
+            Vec2 n = d * (1.0f / dl);
+            pos += n * (r - dl);
+            accumulated += n;
+            hit = true;
+        }
+    }
+    // Steam stacks in the road
+    for (int i = 0; i < ventCount; ++i) {
+        Vec2 d = pos - steamVents[i];
+        float r = radius + 0.45f;
         float dl = d.len();
         if (dl < r && dl > 1e-4f) {
             Vec2 n = d * (1.0f / dl);

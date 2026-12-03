@@ -29,7 +29,8 @@ public:
     static const int AVENUES = 6;
     static const int STREETS = 10;
     static const int MAX_BUILDINGS = 512;
-    static const int MAX_TREES = 128;
+    static const int MAX_TREES = 320;
+    static const int MAX_VENTS = 24;
     static const int MAX_LAMPS = 256;
 
     static constexpr float AVENUE_SPACING = 160.0f;  // meters between avenues (x)
@@ -79,6 +80,9 @@ public:
     int treeCount;
     LampPost lamps[MAX_LAMPS];
     int lampCount;
+    Vec2 steamVents[MAX_VENTS];   // orange-and-white steam stacks in the road
+    int ventCount;
+    int parkTreeCount;            // trees [0, parkTreeCount) are in the park; the rest line the streets
     int parkBlockA, parkBlockS;      // the block that is a small park
     int precinctBlockA, precinctBlockS;
 

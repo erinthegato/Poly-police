@@ -34,7 +34,8 @@ int main() {
     static MeshLibrary lib;
     lib.build(game.world);
     printf("meshes: %d vertices, %d triangles total, %.1f MB\n", lib.totalVertices(), lib.totalTriangles(), lib.memoryBytes() / 1048576.0f);
-    CHECK(lib.memoryBytes() < 12 * 1024 * 1024, "mesh memory fits comfortably on PS3");
+    CHECK(lib.memoryBytes() < 24 * 1024 * 1024, "mesh memory fits comfortably on PS3 (freed after GPU upload)");
+    CHECK(lib.totalTriangles() < 360000, "whole-city triangle budget");
     for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {
         const MeshData& m = lib.get(i);
         CHECK(m.vertexCount < 65536, "16-bit index limit");
@@ -77,7 +78,7 @@ int main() {
     int biggest = 0;
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) biggest = biggest > lib.get(MeshLibrary::MESH_CHUNK0 + c).vertexCount ? biggest : lib.get(MeshLibrary::MESH_CHUNK0 + c).vertexCount;
     printf("largest city chunk: %d vertices\n", biggest);
-    CHECK(biggest < 12000 - 64, "chunk buffers never overflowed");
+    CHECK(biggest < 40000 - 64, "chunk buffers never overflowed");
 
     static Scene scene;
     Input in;

@@ -8,17 +8,20 @@
 enum Material {
     MAT_SHADOW     = 10,   // soft blob shadow (blended)
     MAT_SKY        = 20,   // unlit sky gradient
-    MAT_ASPHALT    = 40,   // road surface
+    MAT_ASPHALT    = 40,   // road surface (tire wear and patches in the shader)
+    MAT_SIDEWALK   = 48,   // concrete slabs (joint lines in the shader)
     MAT_LIGHT_BLUE = 60,   // police lightbar, blue side
     MAT_LIGHT_RED  = 80,   // police lightbar, red side
     MAT_TAILLIGHT  = 110,
     MAT_HEADLIGHT  = 120,
     MAT_GLOW       = 130,  // always-on emissive (signs, markers)
-    MAT_WINDOWS    = 160,  // brick/concrete wall with punched windows
+    MAT_BRICK      = 158,  // brick wall with mortar lines and punched windows
+    MAT_WINDOWS    = 160,  // stone/concrete wall with punched windows
     MAT_STOREFRONT = 165,  // ground floor shop windows
     MAT_CURTAIN    = 170,  // glass office tower
     MAT_GLASS      = 200,  // car glass
     MAT_WATER      = 210,
+    MAT_CHROME     = 220,  // bright reflective metal (trim, rims, bezels)
     MAT_SKIN       = 230,  // multiplied by the per-object 'flash' color (people's skin)
     MAT_PAINT      = 240,  // multiplied by the per-object tint color (car paint, clothes)
     MAT_PLAIN      = 255
@@ -61,6 +64,18 @@ public:
     void sphere(const Vec3& c, float radius, int slices, int stacks, float squashY = 1.0f);
     // A square beam from a to b (pillars, bars, steering wheel rim).
     void beam(const Vec3& a, const Vec3& b, float thickness);
+    // Smooth tube through rings. axis: 0 = X, 1 = Y, 2 = Z (the rings lie across that axis).
+    // Each ring has a center and two radii; 'square' > 0 makes the cross-section boxier (0..0.8).
+    void tube(int axis, const Vec3* centers, const float* r1, const float* r2, int count, int sides,
+              bool capStart, bool capEnd, float square = 0.0f);
+    // Rounded box (a 'tube' along the longest axis with a squarish section).
+    void roundedBox(const Vec3& mn, const Vec3& mx, float square = 0.55f, int sides = 8);
+    // Revolve a profile of (radius, x) points around the X axis (tires, rims).
+    void latheX(const float* radius, const float* x, int count, int sides);
+    // Average normals of shared corners between vertex 'start' and the end (smooth shading).
+    // Edges sharper than 'maxAngleDeg' or between different materials stay crisp.
+    void smoothFrom(int start, float maxAngleDeg = 50.0f);
+    int mark() const { return m->vertexCount; }
     bool full() const;
     void finish();  // computes bounds
 
@@ -72,9 +87,12 @@ private:
 
 enum MeshId {
     MESH_CAR_POLICE = 0, MESH_CAR_SEDAN, MESH_CAR_TAXI, MESH_CAR_SUV, MESH_CAR_VAN,
-    MESH_WHEEL,
+    MESH_WHEEL,         // alloy wheel (civilian)
+    MESH_WHEEL_STEEL,   // black steel wheel with chrome cap (police, taxi)
     MESH_PED_HEAD, MESH_PED_TORSO, MESH_PED_UPPERARM, MESH_PED_FOREARM, MESH_PED_THIGH, MESH_PED_SHIN,
     MESH_PED_HAT, MESH_PED_HAIR,
+    MESH_PED_TORSO_COP, // uniform shirt with badge, duty belt, shoulder radio
+    MESH_PED_HAIR_LONG, MESH_PED_CAP,
     MESH_INTERIOR,      // police car cabin seen from the driver's seat
     MESH_STEERING,      // steering wheel with the officer's hands
     MESH_SHADOW_BLOB,
@@ -106,10 +124,13 @@ public:
     int totalVertices() const;
     int totalTriangles() const;
     int memoryBytes() const;
+    // Frees the CPU copies after they have been uploaded to the GPU (keeps bounds for culling).
+    void releaseGeometry();
 
 private:
     MeshData meshes[MESH_COUNT];
     void alloc(int id, int maxVerts, int maxIndices);
+    static void weld(MeshData& m);
 };
 
 // Car proportions shared with the renderer (wheel placement).
