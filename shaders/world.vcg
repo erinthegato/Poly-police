@@ -18,7 +18,7 @@ void main
     out float3 oNormal   : TEXCOORD1,
     out float2 oUv       : TEXCOORD2,
     out float4 oBase     : TEXCOORD3,   // rgb albedo, a = output alpha
-    out float4 oEmissive : TEXCOORD4,   // rgb emissive, a = surface (1 brick, 2 asphalt, 3 sidewalk)
+    out float4 oEmissive : TEXCOORD4,   // rgb emissive, a = surface (1 brick, 2 asphalt, 3 sidewalk, 4-6 indoor)
     out float4 oParams   : TEXCOORD5    // x specular, y shininess, z reflection, w kind
 )
 {
@@ -75,15 +75,25 @@ void main
     } else if (mat > 155.0f && mat < 175.0f) {
         params.w = mat > 168.0f ? 3.0f : (mat > 163.0f ? 2.0f : 1.0f);
         if (mat < 159.5f) surface = 1.0f;        // brick
+    } else if (mat > 174.5f && mat < 181.5f) {   // indoor surfaces: 4 plain, 5 checker tile, 6 wood
+        surface = 4.0f + floor((mat - 176.0f) * 0.5f + 0.5f);
+        params.xyz = float3(0.25f, 30.0f, 0.0f);
     } else if (mat > 195.0f && mat < 215.0f) {   // glass, water
         params.xyz = float3(0.9f, 64.0f, 0.8f);
     } else if (mat > 216.0f && mat < 224.0f) {   // chrome
         params.xyz = float3(1.0f, 90.0f, 0.85f);
     } else if (mat > 228.0f && mat < 232.0f) {   // skin
         base *= flash.rgb;
-    } else if (mat > 238.0f && mat < 242.0f) {   // paint / clothing
+        params.xyz = float3(0.22f, 18.0f, 0.0f);
+    } else if (mat > 238.0f && mat < 242.0f) {   // car paint
         base *= tint.rgb;
         params.xyz = float3(0.55f, 40.0f, 0.45f);
+    } else if (mat > 242.5f && mat < 246.0f) {   // cloth: matte
+        base *= tint.rgb;
+        params.xyz = float3(0.06f, 8.0f, 0.0f);
+    } else if (mat > 246.0f && mat < 250.0f) {   // hair: soft sheen
+        base *= tint.rgb;
+        params.xyz = float3(0.12f, 10.0f, 0.0f);
     }
     oBase = float4(base, alpha);
     oEmissive = float4(emissive, surface);

@@ -130,11 +130,12 @@ float Game::signalLimit(int v, const Vec2& dir, float remaining, float speed) {
     AiDriver& d = ai[v];
     Vehicle& car = vehicles[v];
     if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) return 1e9f;
-    if (car.model == MODEL_POLICE && car.siren != SIREN_OFF) return 1e9f;
+    if (isPoliceModel(car.model) && car.siren != SIREN_OFF) return 1e9f;
     bool avenue = absf(dir.z) > 0.5f;
     int state = avenue ? signals.avenue : signals.street;
     float stopLine = World::ROAD_HALF + 3.4f;
-    float toLine = remaining - stopLine;
+    // Measured from the front bumper, so a 12 m bus stops at the line just like a sedan.
+    float toLine = remaining - stopLine - (car.spec().length * 0.5f - 2.4f);
     if (toLine < -4.0f) return 1e9f;                 // really in the intersection: clear it
     if (state == SIGNAL_GREEN) return 1e9f;
     if (state == SIGNAL_YELLOW && toLine < speed * 1.3f) return 1e9f;   // too close to stop: go
@@ -204,7 +205,7 @@ void Game::updateAi(int v, float dt) {
         // Yield to ANY police car coming up behind with its siren on.
         for (int o = 0; o < MAX_VEHICLES && d.mode != DRIVE_YIELD; ++o) {
             const Vehicle& cop = vehicles[o];
-            if (o == v || !cop.active || cop.model != MODEL_POLICE || cop.siren == SIREN_OFF) continue;
+            if (o == v || !cop.active || !isPoliceModel(cop.model) || cop.siren == SIREN_OFF) continue;
             if (o == playerCar && !playerInCar()) continue;
             Vec2 rel = cop.pos - car.pos;
             float along = rel.dot(fwd), lat = rel.dot(rgt);
@@ -245,7 +246,7 @@ void Game::updateAi(int v, float dt) {
             if (car.driver >= 0 && peds[car.driver].profile.attitude == ATT_HOSTILE) {
                 for (int o = 0; o < MAX_VEHICLES; ++o) {
                     const Vehicle& cop = vehicles[o];
-                    if (!cop.active || cop.model != MODEL_POLICE || o == v) continue;
+                    if (!cop.active || !isPoliceModel(cop.model) || o == v) continue;
                     Vec2 rel = cop.pos - car.pos;
                     float along = rel.dot(fwd), lat = rel.dot(rgt);
                     if (along > -3.0f && along < 4.0f && absf(lat) > 1.8f && absf(lat) < 4.5f && car.speed() > 8.0f) {
@@ -313,7 +314,7 @@ void Game::updateAi(int v, float dt) {
             if (clear) d.overtaking = true;
             else {
                 const Vehicle& bv = vehicles[blocker];
-                bool copScene = bv.model == MODEL_POLICE && bv.lightsOn;
+                bool copScene = isPoliceModel(bv.model) && bv.lightsOn;
                 if (!copScene && d.blockedTimer > 2.5f) honk(v);
             }
         }

@@ -27,10 +27,10 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
     world.collideCircle(p.pos, 0.35f, 0);
     for (int v = 0; v < MAX_VEHICLES; ++v) {
         if (!vehicles[v].active) continue;
-        Vec2 c[2];
+        Vec2 c[Vehicle::MAX_CIRCLES];
         float r;
-        vehicles[v].collisionCircles(c, &r);
-        for (int i = 0; i < 2; ++i) {
+        int nc = vehicles[v].collisionCircles(c, &r);
+        for (int i = 0; i < nc; ++i) {
             Vec2 d = p.pos - c[i];
             float dl = d.len();
             float minD = r + 0.35f;
@@ -158,6 +158,20 @@ void Game::updatePeds(float dt) {
             movePed(p, Vec2(0, 0), 0.0f, dt);
             break;
 
+        case PED_STAFF: {
+            // Stays at their spot (behind the counter, on a stool); turns toward the officer when close.
+            p.pos = p.target;
+            p.vel = Vec2(0, 0);
+            float want = p.homeHeading;
+            Vec2 toCop = player.pos - p.pos;
+            if (p.pose == 0 && toCop.len() < 5.0f && player.vehicle < 0) {
+                float diff = wrapAngle(dirHeading(toCop) - p.homeHeading);
+                want = wrapAngle(p.homeHeading + clampf(diff, -0.9f, 0.9f));
+            }
+            p.heading = wrapAngle(p.heading + wrapAngle(want - p.heading) * minf(1.0f, dt * 3.0f));
+            break;
+        }
+
         case PED_TACKLED:
             p.vel = Vec2(0, 0);
             if (p.stateTimer > 4.0f) {
@@ -171,7 +185,7 @@ void Game::updatePeds(float dt) {
         case PED_CUFFED: {
             // Walk behind the officer.
             Vec2 spot = player.pos - headingDir(player.heading) * 1.2f + headingDir(player.heading).right() * 0.4f;
-            Vec2 to = spot - p.pos;
+            Vec2 to = routeVia(p.pos, spot) - p.pos;
             float d = to.len();
             float speed = d > 0.4f ? minf(6.0f, d * 2.5f) : 0.0f;
             movePed(p, to.normalized(), speed, dt);
@@ -285,6 +299,20 @@ bool Game::crossingAllowed(const Vec2& from, const Vec2& to) const {
     return signals.street == SIGNAL_GREEN && signals.streetLeft > 5.0f;
 }
 
+// Walking between a room and the street goes through its door.
+Vec2 Game::routeVia(const Vec2& from, const Vec2& to) const {
+    int a = world.interiorAt(from), b = world.interiorAt(to);
+    if (a == b) return to;
+    const Interior& r = world.interiors[a >= 0 ? a : b];
+    Vec2 door = r.doorPos();
+    Vec2 outside = door - r.inward * 1.0f, inside = door + r.inward * 1.0f;
+    bool leaving = a >= 0;
+    Vec2 first = leaving ? inside : outside, second = leaving ? outside : inside;
+    // Line up with the door first, then walk through it.
+    if ((from - first).len() > 0.6f && (from - door).dot(r.inward) * (leaving ? 1.0f : -1.0f) > 0.9f) return first;
+    return second;
+}
+
 void Game::panicNear(const Vec2& where, float radius) {
     for (int i = 0; i < MAX_PEDS; ++i) {
         Ped& p = peds[i];
@@ -352,7 +380,7 @@ void Game::updateAmbientPed(int i, float dt) {
         if (p.stateTimer > 3.0f && fmodf(p.stateTimer, 2.0f) < dt) {
             for (int v = 0; v < MAX_VEHICLES; ++v) {
                 const Vehicle& c = vehicles[v];
-                if (!c.active || c.model != MODEL_POLICE || !c.lightsOn || c.speed() > 1.0f) continue;
+                if (!c.active || !isPoliceModel(c.model) || !c.lightsOn || c.speed() > 1.0f) continue;
                 float d = (c.pos - p.pos).len();
                 if (d < 22.0f && rng.chance(0.35f)) {
                     p.state = PED_WATCH; p.danger = c.pos; p.timer = rng.range(5.0f, 12.0f); p.stateTimer = 0.0f;

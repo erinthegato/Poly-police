@@ -91,8 +91,24 @@ void main
         }
     }
 
+    // Room floors: checkerboard tile or wood planks
+    if (surface > 4.5f) {
+        if (surface < 5.5f) {
+            float2 t = frac(world.xz / 0.6f);
+            half chk = ((t.x < 0.5f) != (t.y < 0.5f)) ? 0.22h : 1.0h;
+            float2 g = frac(world.xz / 0.3f);
+            if (g.x < 0.03f || g.y < 0.03f) chk = 0.6h;
+            albedo *= chk;
+        } else {
+            float plank = floor(world.x / 0.16f);
+            float h = frac(plank * 0.6180f + floor(world.z / 2.4f + plank * 0.37f) * 0.31f);
+            albedo *= (half)(0.82f + h * 0.3f);
+            if (frac(world.x / 0.16f) < 0.06f) albedo *= 0.7h;
+        }
+    }
+
     // Street surfaces: worn asphalt and sidewalk slabs
-    if (surface > 1.5f) {
+    if (surface > 1.5f && surface < 3.5f) {
         if (surface < 2.5f) {
             // Distance to the nearest avenue / street centerline (grid: 160 m x 80 m)
             float ax = abs(frac(world.x / 160.0f + 0.5f) - 0.5f) * 160.0f;
@@ -121,6 +137,13 @@ void main
     half3 c = albedo * ((half3)sunColor * (half)ndl + ambient * 0.9h) + (half3)sunColor * (half)s + emis;
     // Street lamps at night: warm sodium light pooling near the ground
     c += albedo * half3(1.0h, 0.62h, 0.28h) * (half)(fogParams.w * saturate(1.0f - world.y * 0.12f) * 0.55f);
+
+    // Rooms are lit by their own ceiling lights, day or night
+    if (surface > 3.5f) {
+        half lightK = (half)(0.58f + 0.42f * saturate(N.y) + 0.1f * saturate(-N.y));
+        float sh = pow(saturate(dot(N, normalize(float3(0.0f, 1.0f, 0.0f) + V))), shininess) * spec;
+        c = albedo * half3(1.0h, 0.96h, 0.88h) * lightK + (half3)(sh * 0.5f) + emis;
+    }
 
     if (reflectAmt > 0.0f) {
         half ff = 1.0h - (half)saturate(dot(N, V));

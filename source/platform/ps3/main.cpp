@@ -14,6 +14,7 @@
 #include "../../game/Audio.h"
 #include "../../render/Scene.h"
 #include "Renderer.h"
+#include "sounds_bin.h"   // data/sounds.bin, embedded by the Makefile (bin2o)
 
 SYS_PROCESS_PARAM(1001, 0x100000);
 
@@ -25,6 +26,7 @@ static MeshLibrary meshes;
 static Scene scene;
 static Renderer renderer;
 static AudioMixer mixer;
+static SoundBank sounds;
 
 extern "C" {
 static void onSysutilEvent(u64 status, u64 param, void* user) {
@@ -112,15 +114,45 @@ static void shutdownAudio() {
     audioQuit();
 }
 
+// ------------------------------------------------------------------ soundtrack
+// The music lives next to EBOOT.BIN: /dev_hdd0/game/PPOL00027/USRDIR/music/*.adp
+static void loadMusic(const char* exePath) {
+    char dir[256] = "/dev_hdd0/game/PPOL00027/USRDIR";
+    if (exePath && exePath[0] == '/') {
+        strncpy(dir, exePath, sizeof(dir) - 1);
+        dir[sizeof(dir) - 1] = 0;
+        char* slash = strrchr(dir, '/');
+        if (slash) *slash = 0;
+    }
+    for (int id = 0; id < MUS_COUNT; ++id) {
+        char path[320];
+        snprintf(path, sizeof(path), "%s/music/%s", dir, musicFileName(id));
+        FILE* f = fopen(path, "rb");
+        if (!f) { printf("no music: %s\n", path); continue; }
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t* bytes = (uint8_t*)malloc(size);
+        if (bytes && fread(bytes, 1, size, f) == (size_t)size) {
+            MusicTrack t;
+            if (t.load(bytes, (uint32_t)size)) mixer.setMusic(id, t);
+        } else {
+            free(bytes);
+        }
+        fclose(f);
+    }
+}
+
 // ------------------------------------------------------------------ main
 int main(int argc, const char* argv[]) {
-    (void)argc; (void)argv;
     printf("Poly Police starting\n");
     if (!renderer.init()) return 1;
     ioPadInit(7);
     ioPadSetPortSetting(0, PAD_SETTINGS_PRESS_ON);   // pressure-sensitive R2/L2 throttle
     sysUtilRegisterCallback(0, onSysutilEvent, NULL);
     initAudio();
+    if (sounds.load(sounds_bin, sounds_bin_size)) mixer.setBank(&sounds);
+    loadMusic(argc > 0 ? argv[0] : 0);
 
     game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
     meshes.build(game.world);
@@ -137,6 +169,17 @@ int main(int argc, const char* argv[]) {
 
         readInput(input);
         game.update(input, dt);
+        // Controller rumble: only talk to the pad when the values change
+        static u8 lastLarge = 0, lastSmall = 0;
+        u8 large = game.haptics.largeMotorByte(), small = game.haptics.small ? 1 : 0;
+        if (havePad && (large != lastLarge || small != lastSmall)) {
+            padActParam act;
+            memset(&act, 0, sizeof(act));
+            act.small_motor = small;
+            act.large_motor = large;
+            ioPadSetActDirect(0, &act);
+            lastLarge = large; lastSmall = small;
+        }
         mixer.update(game);
         scene.build(game, meshes, renderer.aspect());
         renderer.draw(scene, game.cullFlip);
@@ -145,6 +188,7 @@ int main(int argc, const char* argv[]) {
         pumpAudio();
     }
     shutdownAudio();
+    { padActParam act; memset(&act, 0, sizeof(act)); ioPadSetActDirect(0, &act); }   // stop rumbling on exit
     renderer.shutdown();
     ioPadEnd();
     return 0;

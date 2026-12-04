@@ -10,8 +10,17 @@ enum VehicleModel {
     MODEL_TAXI,
     MODEL_SUV,
     MODEL_VAN,
+    MODEL_COMPACT,      // small hatchback
+    MODEL_PICKUP,       // full-size pickup truck
+    MODEL_COUPE,        // two-door muscle coupe
+    MODEL_POLICE_SUV,   // police utility vehicle (patrol units)
+    MODEL_BOX_TRUCK,    // delivery box truck
+    MODEL_BUS,          // city bus
     MODEL_COUNT
 };
+
+inline bool isPoliceModel(int m) { return m == MODEL_POLICE || m == MODEL_POLICE_SUV; }
+inline bool isHeavyModel(int m) { return m == MODEL_BOX_TRUCK || m == MODEL_BUS; }
 
 struct VehicleSpec {
     const char* name;
@@ -23,6 +32,7 @@ struct VehicleSpec {
     float brakeForce;    // N
     float grip;          // tire friction multiplier
     float steerMax;      // radians
+    float seatFwd;       // driver seat position along the body (fraction of length, + = toward the front)
 };
 
 const VehicleSpec& vehicleSpec(int model);
@@ -80,8 +90,9 @@ struct Vehicle {
     Vec2 rearDoorPos() const;
 
     void update(float dt, const World& world);
-    // Two circles approximate the car's body for collisions.
-    void collisionCircles(Vec2 out[2], float* radius) const;
+    // A row of circles approximates the body for collisions (2 for cars, up to 6 for a bus).
+    static const int MAX_CIRCLES = 6;
+    int collisionCircles(Vec2 out[MAX_CIRCLES], float* radius) const;
 };
 
 // Pushes two cars apart and applies crash impulses (makes PIT maneuvers possible).

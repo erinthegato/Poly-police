@@ -6,6 +6,8 @@ void buildCarModel(MeshData* m, int model);
 void buildAlloyWheel(MeshData* m);
 void buildSteelWheel(MeshData* m);
 void buildPeople(MeshLibrary& lib);
+void buildRoom(MeshBuilder& b, const World& w, int interiorIndex);
+void buildShopDoor(MeshData* m);
 
 // Street furniture, placed into city chunks.
 void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool avenueHeads);

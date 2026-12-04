@@ -15,7 +15,7 @@ int Game::findTargetAhead() const {
     float bestAlong = 1e9f;
     for (int v = 0; v < MAX_VEHICLES; ++v) {
         if (v == peds[playerPed].vehicle || !vehicles[v].active || vehicles[v].driver < 0) continue;
-        if (vehicles[v].model == MODEL_POLICE) continue;
+        if (isPoliceModel(vehicles[v].model)) continue;
         Vec2 rel = vehicles[v].pos - cop.pos;
         float along = rel.dot(fwd), lat = rel.dot(rgt);
         if (along < 3.0f || along > 40.0f) continue;
@@ -197,7 +197,7 @@ void Game::spawnBackup() {
         Vec2 toT = target - world.nodePos(from);
         if (absf(toT.x) > absf(toT.z)) to.a += toT.x > 0 ? 1 : -1; else to.s += toT.z > 0 ? 1 : -1;
         if (!world.validNode(to)) continue;
-        int v = spawnVehicle(MODEL_POLICE, from, to, 12.0f, 0.0f, true);
+        int v = spawnVehicle(backupCount == 0 ? MODEL_POLICE_SUV : MODEL_POLICE, from, to, 12.0f, 0.0f, true);
         if (v < 0) return;
         strcpy(vehicles[v].plate, backupCount == 0 ? "HCPD-14" : "HCPD-31");
         vehicles[v].lightsOn = true;
@@ -361,7 +361,7 @@ void Game::updatePolice(float dt) {
             // Wrecked or boxed in: the driver bails out.
             bool copClose = false;
             for (int v = 0; v < MAX_VEHICLES; ++v)
-                if (vehicles[v].active && vehicles[v].model == MODEL_POLICE &&
+                if (vehicles[v].active && isPoliceModel(vehicles[v].model) &&
                     (vehicles[v].pos - car.pos).len() < 14.0f) copClose = true;
             if (!playerInCar() && (me.pos - car.pos).len() < 14.0f) copClose = true;
             if (car.disabled() || (car.speed() < 1.5f && copClose)) stopTimer += dt;
@@ -468,7 +468,7 @@ void Game::bookSuspect() {
         notice(3, "Wrongful arrest: you had no probable cause. Charges dropped. -150");
         addCadLog(2, "%s released: no PC for arrest", name);
     }
-    vehicles[playerCar].rearPassenger = -1;
+    if (vehicles[playerCar].rearPassenger == custodyPed) vehicles[playerCar].rearPassenger = -1;
     s.active = false;
     custodyPed = -1;
     hasWaypoint = false;
@@ -554,6 +554,8 @@ void Game::openPauseMenu() {
     addMenuItem("Resume", ACT_RESUME, true);
     addMenuItem("Respawn at the precinct", ACT_RESPAWN, true);
     addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
+    addMenuItem(haptics.enabled ? "Vibration: ON" : "Vibration: off", ACT_TOGGLE_VIBRATION, true);
+    addMenuItem(musicOn ? "Music: ON" : "Music: off", ACT_TOGGLE_MUSIC, true);
     addMenuItem("Car: R2 gas  L2 brake/reverse  Square handbrake", ACT_NONE, false);
     addMenuItem("Circle lights  L3 siren  R3 horn  L1 pull over  R1 CAD", ACT_NONE, false);
     addMenuItem("Triangle get in/out  Cross talk  Select radio", ACT_NONE, false);
@@ -706,6 +708,16 @@ void Game::doAction(int action) {
         cullFlip = !cullFlip;
         openPauseMenu();
         menu.selected = 2;
+        return;
+    case ACT_TOGGLE_VIBRATION:
+        haptics.enabled = !haptics.enabled;
+        openPauseMenu();
+        menu.selected = 3;
+        return;
+    case ACT_TOGGLE_MUSIC:
+        musicOn = !musicOn;
+        openPauseMenu();
+        menu.selected = 4;
         return;
     case ACT_RESPAWN: {
         // Reset the officer at the precinct (useful if stuck).
@@ -923,7 +935,7 @@ void Game::managePatrols(float dt) {
             Vec2 fwd = car.forward();
             for (int o = 0; o < MAX_VEHICLES; ++o) {
                 const Vehicle& c = vehicles[o];
-                if (o == v || !c.active || c.driver < 0 || c.model == MODEL_POLICE || ai[o].mode != DRIVE_CRUISE) continue;
+                if (o == v || !c.active || c.driver < 0 || isPoliceModel(c.model) || ai[o].mode != DRIVE_CRUISE) continue;
                 if (o == stopVehicle || o == calloutVehicle || o == pursuitVehicle) continue;
                 Vec2 rel = c.pos - car.pos;
                 float along = rel.dot(fwd), lat = rel.dot(car.right());
@@ -995,7 +1007,7 @@ void Game::managePatrols(float dt) {
         if (dist < 140.0f || dist > 340.0f) continue;
         Node to = from;
         if (rng.chance(0.5f)) to.a += from.a + 1 < World::AVENUES ? 1 : -1; else to.s += from.s + 1 < World::STREETS ? 1 : -1;
-        int v = spawnVehicle(MODEL_POLICE, from, to, 15.0f, 0.0f, true);
+        int v = spawnVehicle(rng.chance(0.45f) ? MODEL_POLICE_SUV : MODEL_POLICE, from, to, 15.0f, 0.0f, true);
         if (v < 0) return;
         static int unitNo = 9;
         snprintf(vehicles[v].plate, sizeof(vehicles[v].plate), "HCPD-%02d", unitNo);
@@ -1041,7 +1053,7 @@ void Game::updatePursuitVisibility(float dt) {
     if ((s - me).len() < 120.0f && !world.lineBlocked(me, s)) seen = true;
     for (int v = 0; v < MAX_VEHICLES && !seen; ++v) {
         const Vehicle& c = vehicles[v];
-        if (!c.active || c.model != MODEL_POLICE || v == playerCar || c.driver < 0) continue;
+        if (!c.active || !isPoliceModel(c.model) || v == playerCar || c.driver < 0) continue;
         if ((c.pos - s).len() < 120.0f && !world.lineBlocked(c.pos, s)) seen = true;
     }
     AiDriver& d = ai[pursuitVehicle];

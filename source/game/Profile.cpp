@@ -12,7 +12,10 @@ static const char* LAST[] = {
     "Fitzgerald", "Alvarez", "Moretti", "Jackson", "Schultz", "Delgado", "Park"};
 
 void Profile::generate(Rng& rng, float crimeLevel) {
-    strncpy(firstName, FIRST[rng.next() % (sizeof(FIRST) / sizeof(FIRST[0]))], sizeof(firstName) - 1);
+    // FIRST alternates male / female names, so the body matches the name on the license.
+    uint32_t fi = rng.next() % (sizeof(FIRST) / sizeof(FIRST[0]));
+    female = (fi & 1u) != 0;
+    strncpy(firstName, FIRST[fi], sizeof(firstName) - 1);
     firstName[sizeof(firstName) - 1] = 0;
     strncpy(lastName, LAST[rng.next() % (sizeof(LAST) / sizeof(LAST[0]))], sizeof(lastName) - 1);
     lastName[sizeof(lastName) - 1] = 0;

@@ -5,10 +5,11 @@ Hudson City, a fictional New York. You patrol Midtown in your cruiser: run radar
 cars over, question drivers, run IDs and plates through dispatch, write tickets, make arrests,
 chase suspects (in the car and on foot), and book them at the 27th Precinct.
 
-Everything you see and hear is generated in code: cars, people, buildings, the city,
-the siren and engine sounds. There are no model or audio files.
+Everything you see is generated in code: cars, people, buildings, rooms, the city (no model
+files). The sound effects and the soundtrack were made with ElevenLabs (`assets/`).
 
-> **Status:** core gameplay and AI behaviors done. The open world comes next (see Roadmap).
+> **Status:** core gameplay, AI, enterable buildings, 11 vehicle types, high-poly people,
+> rumble, sound effects and a soundtrack are done. The open world comes next (see Roadmap).
 
 ## Install on your PS3
 
@@ -38,9 +39,13 @@ couldn't be verified without real hardware; this setting covers both cases.
 | L1 | Pull over the car ahead (lights must be on) | |
 | R1 | Use the CAD laptop (D-pad ◄ ► switches tabs) | |
 | Triangle | Get out | Get in · put cuffed suspect in back seat |
-| Cross | | Talk / choose · stop and question a pedestrian in front of you |
+| Cross | | Talk / choose · stop and question a pedestrian · talk to people in shops |
 | Select | Police radio (accept calls, backup, Code 4) | |
 | Start | Pause | |
+
+Walk up to a shop door and it swings open: delis, diners, office lobbies and the
+27th Precinct lobby have real rooms inside. Walk a handcuffed suspect into the precinct
+lobby to book them on foot. The pause menu (Start) has **Vibration** and **Music** switches.
 
 ## How a traffic stop works
 
@@ -75,6 +80,18 @@ GitHub Actions builds everything on every push (see `.github/workflows/build.yml
 
 Locally, with the PS3 toolchain installed (`PS3DEV` and `PSL1GHT` set): `make pkg`.
 
+### Sound and music
+
+```sh
+python3 tools/make_sounds.py   # assets/sfx/*.mp3   -> data/sounds.bin (built into the game)
+python3 tools/make_music.py    # assets/music/*.mp3 -> pkgfiles/USRDIR/music/*.adp (4:1 ADPCM)
+```
+
+**XMB theme (manual step):** the PS3 plays `SND0.AT3` (ATRAC3plus) when the game's icon is
+highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the open-source
+`atracdenc` (`atracdenc -e atrac3plus --container riff -i theme.wav -o SND0.AT3`, from a
+44.1 kHz 16-bit WAV) and put the file in `pkgfiles/`; the next build includes it.
+
 ### PC tests and previews (no PS3 needed)
 
 ```sh
@@ -87,9 +104,12 @@ make -f tests/Makefile.pc preview   # CPU-rendered screenshots into ./preview/
 ```
 source/core/        math (vectors, matrices, random)
 source/game/        the simulation: world, car physics, people, AI drivers,
-                    police procedures, CAD, procedural audio (no PS3 code here)
-source/render/      procedural meshes (Models.cpp: cars, people, street furniture;
-                    Mesh.cpp: buildings, streets, cabin), scene/HUD building, font
+                    police procedures, CAD, rooms, rumble, audio mixer (no PS3 code here)
+source/render/      procedural meshes (Models.cpp: cars, street furniture; People.cpp:
+                    people; Rooms.cpp: interiors; Mesh.cpp: buildings, streets, cabin),
+                    scene/HUD building, font
+assets/             ElevenLabs sound effects and soundtrack (source MP3s)
+data/sounds.bin     packed sound effects (made by tools/make_sounds.py)
 source/platform/ps3 RSX renderer, controller, audio output, main loop
 shaders/            Cg shaders (world lighting, HUD/screens)
 tests/              PC tests and the preview renderer
@@ -108,5 +128,12 @@ tools/make_font.py  regenerates the HUD font atlas
       overtake, honk and pull over for sirens; pedestrians that walk the blocks, wait to cross, jaywalk,
       dodge cars, panic and stop to watch; other patrol units doing their own traffic stops and joining
       pursuits; line-of-sight pursuits with "last seen" updates; radio chatter; stop-and-question on foot
+- [x] Enterable buildings: delis, diners, office lobbies and the precinct lobby (book suspects
+      on foot), with staff you can talk to and doors that swing open
+- [x] 11 vehicle types: sedan, taxi, SUV, van, hatchback, pickup, muscle coupe, box truck,
+      city bus, police sedan and police utility
+- [x] High-poly GTA IV-style people (~9,400 triangles up close, light version far away):
+      sculpted faces, fingers, 9 outfits, 7 hair styles, 4 kinds of shoes, male and female
+- [x] DualShock 3 rumble, recorded sound effects, a soundtrack that follows the action
 - [ ] Open world: more of Manhattan (avenues, bridges, Central Park, boroughs), streaming
 - [ ] Night shifts, weather, more callout types, partner officer

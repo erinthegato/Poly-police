@@ -99,6 +99,27 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         }
         drawnChunks++;
     }
+    // Rooms behind the open shop doors, and the doors themselves (they swing in as people walk up)
+    for (int i = 0; i < g.world.interiorCount; ++i) {
+        const Interior& r = g.world.interiors[i];
+        const MeshData& m = lib.get(MeshLibrary::MESH_ROOM0 + i);
+        if (m.indexCount == 0) continue;
+        float dist = (m.center - eye).len() - m.radius;
+        if (dist > 260.0f || !visible(m.center, m.radius)) continue;
+        add(MeshLibrary::MESH_ROOM0 + i, PASS_OPAQUE, Mat4());
+        if (dist > 120.0f) continue;
+        float ang = g.doorOpen[i] * 1.45f;
+        bool pair = r.doorHalf > 0.8f;
+        for (int leaf = 0; leaf < (pair ? 2 : 1); ++leaf) {
+            float width = pair ? r.doorHalf : r.doorHalf * 2.0f;
+            float u = leaf == 0 ? r.doorU - r.doorHalf : r.doorU + r.doorHalf;
+            Vec2 hinge = r.toWorld(u, -0.15f);
+            Vec2 dir = (leaf == 0 ? r.across : r.across * -1.0f) * cosf(ang) + r.inward * sinf(ang);
+            Mat4 dm = Mat4::translation(Vec3(hinge.x, 0.16f, hinge.z)) * Mat4::rotationY(atan2f(dir.z, dir.x)) *
+                      Mat4::scale(Vec3(width, 1.0f, 1.0f));
+            add(MESH_DOOR, PASS_OPAQUE, dm);
+        }
+    }
     addVehicles(g);
     addPeds(g);
     // Steam rising from the street stacks
@@ -162,7 +183,8 @@ void Scene::addVehicles(const Game& g) {
             if (side < 0) wm = wm * Mat4::rotationY(PI);
             wm = wm * Mat4::rotationX(side < 0 ? car.wheelSpin : -car.wheelSpin);
             wm = wm * Mat4::scale(Vec3(cs.wheelWidth, cs.wheelRadius, cs.wheelRadius));
-            add(car.model == MODEL_POLICE || car.model == MODEL_TAXI ? MESH_WHEEL_STEEL : MESH_WHEEL, PASS_OPAQUE, wm);
+            bool steel = isPoliceModel(car.model) || car.model == MODEL_TAXI || isHeavyModel(car.model);
+            add(steel ? MESH_WHEEL_STEEL : MESH_WHEEL, PASS_OPAQUE, wm);
         }
         DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND,
                            base * Mat4::translation(Vec3(0, 0.03f, 0)) * Mat4::scale(Vec3(car.spec().width * 0.75f, 1, car.spec().length * 0.62f)));
@@ -215,7 +237,8 @@ void Scene::addPeds(const Game& g) {
         float bob = (cosf(ph * 2.0f) * 0.022f - 0.01f) * walk * (1.0f + run);
         float sway = sinf(ph) * 0.028f * walk * (1.0f - run);
         float hipY = lerpf(0.93f + bob - crouch * 0.35f, 0.16f, lying);
-        Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading);
+        if (p.state == PED_STAFF && p.pose == 1) hipY = 0.52f;
+        Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading) * Mat4::scale(Vec3(p.height, p.height, p.height));
         // Lean into turns, like a person carrying momentum.
         float bank = clampf(-p.turnRate * spd * 0.035f, -0.25f, 0.25f);
         Mat4 hip = base * Mat4::translation(Vec3(sway, hipY, 0)) * Mat4::rotationZ(bank) * Mat4::rotationX(tilt);
@@ -226,14 +249,40 @@ void Scene::addPeds(const Game& g) {
         float breathe = sinf(tPerson * 1.7f) * 0.012f;
         Mat4 torso = hip * Mat4::rotationX(lean + breathe) * Mat4::rotationY(twist);
 
-        float shirt[4], pants[4], skin[4];
+        float shirt[4], pants[4], skin[4], hair[4];
         setColor(shirt, p.shirt);
         setColor(pants, p.pants);
         setColor(skin, p.skin);
-        if (p.isCop) { skin[0] = 0.6f; skin[1] = 0.44f; skin[2] = 0.32f; }
+        setColor(hair, p.hair);
+        // Close people get the high-detail body; the rest the light one.
+        int lod = (c - eye).len() < 18.0f ? 0 : 1;
+        bool fem = p.female;
+        int outfit = p.outfit;
+        bool skirt = outfit == OUTFIT_F_SKIRT;
+        bool bareArms = outfit == OUTFIT_TEE || outfit == OUTFIT_F_TOP || skirt;
+        bool heavySleeve = outfit == OUTFIT_JACKET || outfit == OUTFIT_HOODIE || outfit == OUTFIT_SUIT || outfit == OUTFIT_F_COAT;
+        int torsoPart = PP_TORSO_SHIRT;
+        switch (outfit) {
+            case OUTFIT_JACKET: torsoPart = PP_TORSO_JACKET; break;
+            case OUTFIT_HOODIE: torsoPart = PP_TORSO_HOODIE; break;
+            case OUTFIT_TEE: torsoPart = PP_TORSO_TEE; break;
+            case OUTFIT_SUIT: torsoPart = PP_TORSO_SUIT; break;
+            case OUTFIT_COP: torsoPart = PP_TORSO_COP; break;
+            case OUTFIT_F_COAT: torsoPart = PP_TORSO_F_COAT; break;
+            case OUTFIT_F_TOP: case OUTFIT_F_SKIRT: torsoPart = PP_TORSO_F_TOP; break;
+            default: break;
+        }
+        float shoulderX = fem ? 0.212f : 0.236f, hipX = fem ? 0.095f : 0.09f;
+        Mat4 armScale = fem ? Mat4::scale(Vec3(0.88f, 1.0f, 0.88f)) : Mat4::scale(Vec3(1, 1, 1));
+        Mat4 legScale = fem ? Mat4::scale(Vec3(0.95f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
+        Mat4 torsoScale = (fem && outfit == OUTFIT_COP) ? Mat4::scale(Vec3(0.9f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         DrawItem* it;
-#define PART(MESH, MAT, COLOR) it = add(MESH, PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
-        PART(p.isCop ? MESH_PED_TORSO_COP : MESH_PED_TORSO, torso, shirt);
+#define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
+        PART(torsoPart, torso * torsoScale, shirt);
+        if (outfit != OUTFIT_F_COAT) {
+            if (skirt) { PART(PP_SKIRT, hip, pants); }
+            else { PART(PP_HIPS, hip, pants); }
+        }
 
         // ---- head: looks at the officer when nearby (or around while idle)
         float lookYaw = 0.0f, lookPitch = 0.0f;
@@ -246,16 +295,21 @@ void Scene::addPeds(const Game& g) {
         }
         if (p.state == PED_FLEEING) lookYaw = sinf(tPerson * 0.8f) > 0.6f ? 1.4f : 0.0f;   // glances back
         Mat4 head = torso * Mat4::translation(Vec3(0, 0.58f, 0)) * Mat4::rotationY(-lookYaw) * Mat4::rotationX(lookPitch - lean * 0.5f);
-        PART(MESH_PED_HEAD, head, shirt);
-        if (p.isCop) { PART(MESH_PED_HAT, head * Mat4::translation(Vec3(0, -0.01f, 0)), shirt); }
+        PART(fem ? PP_HEAD_F : PP_HEAD_M, head, hair);   // tint = hair color (eyebrows)
+        if (p.isCop) { PART(PP_COP_CAP, head, shirt); }
         else {
-            // Hair style picked from the person's appearance so it stays the same every frame
-            int style = (p.shirt[0] + p.pants[1] * 3 + p.skin[2]) % 5;
-            if (style == 1) { PART(MESH_PED_HAIR_LONG, head, shirt); }
-            else if (style == 2) { PART(MESH_PED_CAP, head, pants); }
-            else if (style != 4) { PART(MESH_PED_HAIR, head, shirt); }
+            switch (p.hairStyle) {
+                case HAIR_SHORT: PART(PP_HAIR_SHORT, head, hair); break;
+                case HAIR_LONG: PART(PP_HAIR_LONG, head, hair); break;
+                case HAIR_CAP: PART(PP_HAIR_CAP, head, pants); break;
+                case HAIR_BUZZ: PART(PP_HAIR_BUZZ, head, hair); break;
+                case HAIR_BUN: PART(PP_HAIR_BUN, head, hair); break;
+                case HAIR_CURLY: PART(PP_HAIR_CURLY, head, hair); break;
+                default: break;   // bald
+            }
         }
 
+        bool seated = p.state == PED_STAFF && p.pose == 1;
         for (int s = -1; s <= 1; s += 2) {
             // ---- legs: thigh swing + knee bend that peaks during the swing phase
             float legPh = ph + (s < 0 ? 0.0f : PI);
@@ -265,13 +319,19 @@ void Scene::addPeds(const Game& g) {
             kneeA += crouch * 2.2f;
             if (flail > 0.0f) { thighA += sinf(tPerson * 13.0f + s) * 0.5f * flail; kneeA += 0.4f * flail; }
             if (p.state == PED_TACKLED) { thighA = 0.0f; kneeA = 0.25f + sinf(tPerson * 6.0f + s) * 0.2f; }
-            Mat4 thigh = hip * Mat4::translation(Vec3(s * 0.09f, 0, 0)) * Mat4::rotationX(thighA);
-            PART(MESH_PED_THIGH, thigh, pants);
+            if (seated) { thighA = PI * 0.5f - 0.05f; kneeA = PI * 0.5f + s * 0.06f; }
+            Mat4 thigh = hip * Mat4::translation(Vec3(s * hipX, 0, 0)) * Mat4::rotationX(thighA);
+            PART(skirt ? PP_THIGH_BARE : PP_THIGH_PANTS, thigh * legScale, pants);
             Mat4 shin = thigh * Mat4::translation(Vec3(0, -0.46f, 0)) * Mat4::rotationX(-kneeA);
-            PART(MESH_PED_SHIN, shin, pants);
+            int shinPart = PP_SHIN_DRESS;
+            if (skirt) shinPart = PP_SHIN_BARE_FLAT;
+            else if (p.shoes == SHOES_SNEAKER) shinPart = PP_SHIN_SNEAKER;
+            else if (p.shoes == SHOES_BOOT) shinPart = PP_SHIN_BOOT;
+            else if (p.shoes == SHOES_FLAT) shinPart = PP_SHIN_FLAT;
+            PART(shinPart, shin * legScale, pants);
 
             // ---- arms: swing opposite to the legs, elbows bend more when running
-            Mat4 shoulder = torso * Mat4::translation(Vec3(s * 0.27f, 0.55f, 0));
+            Mat4 shoulder = torso * Mat4::translation(Vec3(s * shoulderX, 0.55f, 0));
             Mat4 upper, fore;
             float armPh = ph + (s < 0 ? PI : 0.0f);
             if (p.state == PED_HANDS_UP) {
@@ -281,6 +341,9 @@ void Scene::addPeds(const Game& g) {
             } else if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY) {
                 upper = shoulder * Mat4::rotationX(-0.45f) * Mat4::rotationZ(-s * 0.12f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(-0.5f) * Mat4::rotationZ(-s * 0.9f);
+            } else if (seated) {
+                upper = shoulder * Mat4::rotationX(0.45f) * Mat4::rotationZ(s * 0.10f);
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.15f) * Mat4::rotationZ(-s * 0.25f);
             } else {
                 float swing = sinf(armPh) * (0.35f + 0.5f * run) * walk;
                 float spread = 0.07f + flail * (1.2f + sinf(tPerson * 11.0f + s) * 0.6f);
@@ -289,8 +352,10 @@ void Scene::addPeds(const Game& g) {
                 float elbow = 0.18f + 0.25f * walk + 1.05f * run + flail * 0.6f;
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(elbow);
             }
-            PART(MESH_PED_UPPERARM, upper, shirt);
-            PART(MESH_PED_FOREARM, fore, shirt);
+            int upperPart = bareArms ? PP_UPPER_SHORT : (heavySleeve ? PP_UPPER_JACKET : PP_UPPER_SLEEVE);
+            int forePart = bareArms ? (s > 0 ? PP_FORE_BARE_R : PP_FORE_BARE_L) : (s > 0 ? PP_FORE_SLEEVE_R : PP_FORE_SLEEVE_L);
+            PART(upperPart, upper * armScale, shirt);
+            PART(forePart, fore * armScale, shirt);
         }
 #undef PART
         DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND, base * Mat4::translation(Vec3(0, 0.02f, 0)) *

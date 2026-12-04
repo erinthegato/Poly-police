@@ -12,6 +12,7 @@ struct Profile {
     char firstName[16];
     char lastName[16];
     int age;
+    bool female;
     int license;
     int warrant;
     float bac;            // blood alcohol, legal limit 0.08

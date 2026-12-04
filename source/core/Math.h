@@ -150,6 +150,12 @@ struct Mat4 {
     }
 };
 
+// Stateless hash of an integer to 0..1 (stable per-object variation).
+inline float hash01(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
+    return (x & 0xFFFFFF) / 16777216.0f;
+}
+
 // Tiny deterministic random generator (same results on PS3 and PC).
 struct Rng {
     uint32_t state;

@@ -39,7 +39,7 @@ void Game::cadRunPlate(int v) {
     r.minutes = gameMinutes();
     r.stolen = false;
     r.registrationExpired = false;
-    if (car.model == MODEL_POLICE) {
+    if (isPoliceModel(car.model)) {
         snprintf(r.owner, sizeof(r.owner), "Hudson City PD (fleet)");
     } else {
         int owner = car.driver;

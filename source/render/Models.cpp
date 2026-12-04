@@ -257,36 +257,353 @@ static const Station VANBODY[] = {
     {3.00f, 1.08f, 0.44f, 1.25f, 2.28f, 1.02f, true, false, false},
 };
 
+// A small European-style hatchback.
+static const Station COMPACT[] = {
+    {-2.05f, 0.76f, 0.32f, 0.62f, 0.62f, 0.00f, false, false, false},
+    {-1.98f, 0.83f, 0.29f, 0.69f, 0.69f, 0.00f, false, false, false},
+    {-1.75f, 0.86f, 0.27f, 0.76f, 0.76f, 0.00f, false, false, false},
+    {-1.25f, 0.87f, 0.27f, 0.84f, 0.84f, 0.00f, false, false, false},
+    {-0.80f, 0.87f, 0.27f, 0.88f, 0.88f, 0.00f, false, false, false},
+    {-0.20f, 0.87f, 0.27f, 0.90f, 1.42f, 0.70f, true, true, false},
+    {0.35f, 0.87f, 0.27f, 0.91f, 1.46f, 0.72f, true, true, true},
+    {0.45f, 0.87f, 0.27f, 0.91f, 1.46f, 0.72f, true, true, false},
+    {1.35f, 0.87f, 0.28f, 0.92f, 1.44f, 0.72f, true, true, false},
+    {1.92f, 0.85f, 0.30f, 0.92f, 1.36f, 0.70f, true, true, false},
+    {2.05f, 0.80f, 0.34f, 0.88f, 0.88f, 0.00f, false, false, false},
+};
+// Long-hood, fastback muscle coupe.
+static const Station COUPE[] = {
+    {-2.38f, 0.80f, 0.32f, 0.62f, 0.62f, 0.00f, false, false, false},
+    {-2.30f, 0.90f, 0.28f, 0.70f, 0.70f, 0.00f, false, false, false},
+    {-2.05f, 0.94f, 0.26f, 0.75f, 0.75f, 0.00f, false, false, false},
+    {-1.40f, 0.95f, 0.26f, 0.80f, 0.80f, 0.00f, false, false, false},
+    {-0.55f, 0.95f, 0.26f, 0.84f, 0.84f, 0.00f, false, false, false},
+    {0.05f, 0.95f, 0.26f, 0.86f, 1.28f, 0.70f, true, true, false},
+    {0.78f, 0.95f, 0.26f, 0.87f, 1.30f, 0.70f, true, true, true},
+    {0.88f, 0.95f, 0.26f, 0.87f, 1.27f, 0.68f, true, true, false},
+    {1.30f, 0.95f, 0.27f, 0.88f, 1.15f, 0.62f, true, true, false},
+    {1.80f, 0.94f, 0.28f, 0.90f, 0.98f, 0.55f, true, true, false},
+    {2.15f, 0.93f, 0.30f, 0.92f, 0.92f, 0.00f, false, false, false},
+    {2.38f, 0.86f, 0.34f, 0.86f, 0.86f, 0.00f, false, false, false},
+};
+// Pickup: front end and crew cab (the bed is built separately).
+static const Station PICKUP_CAB[] = {
+    {-2.80f, 0.90f, 0.48f, 0.94f, 0.94f, 0.00f, false, false, false},
+    {-2.70f, 1.00f, 0.44f, 1.06f, 1.06f, 0.00f, false, false, false},
+    {-2.30f, 1.02f, 0.42f, 1.12f, 1.12f, 0.00f, false, false, false},
+    {-1.60f, 1.02f, 0.42f, 1.18f, 1.18f, 0.00f, false, false, false},
+    {-0.95f, 1.02f, 0.42f, 1.20f, 1.20f, 0.00f, false, false, false},
+    {-0.35f, 1.02f, 0.42f, 1.22f, 1.80f, 0.86f, true, true, false},
+    {0.15f, 1.02f, 0.42f, 1.22f, 1.84f, 0.88f, true, true, true},
+    {0.25f, 1.02f, 0.42f, 1.22f, 1.84f, 0.88f, true, true, false},
+    {0.70f, 1.02f, 0.42f, 1.22f, 1.82f, 0.88f, true, true, false},
+    {0.78f, 1.00f, 0.44f, 1.20f, 1.20f, 0.00f, false, false, false},
+};
+// Box truck cab (the cargo box is built separately).
+static const Station TRUCK_CAB[] = {
+    {-3.80f, 1.00f, 0.62f, 1.10f, 1.10f, 0.00f, false, false, false},
+    {-3.70f, 1.10f, 0.58f, 1.22f, 1.22f, 0.00f, false, false, false},
+    {-3.30f, 1.14f, 0.55f, 1.38f, 1.38f, 0.00f, false, false, false},
+    {-2.90f, 1.15f, 0.55f, 1.44f, 2.40f, 1.05f, true, true, false},
+    {-2.10f, 1.15f, 0.55f, 1.44f, 2.55f, 1.08f, true, true, false},
+    {-1.62f, 1.15f, 0.55f, 1.44f, 2.55f, 1.08f, true, false, false},
+    {-1.55f, 1.12f, 0.58f, 1.40f, 1.40f, 0.00f, false, false, false},
+};
+
+// Flat panel on the right (s = +1) or left (s = -1) side, facing outward.
+static void sidePanel(MeshBuilder& b, int s, float x, float z0, float z1, float y0, float y1) {
+    if (s > 0) b.quad(Vec3(x, y0, z1), Vec3(x, y0, z0), Vec3(x, y1, z0), Vec3(x, y1, z1));
+    else b.quad(Vec3(-x, y0, z0), Vec3(-x, y0, z1), Vec3(-x, y1, z1), Vec3(-x, y1, z0));
+}
+// Flat panel facing the front (f = -1, toward -Z) or the back (f = +1).
+static void endPanel(MeshBuilder& b, int f, float z, float x0, float x1, float y0, float y1) {
+    if (f < 0) b.quad(Vec3(x1, y0, z), Vec3(x0, y0, z), Vec3(x0, y1, z), Vec3(x1, y1, z));
+    else b.quad(Vec3(x0, y0, z), Vec3(x1, y0, z), Vec3(x1, y1, z), Vec3(x0, y1, z));
+}
+
+// Lightbar, push bumper, livery, spotlight and antennas, fitted to any body.
+static void policeKit(MeshBuilder& b, const Station* st, int n) {
+    int firstHigh = -1, lastHigh = -1;
+    float roof = 0.0f;
+    for (int i = 0; i < n; ++i) if (st[i].high) { if (firstHigh < 0) firstHigh = i; lastHigh = i; roof = maxf(roof, st[i].roof); }
+    const Station& F = st[0];
+    const Station& R = st[n - 1];
+    float zc = st[firstHigh].z + 0.64f;
+    float ry = roof - 0.005f;
+    // Lightbar: low-profile with alternating red/blue modules and white takedown lights
+    b.color(30, 30, 33);
+    b.roundedBox(Vec3(-0.70f, ry, zc - 0.17f), Vec3(0.70f, ry + 0.06f, zc + 0.17f), 0.7f, 10);
+    for (int i = 0; i < 6; ++i) {
+        float x0 = -0.68f + i * 0.227f, x1 = x0 + 0.21f;
+        bool takedown = i == 2 || i == 3;
+        if (takedown) b.color(240, 240, 245, MAT_HEADLIGHT);
+        else if (i < 3) b.color(255, 30, 30, MAT_LIGHT_RED);
+        else b.color(40, 80, 255, MAT_LIGHT_BLUE);
+        b.roundedBox(Vec3(x0, ry + 0.06f, zc - 0.15f), Vec3(x1, ry + 0.16f, zc + 0.15f), 0.55f, 8);
+    }
+    b.color(190, 192, 196, MAT_CHROME);
+    b.beam(Vec3(-0.6f, ry, zc), Vec3(-0.75f, ry - 0.05f, zc), 0.03f);
+    b.beam(Vec3(0.6f, ry, zc), Vec3(0.75f, ry - 0.05f, zc), 0.03f);
+    // Push bumper
+    float zf = F.z - 0.2f, y0 = F.yb + 0.08f;
+    b.color(16, 16, 18);
+    b.roundedBox(Vec3(-0.58f, y0, zf - 0.04f), Vec3(0.58f, y0 + 0.08f, zf + 0.04f), 0.6f, 8);
+    b.roundedBox(Vec3(-0.58f, y0 + 0.30f, zf - 0.04f), Vec3(0.58f, y0 + 0.38f, zf + 0.04f), 0.6f, 8);
+    b.beam(Vec3(-0.46f, y0 - 0.04f, zf), Vec3(-0.46f, y0 + 0.40f, zf), 0.06f);
+    b.beam(Vec3(0.46f, y0 - 0.04f, zf), Vec3(0.46f, y0 + 0.40f, zf), 0.06f);
+    b.beam(Vec3(-0.46f, y0 + 0.16f, zf), Vec3(-0.46f, y0 + 0.16f, zf + 0.23f), 0.05f);
+    b.beam(Vec3(0.46f, y0 + 0.16f, zf), Vec3(0.46f, y0 + 0.16f, zf + 0.23f), 0.05f);
+    // Livery: navy band, light blue pinstripe, door shields
+    float band = st[3].yb + 0.24f;
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float hw = halfWidthAt(st, n, (st[firstHigh].z + st[lastHigh].z) * 0.5f) + 0.012f;
+        float x = sd * hw;
+        b.color(24, 50, 135);
+        b.box(Vec3(minf(x, x + sd * 0.012f), band, F.z + 0.4f), Vec3(maxf(x, x + sd * 0.012f), band + 0.14f, R.z - 0.35f), false);
+        b.color(90, 160, 235);
+        b.box(Vec3(minf(x, x + sd * 0.014f), band + 0.165f, F.z + 0.6f), Vec3(maxf(x, x + sd * 0.014f), band + 0.19f, R.z - 0.5f), false);
+        float sz = st[firstHigh].z - 0.1f;
+        b.color(24, 50, 135);
+        b.roundedBox(Vec3(minf(x, x + sd * 0.02f), band + 0.22f, sz), Vec3(maxf(x, x + sd * 0.02f), band + 0.36f, sz + 0.15f), 0.3f, 6);
+        b.color(220, 185, 80, MAT_CHROME);
+        b.box(Vec3(minf(x, x + sd * 0.024f), band + 0.27f, sz + 0.05f), Vec3(maxf(x, x + sd * 0.024f), band + 0.31f, sz + 0.1f));
+    }
+    // A-pillar spotlight
+    const Station& W = st[firstHigh];
+    float sx = W.hw + 0.06f, sy = W.belt + 0.05f;
+    b.color(30, 30, 32);
+    b.roundedBox(Vec3(-sx - 0.05f, sy, W.z - 0.1f), Vec3(-sx + 0.05f, sy + 0.1f, W.z + 0.07f), 0.5f, 8);
+    b.color(200, 200, 200, MAT_CHROME);
+    b.quad(Vec3(-sx - 0.05f, sy + 0.01f, W.z - 0.101f), Vec3(-sx + 0.05f, sy + 0.01f, W.z - 0.101f),
+           Vec3(-sx + 0.05f, sy + 0.09f, W.z - 0.101f), Vec3(-sx - 0.05f, sy + 0.09f, W.z - 0.101f));
+    // Antennas: on the trunk lid if there is one, otherwise at the back of the roof
+    b.color(15, 15, 15);
+    float az, ay;
+    if (R.z - st[lastHigh].z > 0.8f) { az = st[lastHigh].z + 1.05f; ay = st[lastHigh].belt + 0.06f; }
+    else { az = st[lastHigh].z - 0.3f; ay = roof; }
+    b.beam(Vec3(0.3f, ay, az), Vec3(0.3f, ay + 0.75f, az + 0.12f), 0.008f);
+    b.beam(Vec3(-0.3f, ay, az), Vec3(-0.3f, ay + 0.75f, az + 0.12f), 0.008f);
+}
+
+// Open pickup bed behind the cab.
+static void pickupBed(MeshBuilder& b) {
+    float z0 = 0.80f, z1 = 2.80f, hw = 1.0f, y0 = 0.45f, y1 = 1.20f;
+    b.color(255, 255, 255, MAT_PAINT);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        sidePanel(b, sd, hw, z0, z1, y0, y1);                                   // outer bed sides
+        float xi = hw - 0.07f, zl = z1 - 0.08f;
+        b.color(30, 30, 32);   // bed liner, facing into the bed
+        if (sd > 0) b.quad(Vec3(xi, 0.75f, z0), Vec3(xi, 0.75f, zl), Vec3(xi, y1, zl), Vec3(xi, y1, z0));
+        else b.quad(Vec3(-xi, 0.75f, zl), Vec3(-xi, 0.75f, z0), Vec3(-xi, y1, z0), Vec3(-xi, y1, zl));
+        b.color(255, 255, 255, MAT_PAINT);
+        b.box(Vec3(sd > 0 ? xi : -hw, y1, z0), Vec3(sd > 0 ? hw : -xi, y1 + 0.03f, z1), true);   // rail cap
+    }
+    endPanel(b, 1, z1, -hw, hw, y0, y1);                                        // tailgate outside
+    b.color(30, 30, 32);
+    endPanel(b, -1, z1 - 0.08f, -hw + 0.07f, hw - 0.07f, 0.75f, y1);           // tailgate inside
+    endPanel(b, 1, z0 + 0.0f, -hw + 0.07f, hw - 0.07f, 0.75f, y1);             // cab back seen from the bed
+    b.color(28, 28, 30);
+    b.quad(Vec3(-hw + 0.07f, 0.75f, z1 - 0.08f), Vec3(hw - 0.07f, 0.75f, z1 - 0.08f), Vec3(hw - 0.07f, 0.75f, z0), Vec3(-hw + 0.07f, 0.75f, z0));   // bed floor
+    for (int i = 0; i < 6; ++i) {   // ribs in the floor
+        float x = -0.75f + i * 0.3f;
+        b.box(Vec3(x - 0.025f, 0.75f, z0), Vec3(x + 0.025f, 0.78f, z1 - 0.08f));
+    }
+    b.color(18, 18, 20);
+    b.box(Vec3(-0.8f, 0.35f, z0), Vec3(0.8f, y0, z1 - 0.1f), false, true);     // frame under the bed
+    // Tailgate handle and tail lights
+    b.color(30, 30, 32);
+    b.roundedBox(Vec3(-0.15f, 1.0f, z1), Vec3(0.15f, 1.06f, z1 + 0.03f), 0.5f, 6);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.box(Vec3(sd > 0 ? hw - 0.02f : -hw - 0.01f, 0.72f, z1 - 0.12f), Vec3(sd > 0 ? hw + 0.01f : -hw + 0.02f, 1.12f, z1 + 0.01f));
+    }
+    bumper(b, 1.04f, 0.38f, 0.56f, z1 + 0.02f, z1 + 0.22f, false);
+    b.color(200, 202, 206, MAT_CHROME);
+    b.roundedBox(Vec3(-1.0f, 0.42f, z1 + 0.02f), Vec3(1.0f, 0.52f, z1 + 0.2f), 0.6f, 8);
+}
+
+// Cargo box on a box truck: white panels, a company stripe in the truck's paint color, roll-up door.
+static void cargoBox(MeshBuilder& b) {
+    float z0 = -1.50f, z1 = 3.80f, hw = 1.20f, y0 = 0.95f, y1 = 3.40f;
+    b.color(232, 232, 228);
+    for (int sd = -1; sd <= 1; sd += 2) sidePanel(b, sd, hw, z0, z1, y0, y1);
+    endPanel(b, -1, z0, -hw, hw, y0, y1);
+    b.quad(Vec3(-hw, y1, z1), Vec3(hw, y1, z1), Vec3(hw, y1, z0), Vec3(-hw, y1, z0));   // roof
+    b.color(40, 40, 42);
+    b.quad(Vec3(-hw, y0, z0), Vec3(hw, y0, z0), Vec3(hw, y0, z1), Vec3(-hw, y0, z1));   // floor underside
+    // Corner posts and top rails
+    b.color(170, 172, 176, MAT_CHROME);
+    for (int sd = -1; sd <= 1; sd += 2)
+        for (int e = 0; e < 2; ++e) {
+            float z = e ? z1 : z0;
+            b.box(Vec3(sd * hw - 0.04f, y0, z - 0.04f), Vec3(sd * hw + 0.04f, y1 + 0.02f, z + 0.04f));
+        }
+    b.box(Vec3(-hw - 0.03f, y1 - 0.04f, z0), Vec3(-hw + 0.03f, y1 + 0.02f, z1));
+    b.box(Vec3(hw - 0.03f, y1 - 0.04f, z0), Vec3(hw + 0.03f, y1 + 0.02f, z1));
+    // Company stripe and logo panel in the paint color
+    b.color(255, 255, 255, MAT_PAINT);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        sidePanel(b, sd, hw + 0.004f, z0 + 0.3f, z1 - 0.3f, 1.55f, 1.85f);
+        sidePanel(b, sd, hw + 0.004f, z0 + 1.0f, z0 + 2.6f, 2.15f, 2.95f);
+        b.color(240, 240, 236);
+        sidePanel(b, sd, hw + 0.008f, z0 + 1.15f, z0 + 2.45f, 2.35f, 2.75f);   // lettering block
+        b.color(255, 255, 255, MAT_PAINT);
+    }
+    // Roll-up rear door with slats, handle, lights and an underride guard
+    b.color(220, 220, 216);
+    endPanel(b, 1, z1, -hw, hw, y0, y1);
+    b.color(190, 190, 186);
+    for (float y = y0 + 0.25f; y < y1 - 0.1f; y += 0.3f) b.box(Vec3(-hw + 0.08f, y, z1), Vec3(hw - 0.08f, y + 0.03f, z1 + 0.015f));
+    b.color(30, 30, 32);
+    b.box(Vec3(-0.12f, y0 + 0.15f, z1), Vec3(0.12f, y0 + 0.22f, z1 + 0.05f));
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.roundedBox(Vec3(sd * 1.0f - 0.12f, 0.75f, z1 - 0.02f), Vec3(sd * 1.0f + 0.12f, 0.95f, z1 + 0.05f), 0.5f, 8);
+        b.color(255, 150, 30, MAT_TAILLIGHT);
+        b.box(Vec3(sd * hw - 0.03f, y1 - 0.12f, z1 - 0.02f), Vec3(sd * hw + 0.03f, y1 - 0.06f, z1 + 0.03f));
+    }
+    b.color(20, 20, 22);
+    b.box(Vec3(-1.05f, 0.42f, z1 - 0.1f), Vec3(1.05f, 0.55f, z1 + 0.02f));
+    b.beam(Vec3(-0.8f, 0.55f, z1 - 0.05f), Vec3(-0.8f, 0.95f, z1 - 0.05f), 0.06f);
+    b.beam(Vec3(0.8f, 0.55f, z1 - 0.05f), Vec3(0.8f, 0.95f, z1 - 0.05f), 0.06f);
+    // Chassis, fuel tank, side guards
+    b.color(18, 18, 20);
+    b.box(Vec3(-0.55f, 0.55f, -3.4f), Vec3(0.55f, 0.95f, z1 - 0.1f), false, true);
+    b.color(185, 188, 194, MAT_CHROME);
+    Vec3 T[2] = {Vec3(-0.85f, 0.72f, -1.2f), Vec3(-0.85f, 0.72f, 0.2f)};
+    float tr[2] = {0.24f, 0.24f};
+    b.tube(2, T, tr, tr, 2, 12, true, true);
+    b.color(30, 30, 32);
+    for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd * 1.12f - 0.03f, 0.55f, 0.4f), Vec3(sd * 1.12f + 0.03f, 0.8f, 1.05f));
+}
+
+// City bus: rounded body, a band of windows, two doors on the curb side, LED destination sign.
+static void buildBus(MeshBuilder& b) {
+    const float hw = 1.27f, z0 = -6.0f, z1 = 6.0f;
+    b.color(255, 255, 255, MAT_PAINT);
+    int s0 = b.mark();
+    b.roundedBox(Vec3(-hw, 0.35f, z0), Vec3(hw, 2.95f, z1), 0.82f, 20);
+    b.smoothFrom(s0, 40.0f);
+    // Window band: dark frame, then glass panes with pillars between
+    float wy0 = 1.28f, wy1 = 2.36f;
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(16, 18, 20);
+        sidePanel(b, sd, hw + 0.004f, z0 + 0.4f, z1 - 0.5f, wy0 - 0.04f, wy1 + 0.04f);
+        b.color(24, 32, 40, MAT_GLASS);
+        for (float z = z0 + 0.55f; z + 1.3f < z1 - 0.5f; z += 1.45f) {
+            bool door = sd > 0 && ((z < z0 + 1.6f) || (z > -0.6f && z < 0.9f));
+            if (door) continue;
+            sidePanel(b, sd, hw + 0.008f, z, z + 1.32f, wy0, wy1);
+        }
+        // Livery: blue stripe with a light blue pinstripe
+        b.color(22, 64, 150);
+        sidePanel(b, sd, hw + 0.004f, z0 + 0.3f, z1 - 0.2f, 0.72f, 1.0f);
+        b.color(110, 170, 230);
+        sidePanel(b, sd, hw + 0.004f, z0 + 0.3f, z1 - 0.2f, 1.05f, 1.11f);
+    }
+    // Doors on the curb side (right): tall glass panels in black frames
+    for (int d = 0; d < 2; ++d) {
+        float dz0 = d == 0 ? z0 + 0.35f : -0.5f, dz1 = dz0 + 1.25f;
+        b.color(16, 18, 20);
+        sidePanel(b, 1, hw + 0.006f, dz0, dz1, 0.42f, 2.42f);
+        b.color(30, 40, 50, MAT_GLASS);
+        sidePanel(b, 1, hw + 0.010f, dz0 + 0.05f, (dz0 + dz1) * 0.5f - 0.02f, 0.5f, 2.36f);
+        sidePanel(b, 1, hw + 0.010f, (dz0 + dz1) * 0.5f + 0.02f, dz1 - 0.05f, 0.5f, 2.36f);
+    }
+    // Front: big windshield, LED destination sign, headlights, bumper
+    b.color(24, 32, 40, MAT_GLASS);
+    endPanel(b, -1, z0 - 0.006f, -1.12f, 1.12f, 1.05f, 2.55f);
+    b.color(10, 10, 12);
+    endPanel(b, -1, z0 - 0.006f, -1.12f, 1.12f, 2.58f, 2.88f);
+    b.color(255, 170, 40, MAT_GLOW);
+    endPanel(b, -1, z0 - 0.009f, -0.9f, 0.9f, 2.63f, 2.83f);
+    b.color(22, 64, 150);
+    endPanel(b, -1, z0 - 0.006f, -1.2f, 1.2f, 0.72f, 0.98f);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(190, 192, 196, MAT_CHROME);
+        b.roundedBox(Vec3(sd * 0.92f - 0.16f, 0.55f, z0 - 0.04f), Vec3(sd * 0.92f + 0.16f, 0.72f, z0 + 0.02f), 0.6f, 8);
+        b.color(255, 248, 225, MAT_HEADLIGHT);
+        b.roundedBox(Vec3(sd * 0.92f - 0.13f, 0.575f, z0 - 0.055f), Vec3(sd * 0.92f + 0.13f, 0.695f, z0 - 0.03f), 0.5f, 8);
+        // Mirrors on long arms
+        b.color(20, 20, 22);
+        b.beam(Vec3(sd * (hw - 0.05f), 2.6f, z0 + 0.2f), Vec3(sd * (hw + 0.25f), 2.45f, z0 - 0.35f), 0.04f);
+        b.roundedBox(Vec3(sd * (hw + 0.25f) - 0.08f, 2.0f, z0 - 0.42f), Vec3(sd * (hw + 0.25f) + 0.08f, 2.45f, z0 - 0.3f), 0.5f, 8);
+    }
+    b.color(28, 28, 30);
+    b.roundedBox(Vec3(-hw - 0.02f, 0.3f, z0 - 0.12f), Vec3(hw + 0.02f, 0.52f, z0 + 0.1f), 0.6f, 10);
+    // Rear: small back window, engine grille, tall tail lights, bumper
+    b.color(24, 32, 40, MAT_GLASS);
+    endPanel(b, 1, z1 + 0.006f, -0.95f, 0.95f, 1.95f, 2.5f);
+    b.color(20, 20, 22);
+    endPanel(b, 1, z1 + 0.006f, -0.9f, 0.9f, 0.6f, 1.4f);
+    b.color(60, 60, 62);
+    for (float y = 0.7f; y < 1.35f; y += 0.1f) b.box(Vec3(-0.88f, y, z1), Vec3(0.88f, y + 0.03f, z1 + 0.02f));
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.roundedBox(Vec3(sd * 1.08f - 0.1f, 0.65f, z1 - 0.02f), Vec3(sd * 1.08f + 0.1f, 1.55f, z1 + 0.04f), 0.5f, 8);
+    }
+    b.color(28, 28, 30);
+    b.roundedBox(Vec3(-hw - 0.02f, 0.3f, z1 - 0.1f), Vec3(hw + 0.02f, 0.52f, z1 + 0.12f), 0.6f, 10);
+    // Roof air conditioning pod
+    b.color(220, 220, 218);
+    b.roundedBox(Vec3(-0.85f, 2.9f, -1.0f), Vec3(0.85f, 3.18f, 2.2f), 0.7f, 12);
+    b.color(60, 62, 64);
+    b.box(Vec3(-0.6f, 3.18f, -0.6f), Vec3(0.6f, 3.19f, 1.8f));
+    // Wheel arches
+    wheelArch(b, hw + 0.002f, -4.0f, 0.52f);
+    wheelArch(b, hw + 0.002f, 2.6f, 0.52f);
+    plates(b, z0 - 0.12f, 0.36f, z1 + 0.12f, 0.36f, false);
+}
+
 void buildCarModel(MeshData* m, int model) {
     MeshBuilder b(m);
+    if (model == MODEL_BUS) { buildBus(b); b.finish(); return; }
     const Station* st;
     int n;
+#define USE(T) st = T; n = sizeof(T) / sizeof(Station)
     switch (model) {
-        case MODEL_SEDAN: st = MIDSIZE; n = sizeof(MIDSIZE) / sizeof(Station); break;
-        case MODEL_SUV: st = SUVBODY; n = sizeof(SUVBODY) / sizeof(Station); break;
-        case MODEL_VAN: st = VANBODY; n = sizeof(VANBODY) / sizeof(Station); break;
-        default: st = FULLSIZE; n = sizeof(FULLSIZE) / sizeof(Station); break;
+        case MODEL_SEDAN: USE(MIDSIZE); break;
+        case MODEL_SUV: case MODEL_POLICE_SUV: USE(SUVBODY); break;
+        case MODEL_VAN: USE(VANBODY); break;
+        case MODEL_COMPACT: USE(COMPACT); break;
+        case MODEL_COUPE: USE(COUPE); break;
+        case MODEL_PICKUP: USE(PICKUP_CAB); break;
+        case MODEL_BOX_TRUCK: USE(TRUCK_CAB); break;
+        default: USE(FULLSIZE); break;
     }
+#undef USE
     loftCar(b, st, n);
     const CarShape& cs = carShape(model);
     const Station& F = st[0];
     const Station& R = st[n - 1];
-    bool police = model == MODEL_POLICE;
+    bool police = isPoliceModel(model);
+    bool truck = model == MODEL_BOX_TRUCK, pickup = model == MODEL_PICKUP;
+    bool suvLike = model == MODEL_SUV || model == MODEL_POLICE_SUV;
 
     // Wheel arches
     wheelArch(b, halfWidthAt(st, n, cs.wheelFrontZ), cs.wheelFrontZ, cs.wheelRadius);
-    wheelArch(b, halfWidthAt(st, n, cs.wheelRearZ), cs.wheelRearZ, cs.wheelRadius);
+    if (truck) wheelArch(b, 1.202f, cs.wheelRearZ, cs.wheelRadius);
+    else if (pickup) wheelArch(b, 1.002f, cs.wheelRearZ, cs.wheelRadius);
+    else wheelArch(b, halfWidthAt(st, n, cs.wheelRearZ), cs.wheelRearZ, cs.wheelRadius);
 
     // Front: lights, grille, bumper
     float frontLightY = F.belt - 0.08f;
-    headlightCluster(b, 0.46f, 0.80f, frontLightY - 0.1f, frontLightY + 0.04f, st[1].z + 0.02f);
-    grille(b, 0.36f, frontLightY - 0.14f, frontLightY + 0.05f, st[1].z, !police && model != MODEL_VAN);
-    bumper(b, F.hw + 0.08f, F.yb - 0.06f, F.yb + 0.16f, F.z - 0.08f, F.z + 0.22f, !police && model != MODEL_SUV);
+    float lx0 = minf(0.46f, F.hw * 0.5f), lx1 = minf(0.80f, F.hw * 0.86f);
+    headlightCluster(b, lx0, lx1, frontLightY - 0.1f, frontLightY + 0.04f, st[1].z + 0.02f);
+    grille(b, minf(0.36f, lx0 - 0.06f), frontLightY - 0.14f, frontLightY + 0.05f, st[1].z,
+           !police && model != MODEL_VAN && model != MODEL_COMPACT);
+    bumper(b, F.hw + 0.08f, F.yb - 0.06f, F.yb + 0.16f, F.z - 0.08f, F.z + 0.22f, !police && !suvLike && !truck && !pickup);
     // Rear: tail lights, bumper, plate, exhaust
-    taillightCluster(b, 0.40f, 0.84f, R.belt - 0.22f, R.belt - 0.06f, R.z - 0.02f);
-    bumper(b, R.hw + 0.08f, R.yb - 0.06f, R.yb + 0.16f, R.z - 0.22f, R.z + 0.08f, !police && model != MODEL_SUV && model != MODEL_VAN);
-    plates(b, F.z - 0.08f, F.yb - 0.02f, R.z + 0.06f, R.yb + 0.2f, police);
-    exhaust(b, -0.55f, F.yb - 0.02f, R.z + 0.02f);
+    if (pickup) pickupBed(b);
+    else if (truck) cargoBox(b);
+    else {
+        taillightCluster(b, minf(0.40f, R.hw * 0.48f), minf(0.84f, R.hw * 0.97f), R.belt - 0.22f, R.belt - 0.06f, R.z - 0.02f);
+        bumper(b, R.hw + 0.08f, R.yb - 0.06f, R.yb + 0.16f, R.z - 0.22f, R.z + 0.08f, !police && !suvLike && model != MODEL_VAN);
+    }
+    float rearZ = pickup ? 2.80f : (truck ? 3.80f : R.z);
+    plates(b, F.z - 0.08f, F.yb - 0.02f, rearZ + 0.06f, pickup || truck ? 0.6f : R.yb + 0.2f, police);
+    exhaust(b, -0.55f, F.yb - 0.02f, rearZ + 0.02f);
+    if (model == MODEL_COUPE) exhaust(b, 0.55f, F.yb - 0.02f, rearZ + 0.02f);
 
     // Doors: seams and handles
     float seamY0 = st[3].yb + 0.08f;
@@ -296,17 +613,24 @@ void buildCarModel(MeshData* m, int model) {
         doorSeam(b, 1.10f, 1.1f, seamY0, 2.1f);
         doorHandle(b, 1.10f, -1.15f, 1.0f);
         doorHandle(b, 1.10f, -0.05f, 1.1f);
+    } else if (truck) {
+        doorSeam(b, 1.15f, -2.85f, seamY0, 2.3f);
+        doorSeam(b, 1.15f, -1.75f, seamY0, 2.3f);
+        doorHandle(b, 1.15f, -1.95f, 1.5f);
+        // Step and grab handle
+        b.color(170, 172, 176, MAT_CHROME);
+        for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd * 1.15f - 0.12f, 0.45f, -2.6f), Vec3(sd * 1.15f + 0.12f, 0.5f, -2.0f));
     } else {
-        float z0 = st[4].z + 0.05f, zb = st[6].z + 0.06f, zc = st[n == 13 ? 8 : 8].z + 0.1f;
+        float z0 = st[4].z + 0.05f, zb = st[6].z + 0.06f, zc = st[8].z + 0.1f;
         float hw = halfWidthAt(st, n, zb);
         float topY = st[6].belt;
         doorSeam(b, hw, z0, seamY0, topY);
         doorSeam(b, hw, zb, seamY0, topY);
-        doorSeam(b, hw, zc, seamY0, topY);
+        if (model != MODEL_COUPE) doorSeam(b, hw, zc, seamY0, topY);
         doorHandle(b, hw, zb - 0.15f, topY - 0.13f);
-        doorHandle(b, hw, zc - 0.15f, topY - 0.13f);
+        if (model != MODEL_COUPE) doorHandle(b, hw, zc - 0.15f, topY - 0.13f);
         // Chrome window trim along the belt line
-        if (model != MODEL_SUV) {
+        if (!suvLike && !pickup) {
             b.color(205, 207, 212, MAT_CHROME);
             float tw = hw * 0.95f + 0.004f;
             b.box(Vec3(tw - 0.006f, topY - 0.012f, st[5].z), Vec3(tw + 0.004f, topY + 0.008f, st[8].z), true);
@@ -315,15 +639,17 @@ void buildCarModel(MeshData* m, int model) {
     }
     // Side mirrors at the base of the windshield
     for (int i = 0; i + 1 < n; ++i)
-        if (!st[i].high && st[i + 1].high) { sideMirrors(b, st[i].hw * 0.95f, st[i].belt + 0.04f, st[i].z + 0.12f, !police); break; }
+        if (!st[i].high && st[i + 1].high) { sideMirrors(b, st[i].hw * 0.95f, st[i].belt + 0.04f, st[i].z + 0.12f, !police && !truck); break; }
 
-    if (model == MODEL_SUV) {
+    if (suvLike) {
         // Roof rails and black lower cladding
-        b.color(200, 202, 206, MAT_CHROME);
-        for (int s = -1; s <= 1; s += 2) {
-            b.beam(Vec3(s * 0.72f, 1.86f, -0.5f), Vec3(s * 0.72f, 1.86f, 2.1f), 0.035f);
-            b.beam(Vec3(s * 0.72f, 1.83f, -0.45f), Vec3(s * 0.72f, 1.86f, -0.4f), 0.03f);
-            b.beam(Vec3(s * 0.72f, 1.83f, 2.05f), Vec3(s * 0.72f, 1.86f, 2.0f), 0.03f);
+        if (!police) {
+            b.color(200, 202, 206, MAT_CHROME);
+            for (int s = -1; s <= 1; s += 2) {
+                b.beam(Vec3(s * 0.72f, 1.86f, -0.5f), Vec3(s * 0.72f, 1.86f, 2.1f), 0.035f);
+                b.beam(Vec3(s * 0.72f, 1.83f, -0.45f), Vec3(s * 0.72f, 1.86f, -0.4f), 0.03f);
+                b.beam(Vec3(s * 0.72f, 1.83f, 2.05f), Vec3(s * 0.72f, 1.86f, 2.0f), 0.03f);
+            }
         }
         b.color(26, 26, 28);
         for (int s = -1; s <= 1; s += 2) {
@@ -331,51 +657,39 @@ void buildCarModel(MeshData* m, int model) {
             b.box(Vec3(minf(x, x + s * 0.02f), 0.38f, -1.85f), Vec3(maxf(x, x + s * 0.02f), 0.52f, 2.2f), true);
         }
     }
-    if (police) {
-        // Lightbar: low-profile with alternating red/blue modules and white takedown lights
-        b.color(30, 30, 33);
-        b.roundedBox(Vec3(-0.70f, 1.47f, 0.02f), Vec3(0.70f, 1.53f, 0.36f), 0.7f, 10);
-        for (int i = 0; i < 6; ++i) {
-            float x0 = -0.68f + i * 0.227f, x1 = x0 + 0.21f;
-            bool left = i < 3;
-            bool takedown = i == 2 || i == 3;
-            if (takedown) b.color(240, 240, 245, MAT_HEADLIGHT);
-            else if (left) b.color(255, 30, 30, MAT_LIGHT_RED);
-            else b.color(40, 80, 255, MAT_LIGHT_BLUE);
-            b.roundedBox(Vec3(x0, 1.53f, 0.04f), Vec3(x1, 1.63f, 0.34f), 0.55f, 8);
-        }
-        b.color(190, 192, 196, MAT_CHROME);
-        b.beam(Vec3(-0.6f, 1.47f, 0.19f), Vec3(-0.75f, 1.42f, 0.19f), 0.03f);
-        b.beam(Vec3(0.6f, 1.47f, 0.19f), Vec3(0.75f, 1.42f, 0.19f), 0.03f);
-        // Push bumper
-        b.color(16, 16, 18);
-        b.roundedBox(Vec3(-0.58f, 0.34f, -2.78f), Vec3(0.58f, 0.42f, -2.70f), 0.6f, 8);
-        b.roundedBox(Vec3(-0.58f, 0.64f, -2.78f), Vec3(0.58f, 0.72f, -2.70f), 0.6f, 8);
-        b.beam(Vec3(-0.46f, 0.30f, -2.74f), Vec3(-0.46f, 0.74f, -2.74f), 0.06f);
-        b.beam(Vec3(0.46f, 0.30f, -2.74f), Vec3(0.46f, 0.74f, -2.74f), 0.06f);
-        b.beam(Vec3(-0.46f, 0.5f, -2.74f), Vec3(-0.46f, 0.5f, -2.55f), 0.05f);
-        b.beam(Vec3(0.46f, 0.5f, -2.74f), Vec3(0.46f, 0.5f, -2.55f), 0.05f);
-        // Livery: navy band, light blue pinstripe, door shields
+    if (pickup) {
+        // Chrome grille surround and tow hooks
+        b.color(200, 202, 206, MAT_CHROME);
+        b.roundedBox(Vec3(-0.55f, frontLightY - 0.2f, F.z + 0.02f), Vec3(0.55f, frontLightY + 0.08f, F.z + 0.1f), 0.7f, 8);
+        b.color(160, 20, 20);
+        for (int s = -1; s <= 1; s += 2) b.box(Vec3(s * 0.6f - 0.04f, 0.42f, F.z - 0.12f), Vec3(s * 0.6f + 0.04f, 0.5f, F.z));
+    }
+    if (model == MODEL_COUPE) {
+        // Hood scoop, twin racing stripes, ducktail spoiler
+        b.color(255, 255, 255, MAT_PAINT);
+        b.roundedBox(Vec3(-0.28f, 0.82f, -1.5f), Vec3(0.28f, 0.92f, -0.9f), 0.6f, 8);
+        b.color(10, 10, 12);
+        b.box(Vec3(-0.22f, 0.83f, -1.52f), Vec3(0.22f, 0.9f, -1.49f));
+        b.color(235, 235, 232);
         for (int s = -1; s <= 1; s += 2) {
-            float x = s * 0.975f;
-            b.color(24, 50, 135);
-            b.box(Vec3(minf(x, x + s * 0.012f), 0.50f, -2.2f), Vec3(maxf(x, x + s * 0.012f), 0.64f, 2.25f), false);
-            b.color(90, 160, 235);
-            b.box(Vec3(minf(x, x + s * 0.014f), 0.665f, -2.0f), Vec3(maxf(x, x + s * 0.014f), 0.69f, 2.1f), false);
-            b.color(24, 50, 135);
-            b.roundedBox(Vec3(minf(x, x + s * 0.02f), 0.72f, -0.55f), Vec3(maxf(x, x + s * 0.02f), 0.86f, -0.40f), 0.3f, 6);
-            b.color(220, 185, 80, MAT_CHROME);
-            b.box(Vec3(minf(x, x + s * 0.024f), 0.77f, -0.5f), Vec3(maxf(x, x + s * 0.024f), 0.81f, -0.45f));
+            float x0 = s > 0 ? 0.10f : -0.32f, x1 = x0 + 0.22f;
+            for (int i = 0; i + 1 < n; ++i) {
+                const Station& a = st[i];
+                const Station& c = st[i + 1];
+                float ya = (a.high ? a.roof : a.belt + 0.05f) + 0.006f, yc = (c.high ? c.roof : c.belt + 0.05f) + 0.006f;
+                b.quad(Vec3(x0, ya, a.z), Vec3(x1, ya, a.z), Vec3(x1, yc, c.z), Vec3(x0, yc, c.z));
+            }
         }
-        // Spotlight and antennas
-        b.color(30, 30, 32);
-        b.roundedBox(Vec3(-1.02f, 0.98f, -0.55f), Vec3(-0.92f, 1.08f, -0.38f), 0.5f, 8);
-        b.color(200, 200, 200, MAT_CHROME);
-        b.quad(Vec3(-1.02f, 0.99f, -0.551f), Vec3(-0.92f, 0.99f, -0.551f), Vec3(-0.92f, 1.07f, -0.551f), Vec3(-1.02f, 1.07f, -0.551f));
-        b.color(15, 15, 15);
-        b.beam(Vec3(0.3f, 1.0f, 2.0f), Vec3(0.3f, 1.75f, 2.12f), 0.008f);
-        b.beam(Vec3(-0.3f, 1.0f, 2.0f), Vec3(-0.3f, 1.75f, 2.12f), 0.008f);
-    } else if (model == MODEL_TAXI) {
+        b.color(255, 255, 255, MAT_PAINT);
+        b.roundedBox(Vec3(-0.85f, 0.97f, 2.05f), Vec3(0.85f, 1.03f, 2.3f), 0.7f, 8);
+    }
+    if (truck) {
+        // Amber cab marker lights and a sun visor
+        b.color(255, 150, 30, MAT_TAILLIGHT);
+        for (int i = -2; i <= 2; ++i) b.roundedBox(Vec3(i * 0.2f - 0.05f, 2.57f, -2.4f), Vec3(i * 0.2f + 0.05f, 2.62f, -2.3f), 0.5f, 6);
+    }
+    if (police) policeKit(b, st, n);
+    else if (model == MODEL_TAXI) {
         b.color(255, 236, 170, MAT_GLOW);
         b.roundedBox(Vec3(-0.36f, 1.50f, 0.02f), Vec3(0.36f, 1.72f, 0.28f), 0.5f, 8);
         b.color(20, 20, 22);
@@ -461,264 +775,6 @@ void buildSteelWheel(MeshData* m) {
     b.latheX(cr, cx, 4, 14);
     b.smoothFrom(c0, 60.0f);
     b.finish();
-}
-
-// ============================================================================ people
-// Body parts keep the pivots the animation code expects:
-//   torso: waist at y=0 up to the shoulders (0.58); head: neck at y=0
-//   upper arm: shoulder at 0 down to the elbow (-0.30); forearm: elbow down to the fingertips (-0.38)
-//   thigh: hip at 0 down to the knee (-0.46); shin: knee down to the sole (-0.47)
-static void ring(Vec3* C, float* A, float* B, int i, float y, float a, float b, float z = 0.0f, float x = 0.0f) {
-    C[i] = Vec3(x, y, z); A[i] = a; B[i] = b;
-}
-
-static void buildTorso(MeshData* m, bool cop) {
-    MeshBuilder b(m);
-    Vec3 C[8]; float A[8], B[8];
-    ring(C, A, B, 0, -0.02f, 0.165f, 0.105f);
-    ring(C, A, B, 1, 0.10f, 0.160f, 0.100f, -0.005f);
-    ring(C, A, B, 2, 0.24f, 0.170f, 0.108f, -0.012f);
-    ring(C, A, B, 3, 0.38f, 0.190f, 0.118f, -0.018f);
-    ring(C, A, B, 4, 0.48f, 0.215f, 0.115f, -0.01f);
-    ring(C, A, B, 5, 0.555f, 0.225f, 0.100f);
-    ring(C, A, B, 6, 0.605f, 0.135f, 0.078f);
-    ring(C, A, B, 7, 0.625f, 0.065f, 0.055f);
-    b.color(255, 255, 255, MAT_PAINT);
-    int s = b.mark();
-    b.tube(1, C, A, B, 8, 12, true, false, 0.15f);
-    b.smoothFrom(s, 60.0f);
-    // Collar
-    b.color(255, 255, 255, MAT_PAINT);
-    Vec3 K[2] = {Vec3(0, 0.60f, 0.0f), Vec3(0, 0.655f, 0.005f)};
-    float ka[2] = {0.072f, 0.068f}, kb[2] = {0.062f, 0.058f};
-    b.tube(1, K, ka, kb, 2, 10, false, false);
-    // Belt
-    b.color(28, 24, 22);
-    Vec3 Bc[2] = {Vec3(0, -0.03f, 0), Vec3(0, 0.035f, 0)};
-    float ba[2] = {0.170f, 0.168f}, bb[2] = {0.110f, 0.108f};
-    b.tube(1, Bc, ba, bb, 2, 12, false, false, 0.15f);
-    b.color(190, 180, 120, MAT_CHROME);
-    b.box(Vec3(-0.03f, -0.015f, -0.115f), Vec3(0.03f, 0.025f, -0.105f));
-    if (cop) {
-        // Gold badge, name plate, shoulder radio, duty belt gear
-        b.color(225, 190, 90, MAT_CHROME);
-        b.roundedBox(Vec3(-0.115f, 0.40f, -0.137f), Vec3(-0.065f, 0.46f, -0.125f), 0.3f, 6);
-        b.color(230, 230, 230);
-        b.box(Vec3(0.06f, 0.41f, -0.136f), Vec3(0.13f, 0.43f, -0.128f));
-        b.color(20, 20, 22);
-        b.roundedBox(Vec3(0.10f, 0.47f, -0.12f), Vec3(0.15f, 0.55f, -0.08f), 0.5f, 6);
-        b.roundedBox(Vec3(0.15f, -0.08f, -0.06f), Vec3(0.21f, 0.06f, 0.07f), 0.5f, 6);   // holster
-        b.roundedBox(Vec3(-0.21f, -0.04f, -0.04f), Vec3(-0.16f, 0.04f, 0.05f), 0.5f, 6); // radio
-        b.roundedBox(Vec3(-0.10f, -0.03f, 0.10f), Vec3(-0.02f, 0.03f, 0.13f), 0.5f, 6);  // cuff case
-        // Shirt pocket flaps
-        b.color(255, 255, 255, MAT_PAINT);
-        b.box(Vec3(-0.14f, 0.36f, -0.132f), Vec3(-0.05f, 0.39f, -0.124f));
-        b.box(Vec3(0.05f, 0.36f, -0.132f), Vec3(0.14f, 0.39f, -0.124f));
-    } else {
-        // Shirt buttons line
-        b.color(235, 235, 235);
-        for (int i = 0; i < 4; ++i) b.box(Vec3(-0.008f, 0.12f + i * 0.12f, -0.125f), Vec3(0.008f, 0.135f + i * 0.12f, -0.118f));
-    }
-    b.finish();
-}
-
-static void buildHead(MeshData* m) {
-    MeshBuilder b(m);
-    b.color(255, 255, 255, MAT_SKIN);
-    // Neck
-    Vec3 N[2] = {Vec3(0, -0.01f, 0.005f), Vec3(0, 0.08f, 0.01f)};
-    float na[2] = {0.052f, 0.05f}, nb[2] = {0.05f, 0.048f};
-    int s = b.mark();
-    b.tube(1, N, na, nb, 2, 10, false, false);
-    // Skull: chin, jaw, cheeks, eyes, brow, forehead, crown (z negative = face forward)
-    Vec3 C[9]; float A[9], B[9];
-    ring(C, A, B, 0, 0.055f, 0.030f, 0.030f, -0.055f);
-    ring(C, A, B, 1, 0.075f, 0.062f, 0.075f, -0.025f);
-    ring(C, A, B, 2, 0.115f, 0.074f, 0.092f, -0.012f);
-    ring(C, A, B, 3, 0.155f, 0.080f, 0.100f, -0.006f);
-    ring(C, A, B, 4, 0.185f, 0.082f, 0.102f, -0.004f);
-    ring(C, A, B, 5, 0.215f, 0.080f, 0.100f, 0.0f);
-    ring(C, A, B, 6, 0.245f, 0.072f, 0.090f, 0.006f);
-    ring(C, A, B, 7, 0.268f, 0.050f, 0.064f, 0.01f);
-    ring(C, A, B, 8, 0.280f, 0.012f, 0.016f, 0.01f);
-    b.tube(1, C, A, B, 9, 12, true, true, 0.08f);
-    b.smoothFrom(s, 60.0f);
-    // Nose
-    int s2 = b.mark();
-    b.tri(Vec3(0, 0.185f, -0.104f), Vec3(-0.018f, 0.145f, -0.103f), Vec3(0, 0.15f, -0.125f));
-    b.tri(Vec3(0, 0.185f, -0.104f), Vec3(0, 0.15f, -0.125f), Vec3(0.018f, 0.145f, -0.103f));
-    b.tri(Vec3(-0.018f, 0.145f, -0.103f), Vec3(0.018f, 0.145f, -0.103f), Vec3(0, 0.15f, -0.125f));
-    b.smoothFrom(s2, 70.0f);
-    // Ears
-    for (int sd = -1; sd <= 1; sd += 2) b.roundedBox(Vec3(sd * 0.078f - 0.012f, 0.15f, 0.0f), Vec3(sd * 0.078f + 0.012f, 0.205f, 0.03f), 0.4f, 6);
-    // Eyes (whites + iris), brows, mouth
-    for (int sd = -1; sd <= 1; sd += 2) {
-        b.color(235, 232, 225);
-        b.box(Vec3(sd * 0.036f - 0.017f, 0.178f, -0.103f), Vec3(sd * 0.036f + 0.017f, 0.192f, -0.098f));
-        b.color(45, 32, 24);
-        b.box(Vec3(sd * 0.036f - 0.007f, 0.179f, -0.106f), Vec3(sd * 0.036f + 0.007f, 0.191f, -0.103f));
-        b.color(40, 30, 24);
-        b.box(Vec3(sd * 0.037f - 0.022f, 0.200f, -0.104f), Vec3(sd * 0.037f + 0.022f, 0.207f, -0.097f));
-    }
-    b.color(120, 60, 55);
-    b.box(Vec3(-0.022f, 0.118f, -0.096f), Vec3(0.022f, 0.124f, -0.090f));
-    b.finish();
-}
-
-static void buildHair(MeshData* m, int style) {
-    MeshBuilder b(m);
-    b.color(38, 27, 20);
-    Vec3 C[5]; float A[5], B[5];
-    if (style == 0) {
-        // Short hair cap
-        ring(C, A, B, 0, 0.19f, 0.085f, 0.104f, 0.01f);
-        ring(C, A, B, 1, 0.225f, 0.085f, 0.104f, 0.006f);
-        ring(C, A, B, 2, 0.255f, 0.076f, 0.094f, 0.008f);
-        ring(C, A, B, 3, 0.278f, 0.052f, 0.066f, 0.01f);
-        ring(C, A, B, 4, 0.290f, 0.012f, 0.016f, 0.01f);
-        int s = b.mark();
-        b.tube(1, C, A, B, 5, 12, false, true, 0.05f);
-        b.smoothFrom(s, 70.0f);
-    } else if (style == 1) {
-        // Long hair: cap plus a fall down the back
-        ring(C, A, B, 0, 0.06f, 0.075f, 0.075f, 0.035f);
-        ring(C, A, B, 1, 0.16f, 0.090f, 0.100f, 0.012f);
-        ring(C, A, B, 2, 0.24f, 0.084f, 0.104f, 0.006f);
-        ring(C, A, B, 3, 0.278f, 0.056f, 0.070f, 0.01f);
-        ring(C, A, B, 4, 0.292f, 0.012f, 0.016f, 0.01f);
-        int s = b.mark();
-        b.tube(1, C, A, B, 5, 12, true, true, 0.05f);
-        b.smoothFrom(s, 70.0f);
-    } else {
-        // Baseball cap (colored by the shirt tint)
-        b.color(255, 255, 255, MAT_PAINT);
-        ring(C, A, B, 0, 0.205f, 0.088f, 0.106f, 0.004f);
-        ring(C, A, B, 1, 0.245f, 0.084f, 0.102f, 0.006f);
-        ring(C, A, B, 2, 0.275f, 0.060f, 0.075f, 0.008f);
-        ring(C, A, B, 3, 0.292f, 0.012f, 0.016f, 0.01f);
-        int s = b.mark();
-        b.tube(1, C, A, B, 4, 12, true, true, 0.05f);
-        b.smoothFrom(s, 70.0f);
-        b.roundedBox(Vec3(-0.07f, 0.20f, -0.19f), Vec3(0.07f, 0.215f, -0.08f), 0.7f, 8);
-    }
-    b.finish();
-}
-
-static void buildPoliceCap(MeshData* m) {
-    MeshBuilder b(m);
-    b.color(26, 32, 58);
-    Vec3 C[4]; float A[4], B[4];
-    ring(C, A, B, 0, 0.215f, 0.090f, 0.108f, 0.0f);
-    ring(C, A, B, 1, 0.27f, 0.105f, 0.122f, 0.0f);
-    ring(C, A, B, 2, 0.305f, 0.118f, 0.132f, -0.005f);
-    ring(C, A, B, 3, 0.31f, 0.0f, 0.0f, -0.005f);
-    int s = b.mark();
-    b.tube(1, C, A, B, 4, 12, false, true, 0.1f);
-    b.smoothFrom(s, 55.0f);
-    b.color(10, 10, 12);
-    b.roundedBox(Vec3(-0.085f, 0.205f, -0.20f), Vec3(0.085f, 0.222f, -0.085f), 0.7f, 8);  // visor
-    b.color(15, 15, 18);
-    Vec3 Bd[2] = {Vec3(0, 0.215f, 0), Vec3(0, 0.235f, 0)};
-    float ba[2] = {0.092f, 0.094f}, bb[2] = {0.110f, 0.112f};
-    b.tube(1, Bd, ba, bb, 2, 12, false, false, 0.1f);
-    b.color(225, 190, 90, MAT_CHROME);
-    b.roundedBox(Vec3(-0.022f, 0.245f, -0.134f), Vec3(0.022f, 0.29f, -0.118f), 0.3f, 6);
-    b.finish();
-}
-
-static void limb(MeshData* m, const float* ys, const float* ra, const float* rb, const float* zs, int n, bool skinEnd) {
-    MeshBuilder b(m);
-    Vec3 C[8]; float A[8], B[8];
-    for (int i = 0; i < n; ++i) ring(C, A, B, i, ys[i], ra[i], rb[i], zs ? zs[i] : 0.0f);
-    b.color(255, 255, 255, MAT_PAINT);
-    int s = b.mark();
-    b.tube(1, C, A, B, n, 10, true, !skinEnd, 0.1f);
-    b.smoothFrom(s, 60.0f);
-    (void)skinEnd;
-    b.finish();
-}
-
-static void buildForearm(MeshData* m) {
-    MeshBuilder b(m);
-    Vec3 C[4]; float A[4], B[4];
-    ring(C, A, B, 0, 0.02f, 0.044f, 0.046f);
-    ring(C, A, B, 1, -0.08f, 0.046f, 0.044f, -0.004f);
-    ring(C, A, B, 2, -0.20f, 0.036f, 0.032f);
-    ring(C, A, B, 3, -0.24f, 0.034f, 0.030f);
-    b.color(255, 255, 255, MAT_PAINT);
-    int s = b.mark();
-    b.tube(1, C, A, B, 4, 10, true, false, 0.1f);
-    b.smoothFrom(s, 60.0f);
-    // Cuff, then the hand: wrist, palm, closed fingers, thumb
-    b.color(255, 255, 255, MAT_SKIN);
-    Vec3 H[5]; float ha[5], hb[5];
-    ring(H, ha, hb, 0, -0.235f, 0.028f, 0.024f);
-    ring(H, ha, hb, 1, -0.265f, 0.040f, 0.020f, -0.004f);
-    ring(H, ha, hb, 2, -0.315f, 0.044f, 0.021f, -0.006f);
-    ring(H, ha, hb, 3, -0.36f, 0.040f, 0.020f, -0.01f);
-    ring(H, ha, hb, 4, -0.38f, 0.026f, 0.014f, -0.012f);
-    int s2 = b.mark();
-    b.tube(1, H, ha, hb, 5, 8, false, true, 0.35f);
-    b.smoothFrom(s2, 60.0f);
-    Vec3 T[3] = {Vec3(0.0f, -0.27f, -0.022f), Vec3(0.0f, -0.30f, -0.040f), Vec3(0.0f, -0.325f, -0.045f)};
-    float ta[3] = {0.012f, 0.011f, 0.009f}, tb[3] = {0.012f, 0.011f, 0.009f};
-    int s3 = b.mark();
-    b.tube(1, T, ta, tb, 3, 6, false, true);
-    b.smoothFrom(s3, 60.0f);
-    b.finish();
-}
-
-static void buildShin(MeshData* m) {
-    MeshBuilder b(m);
-    Vec3 C[5]; float A[5], B[5];
-    ring(C, A, B, 0, 0.02f, 0.058f, 0.062f);
-    ring(C, A, B, 1, -0.10f, 0.060f, 0.066f, 0.008f);
-    ring(C, A, B, 2, -0.22f, 0.054f, 0.058f, 0.006f);
-    ring(C, A, B, 3, -0.36f, 0.050f, 0.052f);
-    ring(C, A, B, 4, -0.40f, 0.052f, 0.054f);
-    b.color(255, 255, 255, MAT_PAINT);
-    int s = b.mark();
-    b.tube(1, C, A, B, 5, 10, true, false, 0.1f);
-    b.smoothFrom(s, 60.0f);
-    // Shoe: lofted along Z from heel to toe, with a sole
-    b.color(26, 22, 20);
-    Vec3 S[5]; float sa[5], sb[5];
-    S[0] = Vec3(0, -0.425f, 0.075f); sa[0] = 0.040f; sb[0] = 0.040f;
-    S[1] = Vec3(0, -0.425f, 0.03f);  sa[1] = 0.050f; sb[1] = 0.048f;
-    S[2] = Vec3(0, -0.435f, -0.06f); sa[2] = 0.052f; sb[2] = 0.036f;
-    S[3] = Vec3(0, -0.445f, -0.14f); sa[3] = 0.045f; sb[3] = 0.026f;
-    S[4] = Vec3(0, -0.452f, -0.165f); sa[4] = 0.025f; sb[4] = 0.016f;
-    int s2 = b.mark();
-    b.tube(2, S, sa, sb, 5, 10, true, true, 0.3f);
-    b.smoothFrom(s2, 60.0f);
-    b.color(14, 14, 14);
-    b.roundedBox(Vec3(-0.05f, -0.475f, -0.17f), Vec3(0.05f, -0.455f, 0.085f), 0.7f, 8);
-    b.finish();
-}
-
-void buildPeople(MeshLibrary& lib) {
-    buildTorso(&lib.edit(MESH_PED_TORSO), false);
-    buildTorso(&lib.edit(MESH_PED_TORSO_COP), true);
-    buildHead(&lib.edit(MESH_PED_HEAD));
-    buildHair(&lib.edit(MESH_PED_HAIR), 0);
-    buildHair(&lib.edit(MESH_PED_HAIR_LONG), 1);
-    buildHair(&lib.edit(MESH_PED_CAP), 2);
-    buildPoliceCap(&lib.edit(MESH_PED_HAT));
-    {   // Upper arm: rounded shoulder down to the elbow
-        static const float y[] = {0.03f, -0.06f, -0.17f, -0.30f};
-        static const float a[] = {0.056f, 0.058f, 0.050f, 0.045f};
-        static const float c[] = {0.058f, 0.060f, 0.052f, 0.046f};
-        limb(&lib.edit(MESH_PED_UPPERARM), y, a, c, 0, 4, false);
-    }
-    buildForearm(&lib.edit(MESH_PED_FOREARM));
-    {   // Thigh: hip to knee
-        static const float y[] = {0.04f, -0.06f, -0.25f, -0.40f, -0.47f};
-        static const float a[] = {0.080f, 0.088f, 0.074f, 0.060f, 0.058f};
-        static const float c[] = {0.085f, 0.094f, 0.080f, 0.064f, 0.062f};
-        static const float z[] = {0.0f, -0.006f, -0.008f, -0.004f, 0.0f};
-        limb(&lib.edit(MESH_PED_THIGH), y, a, c, z, 5, false);
-    }
-    buildShin(&lib.edit(MESH_PED_SHIN));
 }
 
 // ============================================================================ street furniture

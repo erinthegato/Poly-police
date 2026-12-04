@@ -86,8 +86,8 @@ DEPENDS	:=	$(OFILES:.o=.d)
 $(OUTPUT).self: $(OUTPUT).elf
 $(OUTPUT).elf:	$(OFILES)
 
-# Make sure the embedded shader headers exist before any C++ file is compiled.
-$(CPPFILES:.cpp=.o): $(addsuffix .o,$(VPOFILES)) $(addsuffix .o,$(FPOFILES))
+# Make sure the embedded shader and sound headers exist before any C++ file is compiled.
+$(CPPFILES:.cpp=.o): $(addsuffix .o,$(VPOFILES)) $(addsuffix .o,$(FPOFILES)) $(addsuffix .o,$(BINFILES))
 
 %.bin.o	:	%.bin
 	@echo $(notdir $<)

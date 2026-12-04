@@ -5,6 +5,7 @@
 #include "World.h"
 #include "Vehicle.h"
 #include "Profile.h"
+#include "Haptics.h"
 
 // ---------------------------------------------------------------- input
 struct Input {
@@ -32,6 +33,7 @@ enum PedState {
     PED_IN_CUSTODY,     // in the back of the police car
     PED_LOITER,         // standing around (callout suspect on foot)
     PED_KNOCKED,        // hit by a car: falls, slides, then gets back up
+    PED_STAFF,          // works in (or is a regular at) one of the enterable rooms
     // Ambient pedestrians
     PED_WALK,           // walking along the sidewalk around a block
     PED_WAIT_CROSS,     // waiting at the corner for the walk signal
@@ -73,9 +75,24 @@ struct Ped {
     Vec2 danger;          // what they are running from
     float dodgeTimer;
     Vec2 dodgeDir;
-    uint8_t shirt[3], pants[3], skin[3];
+    // Rooms
+    int interior;         // the room this person belongs to (staff / regulars), or -1
+    uint8_t pose;         // 0 standing, 1 seated
+    float homeHeading;
+    // Appearance (picked once, so a person always looks the same)
+    uint8_t shirt[3], pants[3], skin[3], hair[3];
+    uint8_t outfit;       // Outfit
+    uint8_t hairStyle;    // HairStyle
+    uint8_t shoes;        // ShoeStyle
+    bool female;
+    float height;         // body scale, ~0.92 .. 1.06
     Profile profile;
 };
+
+enum Outfit { OUTFIT_SHIRT = 0, OUTFIT_JACKET, OUTFIT_HOODIE, OUTFIT_TEE, OUTFIT_SUIT, OUTFIT_COP,
+              OUTFIT_F_TOP, OUTFIT_F_COAT, OUTFIT_F_SKIRT, OUTFIT_COUNT };
+enum HairStyle { HAIR_SHORT = 0, HAIR_LONG, HAIR_CAP, HAIR_BALD, HAIR_BUZZ, HAIR_BUN, HAIR_CURLY, HAIR_COUNT };
+enum ShoeStyle { SHOES_DRESS = 0, SHOES_SNEAKER, SHOES_BOOT, SHOES_FLAT, SHOES_COUNT };
 
 // ---------------------------------------------------------------- AI driving
 enum DriveMode {
@@ -130,7 +147,7 @@ enum MenuAction {
     ACT_ASK_ID, ACT_RUN_ID, ACT_RUN_PLATE, ACT_BREATH, ACT_ORDER_OUT, ACT_SEARCH,
     ACT_CITE, ACT_ARREST, ACT_WARN, ACT_CLOSE,
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
-    ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL
+    ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -186,13 +203,15 @@ enum StopStage { STOP_NONE = 0, STOP_SIGNALING, STOP_STOPPED };
 // Things the audio code should react to this frame.
 struct GameEvents {
     int radioChirps;     // dispatch radio beeps
+    int bumps;           // the player's car hit a curb or pothole
+    float bumpStrength;
     int doorSlams;
     int cuffs;
     int tackles;
     float crash;         // biggest crash impact this frame
     int honks;           // AI drivers honking
     float honkDistance;  // distance of the closest honk
-    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = 0; crash = 0.0f; honkDistance = 1e9f; }
+    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; }
 };
 
 class Game {
@@ -254,6 +273,13 @@ public:
     bool calloutSpotted;
 
     bool cullFlip;               // graphics option: flip which triangle side is culled
+    Haptics haptics;             // controller rumble, updated once per frame
+    bool musicOn;                // pause menu option
+    // Enterable rooms
+    float doorOpen[World::MAX_INTERIORS];   // 0 closed .. 1 swung open
+    int staffPed[World::MAX_INTERIORS][3];  // people spawned in each room (-1 = none)
+    int playerInterior;                     // room the officer is standing in (-1 outdoors)
+    bool frontOnRoad, rearOnRoad;           // for curb bumps under the player's car
 
     // CAD
     bool cadOpen;
@@ -294,6 +320,11 @@ public:
     void notice(int kind, const char* fmt, ...);
     void say(const char* fmt, ...);  // dialogue subtitle
 
+    // Spawning (also used by tests and the preview renderer)
+    int spawnPed(const Vec2& pos, float heading, float crimeLevel);
+    int spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver);
+    void despawnVehicle(int v);
+
 private:
     Input prevInput, cur;
     bool inputEaten;   // a UI used this frame's button press
@@ -308,9 +339,8 @@ private:
     void updateCamera(float dt);
     void updateNotices(float dt);
     void tryEnterOrExit();
-    int spawnPed(const Vec2& pos, float heading, float crimeLevel);
-    int spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver);
-    void despawnVehicle(int v);
+    int pickTrafficModel(bool onAvenue);
+    void makeCop(Ped& p);
     void manageTraffic(float dt);
     bool isInvolved(int v) const;
     void randomCivilianLook(Ped& p);
@@ -366,6 +396,10 @@ private:
     void updatePatrol(int v, float dt);
     void updatePursuitVisibility(float dt);
     void radioChatter(float dt);
+    void manageInteriors(float dt);
+    void staffTalk(int ped);
+    void checkCurbs();
+    Vec2 routeVia(const Vec2& from, const Vec2& to) const;
     void updateCad();
     void cadRunPlate(int v);
 };

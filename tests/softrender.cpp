@@ -52,7 +52,30 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
         base = base * 0.2f;
         unlit = mat > 125;
     }
-    if (mat >= 228 && mat <= 232) base = mul3(base, Vec3(it.flash[0], it.flash[1], it.flash[2]));
+    if (mat >= 228 && mat <= 232) { base = mul3(base, Vec3(it.flash[0], it.flash[1], it.flash[2])); spec = 0.22f; shin = 18; }
+    if (mat >= 243 && mat <= 245) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.06f; shin = 8; }
+    if (mat >= 247 && mat <= 249) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.12f; shin = 10; }
+    if (mat >= 175 && mat <= 181) {   // rooms: own lighting, tile / wood floors
+        int surf = 4 + (int)floorf((mat - 176) * 0.5f + 0.5f);
+        if (surf == 5) {
+            float tx = fractf(v.wp.x / 0.6f), tz = fractf(v.wp.z / 0.6f);
+            float k = ((tx < 0.5f) != (tz < 0.5f)) ? 0.22f : 1.0f;
+            if (fractf(v.wp.x / 0.3f) < 0.03f || fractf(v.wp.z / 0.3f) < 0.03f) k = 0.6f;
+            base = base * k;
+        } else if (surf == 6) {
+            float plank = floorf(v.wp.x / 0.16f);
+            float h = fractf(plank * 0.618f + floorf(v.wp.z / 2.4f + plank * 0.37f) * 0.31f);
+            base = base * (0.82f + h * 0.3f);
+            if (fractf(v.wp.x / 0.16f) < 0.06f) base = base * 0.7f;
+        }
+        float k = 0.58f + 0.42f * maxf(N.y, 0.0f) + 0.1f * maxf(-N.y, 0.0f);
+        Vec3 Hh = (Vec3(0, 1, 0) + V).normalized();
+        float sh = powf(maxf(N.dot(Hh), 0.0f), 30.0f) * 0.25f * 0.5f;
+        Vec3 c = mul3(base, Vec3(1.0f, 0.96f, 0.88f)) * k + Vec3(sh, sh, sh);
+        float dist = (v.wp - sc.eye).len();
+        float f = clampf((dist - L.fogStart) / L.fogRange, 0, 1) * L.fogMax;
+        return lerp3(c, L.fogColor, f);
+    }
     if (mat >= 238 && mat <= 242) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.55f; shin = 40; }
     if (mat >= 195 && mat <= 215) { spec = 0.9f; shin = 64; }
     if (mat >= 216 && mat <= 224) { spec = 1.0f; shin = 90; }
@@ -112,7 +135,7 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     float s = powf(maxf(N.dot(Hh), 0.0f), shin) * spec;
     Vec3 c = mul3(base, L.sunColor * ndl + amb * 0.9f) + L.sunColor * s + emissive;
     c = c + mul3(base, Vec3(1.0f, 0.62f, 0.28f)) * (L.night * clampf(1.0f - v.wp.y * 0.12f, 0, 1) * 0.55f);
-    if ((mat >= 195 && mat <= 242) || (spec >= 0.8f)) {
+    if ((mat >= 195 && mat <= 224) || (mat >= 238 && mat <= 242) || (spec >= 0.8f)) {
         float fres = 0.04f + 0.96f * powf(1.0f - maxf(N.dot(V), 0.0f), 5.0f);
         Vec3 R = (V * -1.0f) + N * (2.0f * N.dot(V));
         Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1));
@@ -313,20 +336,27 @@ static int placeCar(int model, const Vec2& pos, float heading, uint8_t r, uint8_
     return -1;
 }
 
-static void placePed(const Vec2& pos, float heading, bool cop, int state, uint8_t shirt0, uint8_t shirt1, uint8_t shirt2, int skin) {
+struct Look { bool cop, female; int outfit, hair, shoes; uint8_t shirt[3], pants[3]; int skin; uint8_t hairC[3]; };
+static int placePed(const Vec2& pos, float heading, int state, const Look& lk) {
     static const uint8_t skins[4][3] = {{235, 195, 165}, {200, 150, 110}, {150, 100, 70}, {95, 62, 42}};
     for (int i = 0; i < Game::MAX_PEDS; ++i) {
         Ped& p = game.peds[i];
         if (p.active) continue;
-        p = Ped(); p.active = true; p.vehicle = -1; p.homeCar = -1;
-        p.pos = pos; p.heading = heading; p.state = state; p.isCop = cop;
-        p.shirt[0] = shirt0; p.shirt[1] = shirt1; p.shirt[2] = shirt2;
-        p.pants[0] = cop ? 22 : 40; p.pants[1] = cop ? 26 : 45; p.pants[2] = cop ? 44 : 70;
-        for (int k = 0; k < 3; ++k) p.skin[k] = skins[skin % 4][k];
+        p = Ped(); p.active = true; p.vehicle = -1; p.homeCar = -1; p.interior = -1;
+        p.pos = pos; p.heading = heading; p.state = state; p.isCop = lk.cop;
+        for (int k = 0; k < 3; ++k) { p.shirt[k] = lk.shirt[k]; p.pants[k] = lk.pants[k]; p.skin[k] = skins[lk.skin % 4][k]; p.hair[k] = lk.hairC[k]; }
+        p.female = lk.female; p.outfit = (uint8_t)lk.outfit; p.hairStyle = (uint8_t)lk.hair; p.shoes = (uint8_t)lk.shoes;
+        p.height = lk.female ? 0.95f : 1.0f;
         p.animPhase = 0.7f + i;
         Rng rr(i + 3); p.profile.generate(rr, 0);
-        return;
+        return i;
     }
+    return -1;
+}
+static void placePed(const Vec2& pos, float heading, bool cop, int state, uint8_t s0, uint8_t s1, uint8_t s2, int skin) {
+    Look lk = {cop, false, cop ? OUTFIT_COP : OUTFIT_SHIRT, HAIR_SHORT, cop ? SHOES_BOOT : SHOES_DRESS, {s0, s1, s2},
+               {(uint8_t)(cop ? 22 : 40), (uint8_t)(cop ? 26 : 45), (uint8_t)(cop ? 44 : 70)}, skin, {40, 28, 20}};
+    placePed(pos, heading, state, lk);
 }
 
 int main(int argc, char** argv) {
@@ -355,15 +385,73 @@ int main(int argc, char** argv) {
     look(Vec3(lot.x - 1.5f, 1.2f, lot.z - 3.2f), Vec3(lot.x + 0.4f, 0.8f, lot.z));
     shot(dir, "3_police_car_closeup");
 
-    // 3) People: an officer and civilians in different poses
+    // 3) People: a lineup of outfits, then faces up close
     Vec2 sw = w.nodePos(Node{2, 7}) + Vec2(30.0f, World::ROAD_HALF + 2.0f);
     clearArea(sw, 30.0f);
-    placePed(sw + Vec2(0.0f, 0.0f), 0.0f, true, PED_STANDING, 28, 36, 64, 1);
-    placePed(sw + Vec2(1.3f, 0.3f), 0.3f, false, PED_STANDING, 170, 40, 40, 0);
-    placePed(sw + Vec2(2.6f, -0.2f), -0.2f, false, PED_HANDS_UP, 60, 90, 140, 3);
-    placePed(sw + Vec2(-1.4f, 0.2f), 0.6f, false, PED_STANDING, 90, 110, 60, 2);
-    look(Vec3(sw.x + 0.6f, 1.55f, sw.z - 3.2f), Vec3(sw.x + 0.6f, 1.1f, sw.z));
-    shot(dir, "4_people");
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (i != game.playerPed && game.peds[i].active && game.peds[i].vehicle < 0 && (game.peds[i].pos - sw).len() < 25.0f) game.peds[i].active = false;
+    {
+        const Look L[6] = {
+            {true, false, OUTFIT_COP, HAIR_SHORT, SHOES_BOOT, {28, 36, 64}, {22, 26, 44}, 1, {30, 22, 16}},
+            {false, false, OUTFIT_SUIT, HAIR_SHORT, SHOES_DRESS, {40, 40, 48}, {40, 40, 48}, 0, {90, 60, 36}},
+            {false, true, OUTFIT_F_COAT, HAIR_LONG, SHOES_FLAT, {150, 120, 90}, {36, 48, 76}, 1, {50, 34, 22}},
+            {false, false, OUTFIT_HOODIE, HAIR_CAP, SHOES_SNEAKER, {120, 24, 30}, {36, 48, 76}, 3, {24, 18, 14}},
+            {false, true, OUTFIT_F_SKIRT, HAIR_BUN, SHOES_FLAT, {35, 70, 120}, {30, 30, 34}, 2, {24, 18, 14}},
+            {false, false, OUTFIT_TEE, HAIR_CURLY, SHOES_SNEAKER, {230, 230, 225}, {50, 60, 90}, 2, {24, 18, 14}}};
+        for (int k = 0; k < 6; ++k) placePed(sw + Vec2(-3.0f + k * 1.2f, 0.0f), 0.0f, PED_STANDING, L[k]);
+        game.peds[game.playerPed].pos = sw + Vec2(0.0f, -30.0f);   // far away so nobody turns to look
+        look(Vec3(sw.x, 1.45f, sw.z - 4.6f), Vec3(sw.x, 1.0f, sw.z));
+        shot(dir, "4_people");
+        look(Vec3(sw.x - 2.15f, 1.62f, sw.z - 0.75f), Vec3(sw.x - 1.75f, 1.58f, sw.z));
+        shot(dir, "4b_faces");
+        look(Vec3(sw.x + 2.6f, 1.55f, sw.z - 0.8f), Vec3(sw.x + 2.2f, 1.5f, sw.z));
+        shot(dir, "4c_faces");
+        look(Vec3(sw.x - 1.6f, 1.0f, sw.z - 1.2f), Vec3(sw.x - 2.6f, 0.9f, sw.z));
+        shot(dir, "4d_hands");
+        for (int i = 0; i < Game::MAX_PEDS; ++i) if (i != game.playerPed && game.peds[i].active && game.peds[i].vehicle < 0 && (game.peds[i].pos - sw).len() < 25.0f) game.peds[i].active = false;
+        game.peds[game.playerPed].pos = game.vehicles[game.playerCar].driverDoorPos();
+    }
+
+    // New vehicles at the curb
+    {
+        Vec2 row = w.nodePos(Node{1, 5}) + Vec2(25.0f, World::CURB_OFFSET);
+        clearArea(row, 80.0f);
+        placeCar(MODEL_COMPACT, row, PI * 0.5f, 200, 90, 40);
+        placeCar(MODEL_COUPE, row + Vec2(6.0f, 0), PI * 0.5f, 24, 46, 96);
+        placeCar(MODEL_PICKUP, row + Vec2(13.0f, 0), PI * 0.5f, 140, 140, 145);
+        placeCar(MODEL_POLICE_SUV, row + Vec2(20.5f, 0), PI * 0.5f, 235, 235, 235);
+        placeCar(MODEL_BOX_TRUCK, row + Vec2(30.0f, 0), PI * 0.5f, 170, 30, 40);
+        placeCar(MODEL_BUS, row + Vec2(45.0f, 0), PI * 0.5f, 235, 235, 235);
+        look(Vec3(row.x - 7.0f, 1.7f, row.z - 9.0f), Vec3(row.x + 8.0f, 0.9f, row.z));
+        shot(dir, "8_vehicles_a");
+        look(Vec3(row.x + 19.0f, 2.0f, row.z - 11.0f), Vec3(row.x + 36.0f, 1.3f, row.z));
+        shot(dir, "8_vehicles_b");
+    }
+
+    // Rooms: walk in through the door of each kind
+    {
+        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct"};
+        bool done[INT_TYPE_COUNT] = {false, false, false, false};
+        for (int i = 0; i < w.interiorCount; ++i) {
+            const Interior& r = w.interiors[i];
+            if (done[r.type]) continue;
+            done[r.type] = true;
+            Ped& me = game.peds[game.playerPed];
+            me.pos = r.toWorld(r.doorU, 1.0f);
+            for (int f = 0; f < 30; ++f) game.update(in, 1.0f / 60.0f);   // staff appear, the door opens
+            Vec2 e = r.toWorld(r.doorU, 0.6f), t = r.toWorld(r.width * 0.5f, r.depth * 0.8f);
+            look(Vec3(e.x, 1.68f, e.z), Vec3(t.x, 1.2f, t.z));
+            char nm[32]; snprintf(nm, sizeof(nm), "%s", names[r.type]);
+            shot(dir, nm);
+            if (r.type == INT_DELI) {
+                Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);
+                me.pos = r.toWorld(r.doorU, -1.5f);
+                for (int f = 0; f < 40; ++f) game.update(in, 1.0f / 60.0f);
+                look(Vec3(o.x, 1.65f, o.z), Vec3(d.x, 1.6f, d.z));
+                shot(dir, "13_shopfront");
+            }
+        }
+        game.peds[game.playerPed].pos = game.vehicles[game.playerCar].driverDoorPos();
+    }
 
     // 4) In the cruiser
     in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;

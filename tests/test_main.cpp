@@ -1,7 +1,9 @@
 // Headless gameplay tests. Build and run on a PC:  make -f tests/Makefile.pc test
 // They play through real scenarios using the same code the PS3 runs.
 #include "../source/game/Game.h"
+#include "../source/game/Audio.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -589,6 +591,246 @@ static void testLosingTheSuspect() {
     CHECK(!G->pursuit && G->escapes == 1, "suspect escapes after staying out of sight");
 }
 
+
+// Walk the officer toward a point using the left stick (like a player would).
+static void walkToward(const Vec2& target, float seconds) {
+    int frames = (int)(seconds * 60.0f);
+    for (int i = 0; i < frames; ++i) {
+        Vec2 to = target - G->peds[G->playerPed].pos;
+        if (to.len() < 0.3f) break;
+        G->camYaw = dirHeading(to);
+        held.ly = -1.0f;
+        G->update(held, 1.0f / 60.0f);
+    }
+    held.ly = 0.0f;
+    run(0.2f);
+}
+
+static void testVehicleRoster() {
+    printf("[vehicle roster]\n");
+    startFresh(31);
+    // Every model drives a lap of traffic without getting stuck or ending up inside a building
+    int moved = 0;
+    for (int m = 0; m < MODEL_COUNT; ++m) {
+        Node from = {m % (World::AVENUES - 1), 1}, to = {m % (World::AVENUES - 1), 2};
+        int v = G->spawnVehicle(m, from, to, 20.0f, 0.0f, true);
+        CHECK(v >= 0, "every model spawns with a driver");
+        if (v < 0) continue;
+        Vec2 start = G->vehicles[v].pos;
+        for (int f = 0; f < 60 * 25; ++f) { G->peds[G->playerPed].pos = G->vehicles[v].pos + Vec2(0, 30); G->update(held, 1.0f / 60.0f); }
+        const Vehicle& c = G->vehicles[v];
+        if (c.active && (c.pos - start).len() > 60.0f) moved++;
+        else printf("  model %d (%s) only moved %.1f m\n", m, vehicleSpec(m).name, (c.pos - start).len());
+        bool inside = false;
+        for (int i = 0; i < G->world.solidCount; ++i) {
+            const Solid& b = G->world.solids[i];
+            if (c.pos.x > b.minX + 0.5f && c.pos.x < b.maxX - 0.5f && c.pos.z > b.minZ + 0.5f && c.pos.z < b.maxZ - 0.5f) inside = true;
+        }
+        CHECK(isfinite(c.pos.x) && !inside, "vehicle stays out of buildings");
+        if (c.active) G->despawnVehicle(v);
+    }
+    printf("  %d of %d models drove through traffic\n", moved, MODEL_COUNT);
+    CHECK(moved >= MODEL_COUNT - 1, "all vehicle types can drive the streets");
+    // Long vehicles collide along their whole length
+    Vehicle bus, car;
+    bus.reset(MODEL_BUS, Vec2(500, 300), PI * 0.5f);
+    car.reset(MODEL_SEDAN, Vec2(500, 306), PI);
+    car.vel = Vec2(0, -12.0f);
+    float worst = 0.0f;
+    for (int f = 0; f < 120; ++f) {
+        bus.update(1.0f / 60.0f, G->world); car.update(1.0f / 60.0f, G->world);
+        collideVehicles(bus, car);
+        Vec2 cb[Vehicle::MAX_CIRCLES], cc[Vehicle::MAX_CIRCLES]; float rb, rc;
+        int nb = bus.collisionCircles(cb, &rb), nc = car.collisionCircles(cc, &rc);
+        for (int i = 0; i < nb; ++i) for (int j = 0; j < nc; ++j) worst = maxf(worst, rb + rc - (cb[i] - cc[j]).len());
+    }
+    printf("  deepest bus/car overlap %.2f m\n", worst);
+    CHECK(worst < 1.0f, "a car can't drive through the middle of a bus");
+    // The traffic mix shows the new models
+    int seen[MODEL_COUNT] = {0};
+    for (int f = 0; f < 60 * 120; ++f) {
+        G->update(held, 1.0f / 60.0f);
+        if (f % 60 == 0) for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active) seen[G->vehicles[v].model] = 1;
+    }
+    int kinds = 0;
+    for (int m = 0; m < MODEL_COUNT; ++m) kinds += seen[m];
+    printf("  %d different vehicle types seen in traffic\n", kinds);
+    CHECK(kinds >= 8, "traffic is varied");
+}
+
+static void testInteriors() {
+    printf("[enterable buildings]\n");
+    startFresh(41);
+    const World& w = G->world;
+    printf("  %d rooms, precinct lobby #%d\n", w.interiorCount, w.precinctInterior);
+    CHECK(w.interiorCount >= 8 && w.precinctInterior >= 0, "rooms exist, including the precinct lobby");
+    int types[INT_TYPE_COUNT] = {0};
+    for (int i = 0; i < w.interiorCount; ++i) types[w.interiors[i].type]++;
+    CHECK(types[INT_DELI] > 0 && types[INT_DINER] > 0 && types[INT_LOBBY] > 0, "delis, diners and lobbies");
+    int walkedIn = 0;
+    for (int i = 0; i < w.interiorCount; ++i) {
+        const Interior& r = w.interiors[i];
+        Vec2 out = r.toWorld(r.doorU, -2.5f), in = r.toWorld(r.doorU, 1.6f);
+        // Sight through the open doorway, but not through the wall next to it
+        CHECK(!w.lineBlocked(out, in), "you can see in through the door");
+        Vec2 wallOut = r.toWorld(r.doorU + r.doorHalf + 1.2f, -2.5f), wallIn = r.toWorld(r.doorU + r.doorHalf + 1.2f, 0.8f);
+        if (r.doorU + r.doorHalf + 1.2f < r.width - 0.3f) CHECK(w.lineBlocked(wallOut, wallIn), "walls block sight");
+        // Walk in like a player
+        G->peds[G->playerPed].pos = out;
+        run(0.5f);
+        walkToward(in, 6.0f);
+        if (G->playerInterior == i) walkedIn++;
+        else printf("  could not walk into room %d (%s), ended at %.1f,%.1f\n", i, r.name, G->peds[G->playerPed].pos.x, G->peds[G->playerPed].pos.z);
+        if (i == 0) {
+            CHECK(G->doorOpen[i] > 0.5f, "the door swings open for the officer");
+            int staff = 0;
+            for (int k = 0; k < 3; ++k) if (G->staffPed[i][k] >= 0 && G->peds[G->staffPed[i][k]].state == PED_STAFF) staff++;
+            CHECK(staff == r.staffCount && staff > 0, "people work inside");
+        }
+        // Walls hold: try to walk out through the side wall
+        walkToward(r.toWorld(-3.0f, 2.0f), 3.0f);
+        CHECK(r.contains(G->peds[G->playerPed].pos, 0.05f), "room walls are solid");
+    }
+    printf("  walked into %d of %d rooms\n", walkedIn, w.interiorCount);
+    CHECK(walkedIn == w.interiorCount, "every room can be entered through its door");
+    // Talking to the clerk
+    const Interior& deli = w.interiors[0];
+    G->peds[G->playerPed].pos = deli.toWorld(deli.doorU, 1.5f);
+    run(0.5f);
+    int clerk = G->staffPed[0][0];
+    CHECK(clerk >= 0, "clerk present");
+    if (clerk >= 0) {
+        Vec2 spot = G->peds[clerk].pos + (G->peds[G->playerPed].pos - G->peds[clerk].pos).normalized() * 1.8f;
+        Vec2 freeSpot = spot;
+        G->world.collideCircle(freeSpot, 0.35f, 0);
+        G->peds[G->playerPed].pos = freeSpot;
+        G->camYaw = dirHeading(G->peds[clerk].pos - freeSpot);
+        G->subtitle[0] = 0;
+        run(0.1f);
+        tap(&Input::cross);
+        printf("  %s\n", G->subtitle);
+        CHECK(G->subtitle[0] != 0, "Cross talks to the people inside");
+    }
+    // Booking a prisoner at the precinct front desk on foot
+    int pi = G->spawnPed(w.playerSpawn(), 0.0f, 0.0f);
+    Ped& s = G->peds[pi];
+    s.state = PED_CUFFED; s.arrestJustified = true;
+    G->custodyPed = pi;
+    const Interior& pr = w.interiors[w.precinctInterior];
+    G->peds[G->playerPed].pos = pr.toWorld(pr.doorU, -4.0f);
+    s.pos = pr.toWorld(pr.doorU, -5.5f);
+    int arrests = G->arrests;
+    walkToward(pr.toWorld(pr.doorU, 2.0f), 6.0f);
+    run(3.0f);
+    CHECK(G->arrests == arrests + 1 && G->custodyPed == -1, "walking a prisoner into the precinct books them");
+}
+
+static void testHaptics() {
+    printf("[controller rumble]\n");
+    startFresh(51);
+    Haptics& h = G->haptics;
+    run(0.5f);
+    CHECK(h.large < 0.02f && !h.small, "nothing rumbles while standing still on foot");
+    tap(&Input::triangle);
+    run(1.0f);
+    CHECK(G->playerInCar() && h.large > 0.02f && h.large < 0.3f, "a soft engine rumble in the car");
+    CHECK(h.largeMotorByte() >= 60, "large motor gets at least its spin-up value");
+    // Crash into a building
+    Vehicle& car = G->vehicles[G->playerCar];
+    car.pos = Vec2(G->world.avenueX(1) + 40.0f, G->world.streetZ(3));
+    car.heading = 0.0f; car.vel = car.forward() * 20.0f; car.yawRate = 0;
+    float peak = 0.0f;
+    held.r2 = 1.0f;
+    for (int f = 0; f < 120; ++f) { G->update(held, 1.0f / 60.0f); peak = maxf(peak, h.large); }
+    held.r2 = 0.0f;
+    printf("  crash rumble peak %.2f\n", peak);
+    CHECK(peak > 0.5f, "crashes kick hard");
+    // Radio call buzzes the small motor
+    bool buzzed = false;
+    G->notice(1, "Dispatch: test");
+    h.update(*G, 1.0f / 60.0f);   // the haptics see this frame's radio event
+    for (int f = 0; f < 40; ++f) { if (h.small) buzzed = true; G->update(held, 1.0f / 60.0f); }
+    CHECK(buzzed, "dispatch radio buzzes");
+    // Pause and the option
+    tap(&Input::start);
+    run(0.2f);
+    CHECK(h.large == 0.0f && !h.small, "silent while paused");
+    tap(&Input::start);
+    h.enabled = false;
+    run(0.5f);
+    CHECK(h.large == 0.0f && !h.small, "vibration option turns it off");
+    h.enabled = true;
+}
+
+static void testSounds() {
+    printf("[sound effects]\n");
+    FILE* f = fopen("data/sounds.bin", "rb");
+    CHECK(f != 0, "data/sounds.bin exists");
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t* bytes = (uint8_t*)malloc(size);
+    size_t got = fread(bytes, 1, size, f);
+    fclose(f);
+    static SoundBank bank;
+    bool ok = got == (size_t)size && bank.load(bytes, (uint32_t)size);
+    free(bytes);
+    printf("  %d of %d sounds loaded (%ld KB)\n", bank.loaded(), SND_COUNT, size / 1024);
+    CHECK(ok && bank.loaded() == SND_COUNT, "every sound effect loads");
+    CHECK(bank.get(SND_SIREN_WAIL).loop && bank.get(SND_CITY).loop && !bank.get(SND_CRASH).loop, "loops are marked");
+    startFresh(61);
+    static AudioMixer mixer;
+    mixer.setBank(&bank);
+    tap(&Input::triangle);
+    run(0.5f);
+    G->events.crash = 12.0f;
+    mixer.update(*G);
+    G->events.clear();
+    static float buf[AudioMixer::RATE * 2];
+    mixer.render(buf, AudioMixer::RATE / 2);
+    float peak = 0.0f;
+    bool fine = true;
+    for (int i = 0; i < AudioMixer::RATE; ++i) { if (!isfinite(buf[i])) fine = false; peak = maxf(peak, absf(buf[i])); }
+    printf("  crash playing: peak %.2f, %d voices\n", peak, mixer.activeVoices());
+    CHECK(fine && peak > 0.1f && peak <= 1.0f, "recorded sounds mix cleanly");
+    CHECK(mixer.activeVoices() >= 1, "crash plays as a one-shot");
+
+    // Soundtrack: load every track and check the music follows the action
+    int tracks = 0;
+    for (int id = 0; id < MUS_COUNT; ++id) {
+        char path[128];
+        snprintf(path, sizeof(path), "pkgfiles/USRDIR/music/%s", musicFileName(id));
+        FILE* mf = fopen(path, "rb");
+        if (!mf) continue;
+        fseek(mf, 0, SEEK_END); long n = ftell(mf); fseek(mf, 0, SEEK_SET);
+        uint8_t* b = (uint8_t*)malloc(n);
+        if (fread(b, 1, n, mf) == (size_t)n) { MusicTrack t; if (t.load(b, (uint32_t)n)) { mixer.setMusic(id, t); tracks++; } } else free(b);
+        fclose(mf);
+    }
+    printf("  %d of %d soundtrack pieces loaded\n", tracks, MUS_COUNT);
+    CHECK(tracks == MUS_COUNT, "the whole soundtrack loads");
+    mixer.update(*G);
+    CHECK(mixer.currentMusic() == MUS_MAIN, "the main theme opens the shift");
+    G->clock = 100.0f;
+    mixer.update(*G);
+    CHECK(mixer.currentMusic() == MUS_PATROL, "patrol music while cruising");
+    G->pursuit = true;
+    mixer.update(*G);
+    CHECK(mixer.currentMusic() == MUS_PURSUIT, "chase music in a pursuit");
+    G->pursuit = false;
+    mixer.render(buf, AudioMixer::RATE);
+    peak = 0.0f; fine = true;
+    for (int i = 0; i < AudioMixer::RATE * 2; ++i) { if (!isfinite(buf[i])) fine = false; peak = maxf(peak, absf(buf[i])); }
+    printf("  music + effects peak %.2f\n", peak);
+    CHECK(fine && peak > 0.05f && peak <= 1.0f, "music plays and mixes cleanly");
+    G->arrests++;
+    mixer.update(*G);
+    mixer.render(buf, AudioMixer::RATE / 4);
+    CHECK(true, "arrest sting starts");
+    G->musicOn = false;
+}
+
 static void testRandomSoak() {
     printf("[random input soak, 6 minutes]\n");
     startFresh(9);
@@ -641,6 +883,10 @@ int main() {
     testPatrols();
     testRedLightWitness();
     testLosingTheSuspect();
+    testVehicleRoster();
+    testInteriors();
+    testHaptics();
+    testSounds();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

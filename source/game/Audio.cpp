@@ -1,5 +1,75 @@
 #include "Audio.h"
 #include "Game.h"
+#include "Adpcm.h"
+#include <stdlib.h>
+#include <string.h>
+
+// ------------------------------------------------------------------ music tracks
+const char* musicFileName(int id) {
+    static const char* N[MUS_COUNT] = {"main.adp", "patrol.adp", "pursuit.adp", "tension.adp", "arrest.adp", "indoors.adp"};
+    return id >= 0 && id < MUS_COUNT ? N[id] : "";
+}
+
+static uint32_t rd32le(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+bool MusicTrack::load(uint8_t* bytes, uint32_t sz) {
+    free(data); data = 0;
+    if (!bytes || sz < 32 || memcmp(bytes, "PPMU", 4) != 0 || rd32le(bytes + 4) != 1) { free(bytes); return false; }
+    rate = (int)rd32le(bytes + 8);
+    channels = (int)rd32le(bytes + 12);
+    samplesPerBlock = (int)rd32le(bytes + 16);
+    frames = (int)rd32le(bytes + 20);
+    loop = (rd32le(bytes + 24) & 1u) != 0;
+    blocks = (int)rd32le(bytes + 28);
+    if (channels != 2 || samplesPerBlock != 2048 || rate <= 0 || frames <= 0 ||
+        32u + (uint32_t)blocks * (uint32_t)adpcm::blockBytes(channels, samplesPerBlock) > sz) { free(bytes); return false; }
+    data = bytes;
+    size = sz;
+    return true;
+}
+
+// ------------------------------------------------------------------ sound bank
+static const char* SOUND_NAMES[SND_COUNT] = {"siren_wail", "siren_yelp", "engine", "skid", "city", "radio",
+                                             "crash", "door", "tackle", "cuffs", "horn", "shop_door"};
+
+static uint32_t rd32(const uint8_t* p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+SoundBank::SoundBank() { memset(samples, 0, sizeof(samples)); }
+SoundBank::~SoundBank() { for (int i = 0; i < SND_COUNT; ++i) free(samples[i].data); }
+
+int SoundBank::loaded() const {
+    int n = 0;
+    for (int i = 0; i < SND_COUNT; ++i) if (has(i)) n++;
+    return n;
+}
+
+bool SoundBank::load(const uint8_t* bytes, uint32_t size) {
+    if (!bytes || size < 12 || memcmp(bytes, "PPSB", 4) != 0 || rd32(bytes + 4) != 1) return false;
+    uint32_t count = rd32(bytes + 8);
+    uint32_t dataStart = 12 + count * 32;
+    if (dataStart > size) return false;
+    for (uint32_t e = 0; e < count; ++e) {
+        const uint8_t* h = bytes + 12 + e * 32;
+        char name[17];
+        memcpy(name, h, 16);
+        name[16] = 0;
+        uint32_t rate = rd32(h + 16), off = rd32(h + 20), n = rd32(h + 24), flags = rd32(h + 28);
+        if (dataStart + off + n * 2 > size || n == 0) continue;
+        for (int id = 0; id < SND_COUNT; ++id) {
+            if (strcmp(name, SOUND_NAMES[id]) != 0) continue;
+            Sample& s = samples[id];
+            free(s.data);
+            s.data = (int16_t*)malloc(sizeof(int16_t) * n);
+            if (!s.data) { s.count = 0; break; }
+            const uint8_t* src = bytes + dataStart + off;
+            for (uint32_t i = 0; i < n; ++i) s.data[i] = (int16_t)(uint16_t)(src[i * 2] | (src[i * 2 + 1] << 8));
+            s.count = (int)n;
+            s.rate = (float)rate;
+            s.loop = (flags & 1u) != 0;
+        }
+    }
+    return loaded() > 0;
+}
 
 AudioMixer::AudioMixer()
     : enginePitch(40), engineVol(0), engineTarget(40), engineVolTarget(0), sirenVol(0), sirenTarget(0), sirenMode(0),
@@ -7,7 +77,101 @@ AudioMixer::AudioMixer()
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
-      stepPhase(0), lastBob(0), radioHiss(0), aiHornEnv(0), aiHornPhase1(0), aiHornPhase2(0), aiHornPitch(1) {}
+      stepPhase(0), lastBob(0), radioHiss(0), aiHornEnv(0), aiHornPhase1(0), aiHornPhase2(0), aiHornPitch(1),
+      bank(0), sirenSample(SND_SIREN_WAIL), indoor(0), lastArrests(0), duck(1.0f) {
+    musicVolume = 0.55f;
+    memset(&musicA, 0, sizeof(musicA)); memset(&musicB, 0, sizeof(musicB)); memset(&sting, 0, sizeof(sting));
+    musicA.track = musicB.track = sting.track = -1;
+    musicA.cachedBlock = musicB.cachedBlock = sting.cachedBlock = -1;
+    memset(shots, 0, sizeof(shots));
+    Voice none = {0, 0, 0, 0, 0, false};
+    engineV = sirenV = otherV = skidV = cityV = none;
+    otherV.pos = 1.7f * 22050.0f;   // backup sirens start out of step with ours
+    for (int i = 0; i < 32; ++i) doorWasOpen[i] = 0;
+}
+
+void AudioMixer::play(int snd, float vol, float pitch, float pan) {
+    if (!bank || !bank->has(snd) || vol < 0.005f) return;
+    int slot = 0;
+    for (int i = 0; i < MAX_SHOTS; ++i) {
+        if (!shots[i].active) { slot = i; break; }
+        if (shots[i].vol < shots[slot].vol) slot = i;   // steal the quietest
+    }
+    Voice& v = shots[slot];
+    v.snd = snd; v.pos = 0; v.vol = vol; v.pan = clampf(pan, -1, 1); v.active = true;
+    v.step = bank->get(snd).rate / RATE * pitch;
+}
+
+int AudioMixer::activeVoices() const {
+    int n = 0;
+    for (int i = 0; i < MAX_SHOTS; ++i) if (shots[i].active) n++;
+    return n;
+}
+
+void AudioMixer::startMusic(MusicVoice& v, int track) {
+    v.track = track;
+    v.frame = 0; v.frac = 0.0f;
+    v.cachedBlock = -1;
+    v.vol = 0.0f;
+    frameAt(v, 0, v.prevL, v.prevR);
+    frameAt(v, 1, v.nextL, v.nextR);
+}
+
+void AudioMixer::frameAt(MusicVoice& v, int frame, float& l, float& r) {
+    const MusicTrack& t = music[v.track];
+    if (frame >= t.frames) { if (t.loop) frame %= t.frames; else { l = r = 0.0f; return; } }
+    int blk = frame / t.samplesPerBlock;
+    if (blk != v.cachedBlock) {
+        adpcm::decodeBlock(t.data + 32 + blk * adpcm::blockBytes(t.channels, t.samplesPerBlock), t.channels, t.samplesPerBlock, v.block);
+        v.cachedBlock = blk;
+    }
+    int i = frame - blk * t.samplesPerBlock;
+    l = v.block[i * 2] * (1.0f / 32768.0f);
+    r = v.block[i * 2 + 1] * (1.0f / 32768.0f);
+}
+
+// One output sample of a music voice (linear resampling from the track's rate). False when it has ended.
+bool AudioMixer::musicStep(MusicVoice& v, float& L, float& R) {
+    if (v.track < 0 || !music[v.track].ok()) return false;
+    const MusicTrack& t = music[v.track];
+    v.vol += (v.target - v.vol) * 0.00004f;   // ~0.5 s fades
+    L += (v.prevL + (v.nextL - v.prevL) * v.frac) * v.vol;
+    R += (v.prevR + (v.nextR - v.prevR) * v.frac) * v.vol;
+    v.frac += (float)t.rate / RATE;
+    while (v.frac >= 1.0f) {
+        v.frac -= 1.0f;
+        v.frame++;
+        if (v.frame >= t.frames) {
+            if (!t.loop) { v.track = -1; return false; }
+            v.frame = 0;
+        }
+        v.prevL = v.nextL; v.prevR = v.nextR;
+        frameAt(v, v.frame + 1, v.nextL, v.nextR);
+    }
+    return true;
+}
+
+float AudioMixer::sampleAt(const Sample& s, float pos) const {
+    int i = (int)pos;
+    float f = pos - i;
+    int j = i + 1;
+    if (j >= s.count) j = s.loop ? 0 : s.count - 1;
+    return (s.data[i] * (1.0f - f) + s.data[j] * f) * (1.0f / 32768.0f);
+}
+
+// Continuous sound from a looping sample; returns false (so the synth plays) if the bank lacks it.
+bool AudioMixer::mixLoop(Voice& v, int snd, float vol, float pitch, float pan, float& L, float& R) {
+    if (!bank || !bank->has(snd)) return false;
+    if (vol < 0.0005f) return true;
+    const Sample& s = bank->get(snd);
+    if (v.snd != snd) { v.snd = snd; v.pos = 0; }
+    float x = sampleAt(s, v.pos) * vol;
+    L += x * (1.0f - pan * 0.6f);
+    R += x * (1.0f + pan * 0.6f);
+    v.pos += s.rate / RATE * pitch;
+    while (v.pos >= s.count) v.pos -= s.count;
+    return true;
+}
 
 float AudioMixer::rnd() {
     noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5;
@@ -41,15 +205,64 @@ void AudioMixer::update(const Game& g) {
             otherSirenPan = clampf(d.dot(headingDir(g.camYaw).right()) / maxf(d.len(), 1.0f), -1.0f, 1.0f);
         }
     }
-    // One-shots from game events
-    if (g.events.crash > 3.0f) crashEnv = maxf(crashEnv, clampf(g.events.crash / 18.0f, 0.2f, 1.0f));
-    if (g.events.doorSlams > 0 || g.events.tackles > 0) { thumpEnv = 1.0f; thumpPhase = 0; }
-    if (g.events.radioChirps > 0) { chirpTime = 0.0f; radioHiss = 0.6f; }
-    if (g.events.cuffs > 0) clickEnv = 1.0f;
+    // One-shots from game events: recorded sounds when the bank has them, synthesized otherwise
+    bool rec = bank != 0;
+    if (g.events.crash > 3.0f) {
+        float k = clampf(g.events.crash / 18.0f, 0.2f, 1.0f);
+        if (rec && bank->has(SND_CRASH)) play(SND_CRASH, 0.35f + k * 0.65f, 0.92f + rnd() * 0.08f);
+        else crashEnv = maxf(crashEnv, k);
+    }
+    if (g.events.doorSlams > 0) {
+        if (rec && bank->has(SND_DOOR)) play(SND_DOOR, inCar ? 0.6f : 0.8f, 0.95f + rnd() * 0.05f);
+        else { thumpEnv = 1.0f; thumpPhase = 0; }
+    }
+    if (g.events.tackles > 0) {
+        if (rec && bank->has(SND_TACKLE)) play(SND_TACKLE, 0.9f);
+        else { thumpEnv = 1.0f; thumpPhase = 0; }
+    }
+    if (g.events.radioChirps > 0) {
+        if (rec && bank->has(SND_RADIO)) play(SND_RADIO, 0.55f);
+        else { chirpTime = 0.0f; radioHiss = 0.6f; }
+    }
+    if (g.events.cuffs > 0) {
+        if (rec && bank->has(SND_CUFFS)) play(SND_CUFFS, 0.8f);
+        else clickEnv = 1.0f;
+    }
     if (g.events.honks > 0) {
         float vol = clampf(1.0f - g.events.honkDistance / 140.0f, 0.0f, 1.0f) * (inCar ? 0.12f : 0.2f);
-        if (vol > 0.01f) { aiHornEnv = maxf(aiHornEnv, vol); aiHornPitch = 0.85f + rnd() * 0.15f; }
+        if (rec && bank->has(SND_HORN)) play(SND_HORN, vol * 2.6f, 0.88f + rnd() * 0.12f, rnd() * 0.5f);
+        else if (vol > 0.01f) { aiHornEnv = maxf(aiHornEnv, vol); aiHornPitch = 0.85f + rnd() * 0.15f; }
     }
+    // Shop doors: a bell when one swings open near the officer
+    for (int r = 0; r < g.world.interiorCount && r < 32; ++r) {
+        float o = g.doorOpen[r];
+        if (o > 0.05f && doorWasOpen[r] <= 0.05f && (g.world.interiors[r].doorPos() - listener).len() < 12.0f)
+            play(SND_SHOP_DOOR, g.world.interiors[r].type == INT_DELI || g.world.interiors[r].type == INT_DINER ? 0.6f : 0.25f);
+        doorWasOpen[r] = o;
+    }
+    // Indoors the street goes quiet
+    indoor = g.playerInterior >= 0 ? 1.0f : 0.0f;
+
+    // ---- Soundtrack: follows what's happening
+    int want = MUS_PATROL;
+    if (g.menu.id == MENU_PAUSE || g.clock < 75.0f) want = MUS_MAIN;   // the theme opens every shift
+    else if (g.pursuit) want = MUS_PURSUIT;
+    else if (g.stopStage != STOP_NONE || g.calloutState == CO_ACTIVE) want = MUS_TENSION;
+    else if (g.playerInterior >= 0) want = MUS_INDOORS;
+    if (g.clock < 75.0f && g.pursuit) want = MUS_PURSUIT;
+    if (!music[want].ok()) want = -1;
+    if (want != musicA.track) {
+        musicB = musicA;                       // the old track fades out...
+        musicB.target = 0.0f;
+        if (want >= 0) startMusic(musicA, want); else musicA.track = -1;   // ...as the new one fades in
+    }
+    float level = g.musicOn ? musicVolume : 0.0f;
+    if (inCar) level *= 0.9f;
+    musicA.target = level;
+    // A short sting when a suspect is booked
+    if (g.arrests > lastArrests && music[MUS_ARREST].ok()) { startMusic(sting, MUS_ARREST); sting.vol = level * 1.2f; }
+    lastArrests = g.arrests;
+    sting.target = level * 1.2f;
     // Footsteps: one per half walk cycle on foot
     if (!inCar) {
         float spd = me.vel.len();
@@ -57,7 +270,7 @@ void AudioMixer::update(const Game& g) {
         if (spd > 0.5f && lastBob < 0.0f && bob >= 0.0f) { stepEnv = clampf(spd / 6.0f, 0.3f, 1.0f); stepPhase = 0; }
         lastBob = bob;
     }
-    ambienceVol = inCar ? 0.25f : 0.55f;
+    ambienceVol = (inCar ? 0.25f : 0.55f) * (1.0f - 0.6f * indoor);
 }
 
 void AudioMixer::render(float* out, int frames) {
@@ -74,7 +287,8 @@ void AudioMixer::render(float* out, int frames) {
         float n = rnd();
         float L = 0.0f, R = 0.0f;
 
-        // ---- Engine: low rumble = filtered sawtooth + sub sine with a little roughness
+        // ---- Engine: the recorded V8 idle, pitched up with the revs (or a synthesized rumble)
+        if (mixLoop(engineV, SND_ENGINE, engineVol * 1.9f, enginePitch / 42.0f, 0.0f, L, R)) {} else {
         enginePhase += enginePitch * dt;
         if (enginePhase > 1.0f) enginePhase -= 1.0f;
         engineSub += enginePitch * 0.5f * dt;
@@ -83,9 +297,12 @@ void AudioMixer::render(float* out, int frames) {
         engineLP += (saw - engineLP) * 0.06f;
         float eng = engineLP * 0.8f + sinf(engineSub * TWO_PI) * 0.5f;
         L += eng * engineVol; R += eng * engineVol;
+        }
 
         // ---- Siren: wail sweeps slowly (about 4 s), yelp sweeps fast (about 0.3 s)
-        if (sirenVol > 0.001f) {
+        int sirenSnd = sirenMode == SIREN_YELP ? SND_SIREN_YELP : SND_SIREN_WAIL;
+        if (mixLoop(sirenV, sirenSnd, sirenVol * 1.2f, 1.0f, 0.0f, L, R)) {}
+        else if (sirenVol > 0.001f) {
             float period = sirenMode == SIREN_YELP ? 0.32f : 4.2f;
             sirenSweep += dt / period;
             if (sirenSweep > 1.0f) sirenSweep -= 1.0f;
@@ -99,7 +316,8 @@ void AudioMixer::render(float* out, int frames) {
             L += sq * sirenVol * 0.6f; R += sq * sirenVol * 0.6f;
         }
         // ---- Other units' sirens, panned
-        if (otherSirenVol > 0.001f) {
+        if (mixLoop(otherV, SND_SIREN_WAIL, otherSirenVol * 1.1f, 0.97f, otherSirenPan, L, R)) {}
+        else if (otherSirenVol > 0.001f) {
             otherSweep += dt / 3.8f;
             if (otherSweep > 1.0f) otherSweep -= 1.0f;
             float tri = otherSweep < 0.5f ? otherSweep * 2.0f : 2.0f - otherSweep * 2.0f;
@@ -125,17 +343,31 @@ void AudioMixer::render(float* out, int frames) {
             if (aiHornEnv < 0.02f) aiHornEnv *= 0.999f;
         }
         // ---- Tire squeal: band-passed noise
-        if (skidVol > 0.001f) {
+        if (mixLoop(skidV, SND_SKID, skidVol * 1.8f, 1.0f, 0.0f, L, R)) {}
+        else if (skidVol > 0.001f) {
             skidBP1 += (n - skidBP1) * 0.35f;
             skidBP2 += (skidBP1 - skidBP2) * 0.25f;
             float sk = (skidBP1 - skidBP2) * 3.0f;
             L += sk * skidVol; R += sk * skidVol;
         }
         // ---- City ambience: distant traffic rumble (low-passed noise)
-        noiseLP1 += (n - noiseLP1) * 0.01f;
-        noiseLP2 += (noiseLP1 - noiseLP2) * 0.02f;
-        float amb = noiseLP2 * 2.5f * ambienceVol;
-        L += amb; R += amb * 0.9f;
+        if (!mixLoop(cityV, SND_CITY, ambienceVol * 0.9f, 1.0f, 0.0f, L, R)) {
+            noiseLP1 += (n - noiseLP1) * 0.01f;
+            noiseLP2 += (noiseLP1 - noiseLP2) * 0.02f;
+            float amb = noiseLP2 * 2.5f * ambienceVol;
+            L += amb; R += amb * 0.9f;
+        }
+        // ---- Recorded one-shots
+        for (int k = 0; k < MAX_SHOTS; ++k) {
+            Voice& v = shots[k];
+            if (!v.active) continue;
+            const Sample& s = bank->get(v.snd);
+            float x = sampleAt(s, v.pos) * v.vol;
+            L += x * (1.0f - v.pan * 0.6f);
+            R += x * (1.0f + v.pan * 0.6f);
+            v.pos += v.step;
+            if (v.pos >= s.count - 1) v.active = false;
+        }
 
         // ---- Crash: noisy thud that decays
         if (crashEnv > 0.001f) {
@@ -180,6 +412,16 @@ void AudioMixer::render(float* out, int frames) {
             L += h; R += h;
             radioHiss *= 0.99993f;
             if (radioHiss < 0.2f) radioHiss *= 0.9995f;
+        }
+
+        // ---- Soundtrack (ducked under the arrest sting)
+        duck += ((sting.track >= 0 ? 0.25f : 1.0f) - duck) * 0.0002f;
+        {
+            float mL = 0.0f, mR = 0.0f;
+            musicStep(musicA, mL, mR);
+            if (musicB.track >= 0) { musicStep(musicB, mL, mR); if (musicB.vol < 0.001f) musicB.track = -1; }
+            L += mL * duck; R += mR * duck;
+            musicStep(sting, L, R);
         }
 
         // Soft clip and write

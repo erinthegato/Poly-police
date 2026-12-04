@@ -214,13 +214,32 @@ void MeshBuilder::smoothFrom(int start, float maxAngleDeg) {
     if (n <= 0) return;
     Vec3* orig = (Vec3*)malloc(sizeof(Vec3) * n);
     for (int i = 0; i < n; ++i) { const Vertex& v = m->vertices[start + i]; orig[i] = Vec3(v.nx, v.ny, v.nz); }
-    float cosLimit = cosf(maxAngleDeg * PI / 180.0f);
+    // Group corners at the same spot with a hash table (big meshes like heads have thousands of corners).
+    int size = 1;
+    while (size < n * 2) size <<= 1;
+    int* head = (int*)malloc(sizeof(int) * size);
+    int* next = (int*)malloc(sizeof(int) * n);
+    int* tail = (int*)malloc(sizeof(int) * size);
+    for (int i = 0; i < size; ++i) head[i] = tail[i] = -1;
     for (int i = 0; i < n; ++i) {
-        Vertex& vi = m->vertices[start + i];
+        const Vertex& v = m->vertices[start + i];
+        int32_t qx = (int32_t)floorf(v.x * 10000.0f + 0.5f), qy = (int32_t)floorf(v.y * 10000.0f + 0.5f), qz = (int32_t)floorf(v.z * 10000.0f + 0.5f);
+        uint32_t h = ((uint32_t)qx * 73856093u) ^ ((uint32_t)qy * 19349663u) ^ ((uint32_t)qz * 83492791u);
+        int slot = (int)(h & (uint32_t)(size - 1));
+        next[i] = -1;
+        if (tail[slot] < 0) head[slot] = i; else next[tail[slot]] = i;   // keep vertex order inside a bucket
+        tail[slot] = i;
+    }
+    float cosLimit = cosf(maxAngleDeg * PI / 180.0f);
+    Vec3* result = (Vec3*)malloc(sizeof(Vec3) * n);
+    for (int i = 0; i < n; ++i) {
+        const Vertex& vi = m->vertices[start + i];
+        int32_t qx = (int32_t)floorf(vi.x * 10000.0f + 0.5f), qy = (int32_t)floorf(vi.y * 10000.0f + 0.5f), qz = (int32_t)floorf(vi.z * 10000.0f + 0.5f);
+        uint32_t h = ((uint32_t)qx * 73856093u) ^ ((uint32_t)qy * 19349663u) ^ ((uint32_t)qz * 83492791u);
         // Sum in vertex order (including itself) so every corner of a group gets a bit-identical
         // normal, which lets the weld pass merge them.
         Vec3 sum(0, 0, 0);
-        for (int j = 0; j < n; ++j) {
+        for (int j = head[h & (uint32_t)(size - 1)]; j >= 0; j = next[j]) {
             const Vertex& vj = m->vertices[start + j];
             if (j != i) {
                 if (vj.a != vi.a) continue;
@@ -230,12 +249,15 @@ void MeshBuilder::smoothFrom(int start, float maxAngleDeg) {
             }
             sum = sum + orig[j];
         }
-        Vec3 nn = sum.normalized();
-        vi.nx = nn.x; vi.ny = nn.y; vi.nz = nn.z;
+        result[i] = sum.normalized();
     }
-    // Smooth parts are never textured: clear UVs so shared corners can be welded together.
-    for (int i = start; i < end; ++i) { m->vertices[i].u = 0.0f; m->vertices[i].v = 0.0f; }
-    free(orig);
+    for (int i = 0; i < n; ++i) {
+        Vertex& v = m->vertices[start + i];
+        v.nx = result[i].x; v.ny = result[i].y; v.nz = result[i].z;
+        // Smooth parts are never textured: clear UVs so shared corners can be welded together.
+        v.u = 0.0f; v.v = 0.0f;
+    }
+    free(result); free(head); free(next); free(tail); free(orig);
 }
 
 void MeshBuilder::finish() {
@@ -258,6 +280,12 @@ static const CarShape SHAPES[MODEL_COUNT] = {
     {0.34f, 0.23f, 0.84f, -1.48f, 1.42f},  // taxi
     {0.40f, 0.26f, 0.88f, -1.50f, 1.45f},  // suv
     {0.40f, 0.26f, 0.94f, -1.95f, 1.65f},  // van
+    {0.31f, 0.21f, 0.76f, -1.30f, 1.25f},  // hatchback
+    {0.40f, 0.27f, 0.88f, -1.85f, 1.65f},  // pickup
+    {0.35f, 0.27f, 0.82f, -1.42f, 1.33f},  // muscle coupe
+    {0.40f, 0.26f, 0.88f, -1.52f, 1.48f},  // police utility
+    {0.48f, 0.34f, 0.98f, -2.95f, 1.65f},  // box truck (dual rear wheels drawn as one wide wheel)
+    {0.50f, 0.36f, 1.02f, -4.00f, 2.60f},  // city bus
 };
 const CarShape& carShape(int model) {
     if (model < 0 || model >= MODEL_COUNT) model = MODEL_SEDAN;
@@ -352,10 +380,6 @@ static void buildEffects(MeshLibrary& lib) {
 }
 
 // ======================================================================== city
-static float hash01(uint32_t x) {
-    x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
-    return (x & 0xFFFFFF) / 16777216.0f;
-}
 
 // ---- building detail helpers (all work on one face of the building: the street side)
 struct Face {
@@ -366,13 +390,8 @@ struct Face {
 
 static Face streetFace(const World& w, const Building& bd) {
     // The lot's street side is whichever long side is closer to a street centerline.
-    float dn = 1e9f, ds = 1e9f;
-    for (int s = 0; s < World::STREETS; ++s) {
-        dn = minf(dn, absf(bd.minZ - w.streetZ(s)));
-        ds = minf(ds, absf(bd.maxZ - w.streetZ(s)));
-    }
     Face f;
-    if (dn <= ds) { f.origin = Vec3(bd.maxX, 0, bd.minZ); f.along = Vec3(-1, 0, 0); f.out = Vec3(0, 0, -1); }
+    if (w.streetSide(bd) < 0) { f.origin = Vec3(bd.maxX, 0, bd.minZ); f.along = Vec3(-1, 0, 0); f.out = Vec3(0, 0, -1); }
     else { f.origin = Vec3(bd.minX, 0, bd.maxZ); f.along = Vec3(1, 0, 0); f.out = Vec3(0, 0, 1); }
     f.width = bd.maxX - bd.minX;
     return f;
@@ -513,7 +532,59 @@ static void waterTower(MeshBuilder& b, const Building& bd, float top) {
     b.beam(Vec3(cx, top + 7.6f, cz), Vec3(cx, top + 8.2f, cz), 0.06f);
 }
 
-static void storefront(MeshBuilder& b, const Face& f, uint32_t seed, float shopTop) {
+// Doorway of the room inside a building, in the street face's u coordinates (-1 if none).
+struct DoorSpan { float u0, u1, top; bool any; };
+static DoorSpan doorSpan(const World& w, const Building& bd) {
+    DoorSpan d; d.any = false; d.u0 = d.u1 = -1.0f; d.top = 2.4f;
+    int ri = w.buildingInterior[&bd - w.buildings];
+    if (ri < 0) return d;
+    const Interior& r = w.interiors[ri];
+    Face f = streetFace(w, bd);
+    Vec2 door = r.doorPos();
+    float u = (Vec3(door.x, 0, door.z) - f.origin).dot(f.along);
+    d.u0 = u - r.doorHalf; d.u1 = u + r.doorHalf; d.any = true;
+    return d;
+}
+
+// The ground-floor band of a building, with a real doorway cut into the street face when it has a room.
+static void groundBand(MeshBuilder& b, const World& w, const Building& bd, const Vec3& mn, float top) {
+    DoorSpan ds = doorSpan(w, bd);
+    if (!ds.any) { b.box(mn, Vec3(bd.maxX, top, bd.maxZ), false, false, true); return; }
+    Face f = streetFace(w, bd);
+    float y0 = mn.y, wdt = bd.maxX - bd.minX, dpt = bd.maxZ - bd.minZ;
+    Vec3 a(bd.minX, y0, bd.minZ), bb(bd.maxX, y0, bd.minZ), c(bd.maxX, y0, bd.maxZ), d(bd.minX, y0, bd.maxZ);
+    Vec3 e(bd.minX, top, bd.minZ), ff(bd.maxX, top, bd.minZ), g(bd.maxX, top, bd.maxZ), h(bd.minX, top, bd.maxZ);
+    bool south = f.out.z > 0;   // the street face is the +Z side
+    if (!south) b.quad(d, c, g, h, 0, y0, wdt, top); else b.quad(bb, a, e, ff, 0, y0, wdt, top);
+    b.quad(c, bb, ff, g, 0, y0, dpt, top);
+    b.quad(a, d, h, e, 0, y0, dpt, top);
+    // Street face in three pieces around the door
+    auto piece = [&](float u0, float u1, float yy0, float yy1) {
+        if (u1 - u0 < 0.001f || yy1 - yy0 < 0.001f) return;
+        Vec3 p0 = f.origin + f.along * u0 + Vec3(0, yy0, 0), p1 = f.origin + f.along * u1 + Vec3(0, yy0, 0);
+        Vec3 p2 = f.origin + f.along * u1 + Vec3(0, yy1, 0), p3 = f.origin + f.along * u0 + Vec3(0, yy1, 0);
+        b.quad(p0, p1, p2, p3, u0, yy0, u1, yy1);
+    };
+    piece(0.0f, ds.u0, y0, top);
+    piece(ds.u1, f.width, y0, top);
+    piece(ds.u0, ds.u1, ds.top, top);
+    // Door frame and a lit transom window over the door (outside)
+    b.color(150, 152, 156, MAT_CHROME);
+    faceBox(b, f, ds.u0 - 0.08f, ds.u0, y0, ds.top + 0.08f, -0.02f, 0.06f);
+    faceBox(b, f, ds.u1, ds.u1 + 0.08f, y0, ds.top + 0.08f, -0.02f, 0.06f);
+    faceBox(b, f, ds.u0 - 0.08f, ds.u1 + 0.08f, ds.top, ds.top + 0.08f, -0.02f, 0.06f);
+    // Backstop far behind the room: from a distance (room not drawn) the doorway reads as a dark interior
+    int ri = w.buildingInterior[&bd - w.buildings];
+    const Interior& r = w.interiors[ri];
+    Vec2 bk0 = r.toWorld(-0.5f, r.depth + 0.25f), bk1 = r.toWorld(r.width + 0.5f, r.depth + 0.25f);
+    b.color(14, 13, 12);
+    Vec3 q0(bk0.x, y0, bk0.z), q1(bk1.x, y0, bk1.z);
+    Vec3 n = (q1 - q0).cross(Vec3(0, 1, 0));
+    if (n.dot(Vec3(-r.inward.x, 0, -r.inward.z)) >= 0) b.quad(q0, q1, q1 + Vec3(0, ds.top + 0.5f, 0), q0 + Vec3(0, ds.top + 0.5f, 0));
+    else b.quad(q1, q0, q0 + Vec3(0, ds.top + 0.5f, 0), q1 + Vec3(0, ds.top + 0.5f, 0));
+}
+
+static void storefront(MeshBuilder& b, const Face& f, uint32_t seed, float shopTop, const DoorSpan& door) {
     // Split long frontages into individual shops, each with its own sign and awning or shutter.
     static const float signs[7][3] = {{0.75f, 0.10f, 0.10f}, {0.10f, 0.35f, 0.65f}, {0.85f, 0.65f, 0.10f},
                                       {0.10f, 0.45f, 0.20f}, {0.55f, 0.15f, 0.55f}, {0.90f, 0.90f, 0.88f}, {0.95f, 0.45f, 0.10f}};
@@ -525,9 +596,10 @@ static void storefront(MeshBuilder& b, const Face& f, uint32_t seed, float shopT
     for (int i = 0; i < bays; ++i) {
         uint32_t s = seed * 31u + (uint32_t)i * 7919u;
         float u0 = i * bw, u1 = u0 + bw;
+        bool doorHere = door.any && door.u1 > u0 && door.u0 < u1;
         // Pilaster between shops
         b.colorf(0.30f, 0.29f, 0.28f);
-        faceBox(b, f, u0, u0 + 0.35f, 0.15f, shopTop - 0.95f, 0.0f, 0.12f, false);
+        if (!(door.any && door.u0 < u0 + 0.35f && door.u1 > u0)) faceBox(b, f, u0, u0 + 0.35f, 0.15f, shopTop - 0.95f, 0.0f, 0.12f, false);
         const float* c = signs[s % 7];
         float signW = minf(bw * 0.7f, 5.0f);
         float sc = (u0 + u1) * 0.5f;
@@ -547,7 +619,7 @@ static void storefront(MeshBuilder& b, const Face& f, uint32_t seed, float shopT
             b.quad(p0, p1, p1 + o, p0 + o);
             b.quad(p0 + o, p0 + o + Vec3(0, -0.3f, 0), p1 + o + Vec3(0, -0.3f, 0), p1 + o);
             b.quad(p1 + o, p1 + o + Vec3(0, -0.3f, 0), p0 + o + Vec3(0, -0.3f, 0), p0 + o);
-        } else if (r < 0.62f) {
+        } else if (r < 0.62f && !doorHere) {   // (no roll-down shutter over an open shop's door)
             b.colorf(0.50f, 0.50f, 0.50f);
             faceBox(b, f, u0 + 0.5f, u1 - 0.3f, 0.15f, shopTop - 1.0f, 0.0f, 0.08f, false);
             b.colorf(0.38f, 0.38f, 0.38f);
@@ -567,7 +639,7 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
     case STYLE_BRICK: {
         static const float bricks[4][3] = {{0.55f, 0.27f, 0.20f}, {0.48f, 0.30f, 0.24f}, {0.62f, 0.40f, 0.30f}, {0.40f, 0.22f, 0.18f}};
         const float* c = bricks[bd.seed % 4];
-        bool brownstone = width < 24.0f && hash01(bd.seed + 41) < 0.5f;
+        bool brownstone = isBrownstone(bd);
         if (brownstone) {
             // Residential brownstone: no shop, raised entrance
             b.colorf(0.40f + v, 0.27f + v, 0.21f + v, MAT_WINDOWS);
@@ -575,10 +647,10 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
             stoop(b, face, width * 0.5f);
         } else {
             b.colorf(0.18f, 0.16f, 0.15f, MAT_STOREFRONT);
-            b.box(mn, Vec3(mx.x, shopTop, mx.z), false, false, true);
+            groundBand(b, w, bd, mn, shopTop);
             b.colorf(c[0] + v, c[1] + v, c[2] + v, MAT_BRICK);
             b.box(Vec3(mn.x, shopTop, mn.z), mx, false, false, true);
-            storefront(b, face, bd.seed, shopTop);
+            storefront(b, face, bd.seed, shopTop, doorSpan(w, bd));
         }
         // Stone string courses every three floors
         b.colorf(0.72f + v, 0.68f + v, 0.60f + v);
@@ -609,7 +681,7 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
         float tierH = bd.height > 85.0f ? bd.height * 0.72f : bd.height;
         // Stone lobby base, then the glass tower
         b.colorf(0.55f + v, 0.53f + v, 0.50f + v, MAT_STOREFRONT);
-        b.box(mn, Vec3(mx.x, 6.0f, mx.z), false, false, true);
+        groundBand(b, w, bd, mn, 6.0f);
         b.colorf(0.30f + v, 0.38f + v, 0.46f + v, MAT_CURTAIN);
         b.box(Vec3(mn.x, 6.0f, mn.z), Vec3(mx.x, tierH, mx.z), false, false, true);
         b.colorf(0.62f, 0.62f, 0.64f);
@@ -656,10 +728,10 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
     }
     case STYLE_CONCRETE: {
         b.colorf(0.20f, 0.20f, 0.21f, MAT_STOREFRONT);
-        b.box(mn, Vec3(mx.x, shopTop, mx.z), false, false, true);
+        groundBand(b, w, bd, mn, shopTop);
         b.colorf(0.62f + v, 0.60f + v, 0.56f + v, MAT_WINDOWS);
         b.box(Vec3(mn.x, shopTop, mn.z), mx, false, false, true);
-        storefront(b, face, bd.seed, shopTop);
+        storefront(b, face, bd.seed, shopTop, doorSpan(w, bd));
         // Floor slab edges every floor, for a mid-century look
         b.colorf(0.70f + v, 0.68f + v, 0.64f + v);
         for (float y = shopTop + 3.4f; y < bd.height - 1.0f; y += 3.4f)
@@ -686,7 +758,7 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
     case STYLE_PRECINCT: {
         // Pale stone station house with a rusticated base
         b.colorf(0.55f, 0.52f, 0.47f, MAT_WINDOWS);
-        b.box(mn, Vec3(mx.x, 4.5f, mx.z), false, false, true);
+        groundBand(b, w, bd, mn, 4.5f);
         b.colorf(0.70f, 0.66f, 0.58f, MAT_WINDOWS);
         b.box(Vec3(mn.x, 4.5f, mn.z), mx, false, false, true);
         b.colorf(0.62f, 0.59f, 0.53f);
@@ -694,11 +766,13 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
         b.colorf(0.55f, 0.52f, 0.47f);
         b.box(Vec3(mn.x - 0.4f, mx.y - 0.6f, mn.z - 0.4f), Vec3(mx.x + 0.4f, mx.y + 0.4f, mx.z + 0.4f));
         float cx = (mn.x + mx.x) * 0.5f;
-        b.colorf(0.10f, 0.12f, 0.16f);
-        b.box(Vec3(cx - 2.0f, 0.15f, mn.z - 0.1f), Vec3(cx + 2.0f, 3.2f, mn.z + 0.05f), false);
+        // Stone surround around the (real) entrance and a low landing in front of it
+        b.colorf(0.62f, 0.59f, 0.53f);
+        b.box(Vec3(cx - 1.6f, 0.15f, mn.z - 0.25f), Vec3(cx - 1.0f, 3.1f, mn.z), false);
+        b.box(Vec3(cx + 1.0f, 0.15f, mn.z - 0.25f), Vec3(cx + 1.6f, 3.1f, mn.z), false);
+        b.box(Vec3(cx - 1.6f, 2.4f, mn.z - 0.25f), Vec3(cx + 1.6f, 3.1f, mn.z), true);
         b.colorf(0.6f, 0.6f, 0.58f);
-        b.box(Vec3(cx - 3.5f, 0.15f, mn.z - 1.6f), Vec3(cx + 3.5f, 0.35f, mn.z));
-        b.box(Vec3(cx - 3.0f, 0.35f, mn.z - 0.8f), Vec3(cx + 3.0f, 0.55f, mn.z));
+        b.box(Vec3(cx - 3.5f, 0.15f, mn.z - 1.6f), Vec3(cx + 3.5f, 0.17f, mn.z));
         for (int s = -1; s <= 1; s += 2) {
             b.colorf(0.1f, 0.1f, 0.1f);
             b.cylinder(Vec3(cx + s * 2.8f, 0.15f, mn.z - 0.5f), 0.07f, 2.4f, 6);
@@ -1105,6 +1179,15 @@ void MeshLibrary::build(const World& world) {
     buildPeople(*this);
     buildEffects(*this);
     buildInterior(&meshes[MESH_INTERIOR]);
+    buildShopDoor(&meshes[MESH_DOOR]);
+    for (int i = 0; i < World::MAX_INTERIORS; ++i) {
+        if (i >= world.interiorCount) continue;
+        alloc(MESH_ROOM0 + i, 40000, 60000);
+        MeshBuilder rb(&meshes[MESH_ROOM0 + i]);
+        buildRoom(rb, world, i);
+        rb.finish();
+        weldAndTrim(meshes[MESH_ROOM0 + i]);
+    }
     buildSteering(&meshes[MESH_STEERING]);
 
     // Largest chunk is ~6k vertices; leave headroom. Buffers are shrunk to fit afterwards.
@@ -1188,6 +1271,17 @@ void MeshLibrary::build(const World& world) {
         m.vertexCap = m.vertexCount;
         m.indexCap = m.indexCount;
     }
+}
+
+void MeshLibrary::weldAndTrim(MeshData& m) {
+    weld(m);
+    if (m.vertexCount == 0) return;
+    Vertex* v = (Vertex*)realloc(m.vertices, sizeof(Vertex) * m.vertexCount);
+    uint16_t* ix = (uint16_t*)realloc(m.indices, sizeof(uint16_t) * m.indexCount);
+    if (v) m.vertices = v;
+    if (ix) m.indices = ix;
+    m.vertexCap = m.vertexCount;
+    m.indexCap = m.indexCount;
 }
 
 void MeshLibrary::releaseGeometry() {

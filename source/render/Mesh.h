@@ -23,11 +23,16 @@ enum Material {
     MAT_WINDOWS    = 160,  // stone/concrete wall with punched windows
     MAT_STOREFRONT = 165,  // ground floor shop windows
     MAT_CURTAIN    = 170,  // glass office tower
+    MAT_INDOOR     = 176,  // room surfaces, lit by the room's ceiling lights (not the sun)
+    MAT_INDOOR_TILE = 178, // checkerboard tile floor (deli, diner)
+    MAT_INDOOR_WOOD = 180, // wood plank floor / paneling
     MAT_GLASS      = 200,  // car glass
     MAT_WATER      = 210,
     MAT_CHROME     = 220,  // bright reflective metal (trim, rims, bezels)
     MAT_SKIN       = 230,  // multiplied by the per-object 'flash' color (people's skin)
-    MAT_PAINT      = 240,  // multiplied by the per-object tint color (car paint, clothes)
+    MAT_PAINT      = 240,  // multiplied by the per-object tint color (glossy car paint)
+    MAT_CLOTH      = 244,  // multiplied by the tint color, matte (clothes)
+    MAT_HAIR       = 248,  // multiplied by the tint color, soft sheen (hair)
     MAT_PLAIN      = 255
 };
 
@@ -91,12 +96,9 @@ private:
 
 enum MeshId {
     MESH_CAR_POLICE = 0, MESH_CAR_SEDAN, MESH_CAR_TAXI, MESH_CAR_SUV, MESH_CAR_VAN,
+    MESH_CAR_COMPACT, MESH_CAR_PICKUP, MESH_CAR_COUPE, MESH_CAR_POLICE_SUV, MESH_CAR_BOX_TRUCK, MESH_CAR_BUS,
     MESH_WHEEL,         // alloy wheel (civilian)
     MESH_WHEEL_STEEL,   // black steel wheel with chrome cap (police, taxi)
-    MESH_PED_HEAD, MESH_PED_TORSO, MESH_PED_UPPERARM, MESH_PED_FOREARM, MESH_PED_THIGH, MESH_PED_SHIN,
-    MESH_PED_HAT, MESH_PED_HAIR,
-    MESH_PED_TORSO_COP, // uniform shirt with badge, duty belt, shoulder radio
-    MESH_PED_HAIR_LONG, MESH_PED_CAP,
     MESH_INTERIOR,      // police car cabin seen from the driver's seat
     MESH_STEERING,      // steering wheel with the officer's hands
     MESH_SHADOW_BLOB,
@@ -104,7 +106,27 @@ enum MeshId {
     MESH_BEAM,          // waypoint light beam
     MESH_ARROW,         // marker arrow over a suspect
     MESH_SMOKE,         // puff for wrecked cars
+    MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
     MESH_FIXED_COUNT
+};
+
+// People are assembled from body parts. Each part exists in two levels of detail:
+// mesh = MeshLibrary::MESH_PED0 + part * 2 + lod (lod 0 = close-up, ~10k triangles per person).
+// Pivots (all parts face -Z, y up):
+//   torso: waist at y=0 up to the neck (0.64); hips/skirt: hip joint height at y=0
+//   head: neck base at y=0; upper arm: shoulder at 0, elbow at -0.30
+//   forearm: elbow at 0, wrist -0.235, fingertips about -0.41; thigh: hip 0, knee -0.46; shin: knee 0, sole -0.47
+enum PedPart {
+    PP_HEAD_M = 0, PP_HEAD_F,
+    PP_HAIR_SHORT, PP_HAIR_LONG, PP_HAIR_CAP, PP_HAIR_BUZZ, PP_HAIR_BUN, PP_HAIR_CURLY, PP_COP_CAP,
+    PP_TORSO_SHIRT, PP_TORSO_JACKET, PP_TORSO_HOODIE, PP_TORSO_TEE, PP_TORSO_SUIT, PP_TORSO_COP,
+    PP_TORSO_F_TOP, PP_TORSO_F_COAT,
+    PP_HIPS, PP_SKIRT,
+    PP_UPPER_SLEEVE, PP_UPPER_JACKET, PP_UPPER_SHORT,
+    PP_FORE_SLEEVE_R, PP_FORE_SLEEVE_L, PP_FORE_BARE_R, PP_FORE_BARE_L,
+    PP_THIGH_PANTS, PP_THIGH_BARE,
+    PP_SHIN_DRESS, PP_SHIN_SNEAKER, PP_SHIN_BOOT, PP_SHIN_FLAT, PP_SHIN_BARE_FLAT,
+    PP_COUNT
 };
 
 // All meshes the game draws. The city is split into chunks (one per grid cell)
@@ -114,7 +136,9 @@ public:
     static const int CHUNKS_X = World::AVENUES;
     static const int CHUNKS_Z = World::STREETS;
     static const int CHUNK_COUNT = CHUNKS_X * CHUNKS_Z;
-    static const int MESH_CHUNK0 = MESH_FIXED_COUNT;
+    static const int MESH_PED0 = MESH_FIXED_COUNT;
+    static const int MESH_ROOM0 = MESH_PED0 + PP_COUNT * 2;          // one mesh per enterable room
+    static const int MESH_CHUNK0 = MESH_ROOM0 + World::MAX_INTERIORS;
     static const int MESH_OUTSKIRTS = MESH_CHUNK0 + CHUNK_COUNT;
     static const int MESH_COUNT = MESH_OUTSKIRTS + 1;
 
@@ -125,6 +149,10 @@ public:
     const MeshData& get(int id) const { return meshes[id]; }
     MeshData& edit(int id) { return meshes[id]; }
     int chunkMesh(int cx, int cz) const { return MESH_CHUNK0 + cz * CHUNKS_X + cx; }
+    static int pedMesh(int part, int lod) { return MESH_PED0 + part * 2 + lod; }
+    // Allocates a big temporary buffer, builds into it, then welds and trims it (keeps peak memory low).
+    void allocLarge(int id, int maxVerts, int maxIndices) { alloc(id, maxVerts, maxIndices); }
+    static void weldAndTrim(MeshData& m);
     int totalVertices() const;
     int totalTriangles() const;
     int memoryBytes() const;

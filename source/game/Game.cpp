@@ -27,21 +27,26 @@ void colorName(const uint8_t c[3], char* out, int size) {
     snprintf(out, size, "%s", n);
 }
 
-Game::Game() : playerPed(0), playerCar(0), cullFlip(false), inputEaten(false), accumulator(0) {}
+Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), inputEaten(false), accumulator(0) {}
 
 void Game::init(uint32_t seed) {
     rng = Rng(seed);
     world.generate(seed * 7u + 3u);
     for (int i = 0; i < MAX_VEHICLES; ++i) { vehicles[i].active = false; memset(&ai[i], 0, sizeof(AiDriver)); }
-    for (int i = 0; i < MAX_PEDS; ++i) { peds[i] = Ped(); peds[i].vehicle = -1; }
+    for (int i = 0; i < MAX_PEDS; ++i) { peds[i] = Ped(); peds[i].vehicle = -1; peds[i].interior = -1; peds[i].height = 1.0f; }
+    for (int i = 0; i < World::MAX_INTERIORS; ++i) {
+        doorOpen[i] = 0.0f;
+        for (int k = 0; k < 3; ++k) staffPed[i][k] = -1;
+    }
+    playerInterior = -1;
+    frontOnRoad = rearOnRoad = true;
+    haptics.reset();
 
     // The player: an officer standing next to their cruiser outside the precinct.
     playerPed = spawnPed(world.playerSpawn(), world.playerSpawnHeading(), 0.0f);
     Ped& p = peds[playerPed];
     p.isPlayer = true;
-    p.isCop = true;
-    p.shirt[0] = 28; p.shirt[1] = 36; p.shirt[2] = 64;   // navy uniform
-    p.pants[0] = 22; p.pants[1] = 26; p.pants[2] = 44;
+    makeCop(p);
 
     playerCar = 0;
     Vehicle& car = vehicles[playerCar];
@@ -125,6 +130,7 @@ void Game::update(const Input& in, float dt) {
     }
     // If no step ran this frame, keep the old previous-input so a new button press
     // is still seen as "pressed" on the next step (otherwise it would be lost).
+    haptics.update(*this, dt);
 }
 
 void Game::step(float dt) {
@@ -162,19 +168,22 @@ void Game::step(float dt) {
         if (!vehicles[a].active) continue;
         for (int b = a + 1; b < MAX_VEHICLES; ++b) {
             if (!vehicles[b].active) continue;
-            if ((vehicles[a].pos - vehicles[b].pos).lenSq() > 64.0f) continue;
+            float reach = (vehicles[a].spec().length + vehicles[b].spec().length) * 0.5f + 1.0f;
+            if ((vehicles[a].pos - vehicles[b].pos).lenSq() > reach * reach) continue;
             float hit = collideVehicles(vehicles[a], vehicles[b]);
             if (hit > events.crash) events.crash = hit;
             if (hit > 6.0f) panicNear((vehicles[a].pos + vehicles[b].pos) * 0.5f, 30.0f);
         }
     }
 
+    checkCurbs();
     updatePeds(dt);
     updatePolice(dt);
     updatePursuitVisibility(dt);
     updateCallouts(dt);
     manageTraffic(dt);
     manageAmbientPeds();
+    manageInteriors(dt);
     managePatrols(dt);
     radioChatter(dt);
     updateCamera(dt);
@@ -202,7 +211,7 @@ void Game::updatePlayerInCar(float dt) {
     p.pos = car.pos;
     p.heading = car.heading;
 
-    if (car.model == MODEL_POLICE && !menuOpen) {
+    if (isPoliceModel(car.model) && !menuOpen) {
         if (pressed(&Input::circle)) {
             car.lightsOn = !car.lightsOn;
             if (!car.lightsOn) car.siren = SIREN_OFF;
@@ -291,7 +300,7 @@ void Game::tryEnterOrExit() {
         if (d < bestD) { bestD = d; best = v; }
     }
     if (best >= 0) {
-        if (best != playerCar && vehicles[best].model != MODEL_POLICE) {
+        if (best != playerCar && !isPoliceModel(vehicles[best].model)) {
             notice(0, "That's not your car, officer.");
             return;
         }
@@ -370,13 +379,57 @@ void Game::updateCamera(float dt) {
 
 // ------------------------------------------------------------------ spawning
 void Game::randomCivilianLook(Ped& p) {
-    static const uint8_t skins[5][3] = {{240, 200, 170}, {210, 160, 120}, {170, 115, 80}, {120, 80, 55}, {90, 60, 40}};
-    const uint8_t* s = skins[rng.next() % 5];
-    p.skin[0] = s[0]; p.skin[1] = s[1]; p.skin[2] = s[2];
+    static const uint8_t skins[6][3] = {{240, 200, 170}, {225, 180, 150}, {210, 160, 120}, {170, 115, 80}, {120, 80, 55}, {90, 60, 40}};
+    const uint8_t* s = skins[rng.next() % 6];
+    for (int i = 0; i < 3; ++i) p.skin[i] = (uint8_t)clampf(s[i] + rng.range(-8.0f, 8.0f), 30, 255);
+    // Real clothing colors: mostly muted, some bright
+    static const uint8_t cloth[14][3] = {{30, 30, 34}, {200, 200, 196}, {40, 52, 84}, {120, 24, 30}, {70, 80, 60},
+                                         {150, 120, 90}, {90, 90, 95}, {180, 160, 120}, {35, 70, 120}, {200, 90, 40},
+                                         {110, 40, 90}, {230, 230, 225}, {60, 40, 30}, {170, 30, 40}};
+    static const uint8_t pantsC[8][3] = {{36, 48, 76}, {28, 28, 32}, {60, 64, 70}, {120, 104, 80}, {50, 60, 90},
+                                         {80, 70, 60}, {30, 40, 60}, {150, 140, 120}};
+    static const uint8_t hairC[7][3] = {{24, 18, 14}, {50, 34, 22}, {90, 60, 36}, {140, 100, 60}, {190, 160, 110}, {120, 118, 114}, {70, 30, 20}};
+    const uint8_t* c = cloth[rng.next() % 14];
+    const uint8_t* pc = pantsC[rng.next() % 8];
+    const uint8_t* hc = hairC[rng.next() % 7];
     for (int i = 0; i < 3; ++i) {
-        p.shirt[i] = (uint8_t)rng.rangeInt(30, 220);
-        p.pants[i] = (uint8_t)rng.rangeInt(20, 110);
+        p.shirt[i] = (uint8_t)clampf(c[i] + rng.range(-12.0f, 12.0f), 0, 255);
+        p.pants[i] = (uint8_t)clampf(pc[i] + rng.range(-10.0f, 10.0f), 0, 255);
+        p.hair[i] = hc[i];
     }
+    p.female = p.profile.female;
+    p.height = p.female ? rng.range(0.92f, 0.99f) : rng.range(0.96f, 1.05f);
+    if (p.female) {
+        static const uint8_t outfits[3] = {OUTFIT_F_TOP, OUTFIT_F_COAT, OUTFIT_F_SKIRT};
+        p.outfit = outfits[rng.next() % 3];
+        static const uint8_t hairs[5] = {HAIR_LONG, HAIR_LONG, HAIR_BUN, HAIR_CURLY, HAIR_SHORT};
+        p.hairStyle = hairs[rng.next() % 5];
+        p.shoes = p.outfit == OUTFIT_F_SKIRT ? SHOES_FLAT : (rng.chance(0.5f) ? SHOES_SNEAKER : SHOES_FLAT);
+    } else {
+        static const uint8_t outfits[5] = {OUTFIT_SHIRT, OUTFIT_JACKET, OUTFIT_HOODIE, OUTFIT_TEE, OUTFIT_SUIT};
+        p.outfit = outfits[rng.next() % 5];
+        static const uint8_t hairs[6] = {HAIR_SHORT, HAIR_SHORT, HAIR_CAP, HAIR_BALD, HAIR_BUZZ, HAIR_CURLY};
+        p.hairStyle = hairs[rng.next() % 6];
+        if (p.outfit == OUTFIT_SUIT) {   // dark suit, dress shoes
+            uint8_t g = (uint8_t)rng.rangeInt(25, 70);
+            p.shirt[0] = g; p.shirt[1] = g; p.shirt[2] = (uint8_t)(g + 8);
+            for (int i = 0; i < 3; ++i) p.pants[i] = p.shirt[i];
+            if (p.hairStyle == HAIR_CAP) p.hairStyle = HAIR_SHORT;
+            p.shoes = SHOES_DRESS;
+        } else {
+            p.shoes = rng.chance(0.6f) ? SHOES_SNEAKER : (rng.chance(0.5f) ? SHOES_BOOT : SHOES_DRESS);
+        }
+    }
+    if (p.profile.age > 58 && rng.chance(0.6f)) { p.hair[0] = 150; p.hair[1] = 148; p.hair[2] = 144; }
+}
+
+void Game::makeCop(Ped& p) {
+    p.isCop = true;
+    p.outfit = OUTFIT_COP;
+    p.shoes = SHOES_BOOT;
+    p.hairStyle = p.female ? HAIR_BUN : HAIR_SHORT;
+    p.shirt[0] = 28; p.shirt[1] = 36; p.shirt[2] = 64;   // navy uniform
+    p.pants[0] = 22; p.pants[1] = 26; p.pants[2] = 44;
 }
 
 int Game::spawnPed(const Vec2& pos, float heading, float crimeLevel) {
@@ -389,10 +442,11 @@ int Game::spawnPed(const Vec2& pos, float heading, float crimeLevel) {
         p.heading = heading;
         p.vehicle = -1;
         p.homeCar = -1;
+        p.interior = -1;
         p.state = PED_STANDING;
         p.stamina = 1.0f;
-        randomCivilianLook(p);
         p.profile.generate(rng, crimeLevel);
+        randomCivilianLook(p);
         return i;
     }
     return -1;
@@ -402,6 +456,23 @@ void Game::makePlate(char* out) {
     const char* L = "ABCDEFGHJKLMNPRSTUVWXYZ";
     snprintf(out, 8, "%c%c%c-%d%d%d", L[rng.next() % 23], L[rng.next() % 23], L[rng.next() % 23],
              rng.rangeInt(0, 9), rng.rangeInt(0, 9), rng.rangeInt(0, 9));
+}
+
+// Midtown traffic mix. Buses and box trucks only start out on the avenues.
+int Game::pickTrafficModel(bool onAvenue) {
+    static const struct { int model; float weight; } MIX[] = {
+        {MODEL_SEDAN, 26}, {MODEL_TAXI, 20}, {MODEL_SUV, 12}, {MODEL_COMPACT, 10}, {MODEL_PICKUP, 6},
+        {MODEL_COUPE, 5}, {MODEL_VAN, 7}, {MODEL_BOX_TRUCK, 6}, {MODEL_BUS, 4}};
+    const int n = sizeof(MIX) / sizeof(MIX[0]);
+    float total = 0.0f;
+    for (int i = 0; i < n; ++i) if (onAvenue || !isHeavyModel(MIX[i].model)) total += MIX[i].weight;
+    float r = rng.unit() * total;
+    for (int i = 0; i < n; ++i) {
+        if (!onAvenue && isHeavyModel(MIX[i].model)) continue;
+        if (r < MIX[i].weight) return MIX[i].model;
+        r -= MIX[i].weight;
+    }
+    return MODEL_SEDAN;
 }
 
 int Game::spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver) {
@@ -418,7 +489,7 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
                                          {140, 140, 145}, {60, 70, 60}, {230, 230, 228}, {90, 60, 30}};
     const uint8_t* c = paints[rng.next() % 8];
     if (model == MODEL_TAXI) { car.color[0] = 240; car.color[1] = 190; car.color[2] = 20; }
-    else if (model == MODEL_POLICE) { car.color[0] = car.color[1] = car.color[2] = 235; }
+    else if (isPoliceModel(model) || model == MODEL_BUS) { car.color[0] = car.color[1] = car.color[2] = 235; }
     else { car.color[0] = c[0]; car.color[1] = c[1]; car.color[2] = c[2]; }
     makePlate(car.plate);
     car.vel = d * 9.0f;
@@ -428,11 +499,9 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
         if (pi < 0) { car.active = false; return -1; }
         enterVehicleAsDriver(pi, v);
         ai[v].cruiseSpeed = SPEED_LIMIT + peds[pi].profile.speeding + rng.range(-1.0f, 1.0f);
+        if (isHeavyModel(model)) ai[v].cruiseSpeed = minf(ai[v].cruiseSpeed, SPEED_LIMIT - 1.0f);   // trucks and buses take it easy
         ai[v].drunk = peds[pi].profile.bac >= 0.1f;
-        if (model == MODEL_POLICE) {
-            peds[pi].isCop = true;
-            peds[pi].shirt[0] = 28; peds[pi].shirt[1] = 36; peds[pi].shirt[2] = 64;
-        }
+        if (isPoliceModel(model)) makeCop(peds[pi]);
     }
     return v;
 }
@@ -488,8 +557,7 @@ void Game::manageTraffic(float dt) {
         for (int v = 0; v < MAX_VEHICLES; ++v)
             if (vehicles[v].active && (vehicles[v].pos - pos).lenSq() < 144.0f) { clear = false; break; }
         if (!clear) continue;
-        float r = rng.unit();
-        int model = r < 0.5f ? MODEL_SEDAN : (r < 0.72f ? MODEL_TAXI : (r < 0.9f ? MODEL_SUV : MODEL_VAN));
+        int model = pickTrafficModel(from.a == to.a);
         spawnVehicle(model, from, to, along, 0.0f, true);
         return;
     }

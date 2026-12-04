@@ -3,12 +3,18 @@
 #include <string.h>
 
 static const VehicleSpec SPECS[MODEL_COUNT] = {
-    // name                mass   len   wid   hgt  wbase  engine  top   brake  grip  steer
-    {"Police Interceptor", 1850, 5.10f, 2.00f, 1.50f, 2.95f, 10200, 56.0f, 15500, 1.00f, 0.58f},
-    {"Sedan",              1550, 4.80f, 1.85f, 1.45f, 2.75f, 6400,  44.0f, 11500, 0.92f, 0.60f},
-    {"Taxi",               1750, 5.00f, 1.95f, 1.50f, 2.90f, 7000,  45.0f, 12500, 0.92f, 0.58f},
-    {"SUV",                2250, 5.00f, 2.05f, 1.85f, 2.95f, 8600,  46.0f, 15500, 0.86f, 0.55f},
-    {"Box Van",            2900, 6.00f, 2.20f, 2.60f, 3.60f, 8200,  36.0f, 17000, 0.78f, 0.52f},
+    // name                mass    len    wid    hgt  wbase  engine  top    brake  grip  steer  seat
+    {"Police Interceptor", 1850,  5.10f, 2.00f, 1.50f, 2.95f, 10200, 56.0f, 15500, 1.00f, 0.58f, 0.08f},
+    {"Sedan",              1550,  4.80f, 1.85f, 1.45f, 2.75f, 6400,  44.0f, 11500, 0.92f, 0.60f, 0.08f},
+    {"Taxi",               1750,  5.00f, 1.95f, 1.50f, 2.90f, 7000,  45.0f, 12500, 0.92f, 0.58f, 0.08f},
+    {"SUV",                2250,  5.00f, 2.05f, 1.85f, 2.95f, 8600,  46.0f, 15500, 0.86f, 0.55f, 0.10f},
+    {"Box Van",            2900,  6.00f, 2.20f, 2.60f, 3.60f, 8200,  36.0f, 17000, 0.78f, 0.52f, 0.25f},
+    {"Hatchback",          1200,  4.10f, 1.75f, 1.48f, 2.55f, 5200,  42.0f, 9800,  0.95f, 0.62f, 0.06f},
+    {"Pickup",             2300,  5.60f, 2.00f, 1.85f, 3.50f, 8800,  47.0f, 15500, 0.84f, 0.54f, 0.14f},
+    {"Muscle Coupe",       1650,  4.75f, 1.90f, 1.32f, 2.75f, 11000, 60.0f, 13500, 0.98f, 0.58f, 0.02f},
+    {"Police Utility",     2300,  5.05f, 2.05f, 1.85f, 3.00f, 10200, 53.0f, 16500, 0.92f, 0.56f, 0.10f},
+    {"Box Truck",          6500,  7.60f, 2.40f, 3.40f, 4.60f, 17000, 31.0f, 34000, 0.80f, 0.55f, 0.34f},
+    {"City Bus",           13000, 12.0f, 2.55f, 3.20f, 6.60f, 30000, 26.0f, 62000, 0.80f, 0.64f, 0.42f},
 };
 
 const VehicleSpec& vehicleSpec(int model) {
@@ -43,7 +49,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
 Vec2 Vehicle::driverDoorPos() const {
     // Driver sits front-left; the door is just outside the left side.
     const VehicleSpec& s = spec();
-    return pos + forward() * (s.length * 0.08f) - right() * (s.width * 0.5f + 0.7f);
+    return pos + forward() * (s.length * s.seatFwd) - right() * (s.width * 0.5f + 0.7f);
 }
 
 Vec2 Vehicle::rearDoorPos() const {
@@ -51,13 +57,16 @@ Vec2 Vehicle::rearDoorPos() const {
     return pos - forward() * (s.length * 0.15f) + right() * (s.width * 0.5f + 0.7f);
 }
 
-void Vehicle::collisionCircles(Vec2 out[2], float* radius) const {
+int Vehicle::collisionCircles(Vec2 out[MAX_CIRCLES], float* radius) const {
     const VehicleSpec& s = spec();
     float r = s.width * 0.5f;
     float off = s.length * 0.5f - r;
-    out[0] = pos + forward() * off;
-    out[1] = pos - forward() * off;
+    // Long vehicles need more circles, or a car could slip between two of them.
+    int n = s.length <= 6.2f ? 2 : (s.length < 9.0f ? 4 : 6);
+    Vec2 f = forward();
+    for (int i = 0; i < n; ++i) out[i] = pos + f * (off - 2.0f * off * i / (n - 1));
     *radius = r;
+    return n;
 }
 
 void Vehicle::update(float dt, const World& world) {
@@ -180,10 +189,10 @@ void Vehicle::update(float dt, const World& world) {
     rpm = lerpf(rpm, clampf(0.15f + absf(vLong) / s.topSpeed * 0.75f + controls.throttle * 0.15f, 0, 1), dt * 4.0f);
 
     // Collide with the city.
-    Vec2 circles[2];
+    Vec2 circles[MAX_CIRCLES];
     float r;
-    collisionCircles(circles, &r);
-    for (int i = 0; i < 2; ++i) {
+    int nc = collisionCircles(circles, &r);
+    for (int i = 0; i < nc; ++i) {
         Vec2 c = circles[i];
         Vec2 n;
         if (world.collideCircle(c, r, &n)) {
@@ -212,13 +221,13 @@ void Vehicle::update(float dt, const World& world) {
 }
 
 float collideVehicles(Vehicle& A, Vehicle& B) {
-    Vec2 ca[2], cb[2];
+    Vec2 ca[Vehicle::MAX_CIRCLES], cb[Vehicle::MAX_CIRCLES];
     float ra, rb;
-    A.collisionCircles(ca, &ra);
-    B.collisionCircles(cb, &rb);
+    int na = A.collisionCircles(ca, &ra);
+    int nb = B.collisionCircles(cb, &rb);
     float maxImpact = 0.0f;
-    for (int i = 0; i < 2; ++i) {
-        for (int j = 0; j < 2; ++j) {
+    for (int i = 0; i < na; ++i) {
+        for (int j = 0; j < nb; ++j) {
             Vec2 d = ca[i] - cb[j];
             float dist = d.len();
             float minD = ra + rb;

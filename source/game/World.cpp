@@ -2,7 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
-World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), parkTreeCount(0),
+World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1),
+    solidCount(0), parkTreeCount(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {}
 
 void World::addBuilding(float x0, float z0, float x1, float z1, float h, int style, uint32_t seed) {
@@ -12,9 +13,152 @@ void World::addBuilding(float x0, float z0, float x1, float z1, float h, int sty
     b.height = h; b.style = (uint8_t)style; b.seed = seed;
 }
 
+void World::addSolid(float x0, float z0, float x1, float z1, bool low) {
+    if (solidCount >= MAX_SOLIDS || x1 - x0 < 0.01f || z1 - z0 < 0.01f) return;
+    Solid& s = solids[solidCount++];
+    s.minX = x0; s.minZ = z0; s.maxX = x1; s.maxZ = z1; s.low = low;
+}
+
+int World::streetSide(const Building& bd) const {
+    // The lot's street side is whichever long side is closer to a street centerline.
+    float dn = 1e9f, ds = 1e9f;
+    for (int s = 0; s < STREETS; ++s) {
+        dn = minf(dn, absf(bd.minZ - streetZ(s)));
+        ds = minf(ds, absf(bd.maxZ - streetZ(s)));
+    }
+    return dn <= ds ? -1 : 1;
+}
+
+int World::interiorAt(const Vec2& p) const {
+    for (int i = 0; i < interiorCount; ++i)
+        if (interiors[i].contains(p)) return i;
+    return -1;
+}
+
+// ---- Enterable rooms
+static const char* DELI_NAMES[] = {"Lucky Star Deli", "Kim's Deli & Grocery", "Sunrise Bodega", "Hudson Market",
+                                   "Ramirez Grocery", "Midtown Deli", "Golden Apple Deli", "24 Hr Deli & Grill"};
+static const char* DINER_NAMES[] = {"Empire Diner", "Starlite Diner", "Lexy's Coffee Shop", "Hudson Diner", "Olympia Diner"};
+static const char* LOBBY_NAMES[] = {"Calloway Building", "Hudson Trust Tower", "Meridian Plaza", "Atlas Building",
+                                    "One Penn West", "Sterling Tower"};
+
+bool World::makeInterior(int bi, int type, Rng& rng) {
+    if (interiorCount >= MAX_INTERIORS) return false;
+    const Building& bd = buildings[bi];
+    float bw = bd.maxX - bd.minX, bdepth = bd.maxZ - bd.minZ;
+    const float wall = 0.3f;
+    float W, D, H;
+    switch (type) {
+    case INT_DELI: W = rng.range(8.0f, 10.5f); D = rng.range(8.0f, 10.0f); H = 3.6f; break;
+    case INT_DINER: W = rng.range(10.0f, 13.0f); D = rng.range(9.5f, 11.5f); H = 3.6f; break;
+    case INT_LOBBY: W = rng.range(11.0f, 15.0f); D = rng.range(10.0f, 12.5f); H = 5.2f; break;
+    default: W = 16.0f; D = 11.0f; H = 4.0f; break;
+    }
+    W = minf(W, bw - 1.0f);
+    D = minf(D, bdepth - wall - 0.6f);
+    if (W < 7.0f || D < 7.0f) return false;
+
+    Interior& r = interiors[interiorCount];
+    r.building = bi;
+    r.type = type;
+    r.width = W; r.depth = D; r.height = H;
+    // Lobbies and the precinct sit in the middle of the frontage (under the canopy / at the steps).
+    float offset = (type == INT_LOBBY || type == INT_PRECINCT) ? (bw - W) * 0.5f : rng.range(0.5f, bw - W - 0.5f);
+    int side = streetSide(bd);
+    if (side < 0) { r.across = Vec2(1, 0); r.inward = Vec2(0, 1); r.corner = Vec2(bd.minX + offset, bd.minZ + wall); }
+    else { r.across = Vec2(-1, 0); r.inward = Vec2(0, -1); r.corner = Vec2(bd.maxX - offset, bd.maxZ - wall); }
+    Vec2 far = r.toWorld(W, D);
+    r.x0 = minf(r.corner.x, far.x); r.x1 = maxf(r.corner.x, far.x);
+    r.z0 = minf(r.corner.z, far.z); r.z1 = maxf(r.corner.z, far.z);
+    switch (type) {
+    case INT_DELI: r.doorU = 1.8f; r.doorHalf = 0.7f; break;
+    case INT_DINER: r.doorU = W - 2.2f; r.doorHalf = 0.75f; break;
+    default: r.doorU = W * 0.5f; r.doorHalf = type == INT_PRECINCT ? 1.0f : 0.9f; break;
+    }
+    const char* nm = "Hudson City";
+    if (type == INT_DELI) nm = DELI_NAMES[rng.next() % 8];
+    else if (type == INT_DINER) nm = DINER_NAMES[rng.next() % 5];
+    else if (type == INT_LOBBY) nm = LOBBY_NAMES[rng.next() % 6];
+    else nm = "27th Precinct";
+    strncpy(r.name, nm, sizeof(r.name) - 1);
+    r.name[sizeof(r.name) - 1] = 0;
+    r.propCount = 0;
+    r.staffCount = 0;
+    furnish(r, rng);
+    buildingInterior[bi] = interiorCount;
+    interiorCount++;
+    return true;
+}
+
+static void addProp(Interior& r, int kind, bool solid, float u0, float u1, float d0, float d1, float h) {
+    if (r.propCount >= Interior::MAX_PROPS) return;
+    Prop& p = r.props[r.propCount++];
+    p.kind = (uint8_t)kind; p.solid = solid;
+    p.u0 = u0; p.u1 = u1; p.d0 = d0; p.d1 = d1; p.h = h;
+}
+
+static void addStaff(Interior& r, float u, float d, float faceU, float faceD, int pose) {
+    if (r.staffCount >= 3) return;
+    r.staffPos[r.staffCount] = r.toWorld(u, d);
+    r.staffHeading[r.staffCount] = dirHeading(r.across * faceU + r.inward * faceD);
+    r.staffPose[r.staffCount] = (uint8_t)pose;
+    r.staffCount++;
+}
+
+void World::furnish(Interior& r, Rng& rng) {
+    float W = r.width, D = r.depth;
+    switch (r.type) {
+    case INT_DELI: {
+        addProp(r, PROP_COUNTER, true, W - 2.7f, W - 2.1f, 0.9f, 4.2f, 1.05f);
+        addProp(r, PROP_WALL_RACK, true, W - 0.45f, W, 0.6f, 4.4f, 2.3f);
+        for (float c = 1.6f; c < W - 3.3f; c += 2.0f)
+            addProp(r, PROP_SHELF, true, c - 0.4f, c + 0.4f, 2.6f, D - 2.0f, 1.55f);
+        addProp(r, PROP_FRIDGE, true, 0.2f, W - 2.9f, D - 0.75f, D, 2.1f);
+        addProp(r, PROP_COFFEE, true, 0.0f, 0.65f, 0.6f, 2.0f, 0.95f);
+        addStaff(r, W - 1.25f, 2.5f, -1, 0, 0);                         // clerk behind the counter
+        if (rng.chance(0.7f)) addStaff(r, 2.6f, D - 1.4f, 0, 1, 0);      // customer at the coolers
+        break;
+    }
+    case INT_DINER: {
+        addProp(r, PROP_BACK_BAR, true, 0.4f, W - 0.4f, D - 0.65f, D, 1.7f);
+        addProp(r, PROP_DINER_COUNTER, true, 1.6f, W - 1.0f, D - 2.9f, D - 2.25f, 1.05f);
+        int booths = 0;
+        for (float d = 1.2f; d + 1.9f < D - 3.7f; d += 2.15f, ++booths)
+            addProp(r, PROP_BOOTH, true, 0.1f, 1.7f, d, d + 1.9f, 1.1f);
+        addStaff(r, W * 0.45f, D - 1.45f, 0, -1, 0);                    // waitress behind the counter
+        if (booths > 0) addStaff(r, 0.9f, 1.2f + 0.42f, 0, 1, 1);        // regular in the first booth
+        addStaff(r, W * 0.7f, D - 3.45f, 0, 1, 1);                       // customer on a stool
+        break;
+    }
+    case INT_LOBBY: {
+        float dd = D * 0.42f;
+        addProp(r, PROP_DESK, true, W * 0.5f - 1.7f, W * 0.5f + 1.7f, dd, dd + 0.75f, 1.1f);
+        addProp(r, PROP_ELEVATORS, false, W * 0.5f - 3.3f, W * 0.5f + 3.3f, D - 0.12f, D, 3.0f);
+        addProp(r, PROP_PLANTER, true, 0.3f, 1.3f, 0.5f, 1.5f, 0.9f);
+        addProp(r, PROP_PLANTER, true, W - 1.3f, W - 0.3f, 0.5f, 1.5f, 0.9f);
+        addProp(r, PROP_BENCH, true, 0.2f, 0.75f, D * 0.5f, D * 0.5f + 2.0f, 0.5f);
+        addProp(r, PROP_BOARD, false, W - 0.06f, W, D * 0.3f, D * 0.3f + 1.4f, 2.0f);
+        addStaff(r, W * 0.5f, dd + 1.35f, 0, -1, 0);                     // security guard
+        break;
+    }
+    default: {   // precinct lobby
+        addProp(r, PROP_DESK, true, 3.5f, W - 3.5f, D - 4.2f, D - 3.2f, 1.3f);
+        addProp(r, PROP_BENCH, true, 0.2f, 0.75f, 1.5f, 4.5f, 0.5f);
+        addProp(r, PROP_BENCH, true, W - 0.75f, W - 0.2f, 1.5f, 4.5f, 0.5f);
+        addProp(r, PROP_FLAGS, true, W - 1.3f, W - 0.6f, D - 1.4f, D - 0.7f, 2.6f);
+        addProp(r, PROP_BOARD, false, 0.0f, 0.06f, 5.4f, 8.2f, 2.1f);
+        addProp(r, PROP_BOARD, false, W * 0.5f - 1.5f, W * 0.5f + 1.5f, D - 0.06f, D, 2.6f);
+        addStaff(r, W * 0.5f, D - 2.4f, 0, -1, 0);                       // desk sergeant
+        addStaff(r, W * 0.5f + 2.6f, D - 2.6f, -0.4f, -1, 0);           // officer doing paperwork
+        break;
+    }
+    }
+}
+
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
+    interiorCount = 0; precinctInterior = -1; solidCount = 0;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here.
@@ -78,6 +222,57 @@ void World::generate(uint32_t seed) {
                     x += w;
                 }
             }
+        }
+    }
+
+    // ---- Enterable rooms: the precinct lobby, then about every other block gets a shop or a lobby.
+    for (int i = 0; i < MAX_BUILDINGS; ++i) buildingInterior[i] = -1;
+    for (int i = 0; i < buildingCount; ++i)
+        if (buildings[i].style == STYLE_PRECINCT && makeInterior(i, INT_PRECINCT, rng)) { precinctInterior = interiorCount - 1; break; }
+    for (int a = 0; a < AVENUES - 1; ++a)
+        for (int s = 0; s < STREETS - 1; ++s) {
+            if (!rng.chance(0.5f)) continue;
+            float bx0 = avenueX(a), bx1 = avenueX(a + 1), bz0 = streetZ(s), bz1 = streetZ(s + 1);
+            int cand[32], n = 0;
+            for (int i = 0; i < buildingCount && n < 32; ++i) {
+                const Building& b = buildings[i];
+                if (b.minX < bx0 || b.maxX > bx1 || b.minZ < bz0 || b.maxZ > bz1) continue;
+                if (b.style == STYLE_PRECINCT || isBrownstone(b) || buildingInterior[i] >= 0) continue;
+                if (b.maxX - b.minX < 12.0f || b.maxZ - b.minZ < 11.0f) continue;
+                cand[n++] = i;
+            }
+            if (n == 0) continue;
+            int bi = cand[rng.next() % n];
+            int type = buildings[bi].style == STYLE_OFFICE ? INT_LOBBY : (rng.chance(0.6f) ? INT_DELI : INT_DINER);
+            makeInterior(bi, type, rng);
+        }
+
+    // ---- Collision: plain buildings are one box; buildings with a room are split around it.
+    const float wall = 0.3f;
+    for (int i = 0; i < buildingCount; ++i) {
+        const Building& b = buildings[i];
+        int ri = buildingInterior[i];
+        if (ri < 0) { addSolid(b.minX, b.minZ, b.maxX, b.maxZ); continue; }
+        const Interior& r = interiors[ri];
+        addSolid(b.minX, b.minZ, r.x0, b.maxZ);              // left of the room
+        addSolid(r.x1, b.minZ, b.maxX, b.maxZ);              // right of the room
+        Vec2 door = r.doorPos();
+        float g0 = door.x - r.doorHalf, g1 = door.x + r.doorHalf;
+        if (r.inward.z > 0) {
+            addSolid(r.x0, r.z1, r.x1, b.maxZ);              // behind the room
+            addSolid(r.x0, b.minZ, g0, r.z0);                // facade wall, left and right of the door
+            addSolid(g1, b.minZ, r.x1, r.z0);
+        } else {
+            addSolid(r.x0, b.minZ, r.x1, r.z0);
+            addSolid(r.x0, r.z1, g0, b.maxZ);
+            addSolid(g1, r.z1, r.x1, b.maxZ);
+        }
+        (void)wall;
+        for (int k = 0; k < r.propCount; ++k) {
+            const Prop& p = r.props[k];
+            if (!p.solid) continue;
+            Vec2 a = r.toWorld(p.u0, p.d0), c = r.toWorld(p.u1, p.d1);
+            addSolid(minf(a.x, c.x), minf(a.z, c.z), maxf(a.x, c.x), maxf(a.z, c.z), p.h < 1.6f);
         }
     }
 
@@ -190,8 +385,8 @@ bool World::collideCircle(Vec2& pos, float radius, Vec2* normal) const {
     if (pos.z < minZ() + radius - edge) { pos.z = minZ() + radius - edge; accumulated += Vec2(0, 1); hit = true; }
     if (pos.z > maxZ() - radius + edge) { pos.z = maxZ() - radius + edge; accumulated += Vec2(0, -1); hit = true; }
 
-    for (int i = 0; i < buildingCount; ++i) {
-        const Building& b = buildings[i];
+    for (int i = 0; i < solidCount; ++i) {
+        const Solid& b = solids[i];
         if (pos.x < b.minX - radius || pos.x > b.maxX + radius) continue;
         if (pos.z < b.minZ - radius || pos.z > b.maxZ + radius) continue;
         Vec2 closest(clampf(pos.x, b.minX, b.maxX), clampf(pos.z, b.minZ, b.maxZ));
@@ -266,8 +461,9 @@ static bool segmentHitsBox(const Vec2& a, const Vec2& b, float x0, float z0, flo
 }
 
 bool World::lineBlocked(const Vec2& a, const Vec2& b) const {
-    for (int i = 0; i < buildingCount; ++i) {
-        const Building& bd = buildings[i];
+    for (int i = 0; i < solidCount; ++i) {
+        const Solid& bd = solids[i];
+        if (bd.low) continue;   // waist-high furniture doesn't block sight
         if (segmentHitsBox(a, b, bd.minX, bd.minZ, bd.maxX, bd.maxZ)) return true;
     }
     return false;

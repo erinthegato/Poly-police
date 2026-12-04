@@ -34,8 +34,23 @@ int main() {
     static MeshLibrary lib;
     lib.build(game.world);
     printf("meshes: %d vertices, %d triangles total, %.1f MB\n", lib.totalVertices(), lib.totalTriangles(), lib.memoryBytes() / 1048576.0f);
-    CHECK(lib.memoryBytes() < 24 * 1024 * 1024, "mesh memory fits comfortably on PS3 (freed after GPU upload)");
-    CHECK(lib.totalTriangles() < 360000, "whole-city triangle budget");
+    CHECK(lib.memoryBytes() < 40 * 1024 * 1024, "mesh memory fits comfortably in RSX memory (CPU copy freed after upload)");
+    int cityTris = 0, pedTris0 = 0, pedTris1 = 0, roomTris = 0, maxRoom = 0;
+    for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) cityTris += lib.get(MeshLibrary::MESH_CHUNK0 + c).indexCount / 3;
+    for (int r = 0; r < World::MAX_INTERIORS; ++r) {
+        int t = lib.get(MeshLibrary::MESH_ROOM0 + r).indexCount / 3;
+        roomTris += t; if (t > maxRoom) maxRoom = t;
+    }
+    // A typical person: head, short hair, shirt, hips, two of each limb
+    const int typical[] = {PP_HEAD_M, PP_HAIR_SHORT, PP_TORSO_SHIRT, PP_HIPS, PP_UPPER_SLEEVE, PP_UPPER_SLEEVE,
+                           PP_FORE_SLEEVE_R, PP_FORE_SLEEVE_L, PP_THIGH_PANTS, PP_THIGH_PANTS, PP_SHIN_SNEAKER, PP_SHIN_SNEAKER};
+    for (int k = 0; k < 12; ++k) { pedTris0 += lib.get(MeshLibrary::pedMesh(typical[k], 0)).indexCount / 3; pedTris1 += lib.get(MeshLibrary::pedMesh(typical[k], 1)).indexCount / 3; }
+    printf("city %d tris, rooms %d tris (%d interiors, biggest %d), person close-up %d tris / far %d tris\n",
+           cityTris, roomTris, game.world.interiorCount, maxRoom, pedTris0, pedTris1);
+    CHECK(cityTris < 360000, "whole-city triangle budget");
+    CHECK(game.world.interiorCount >= 8 && maxRoom > 2000 && maxRoom < 20000, "rooms are furnished, within budget");
+    CHECK(pedTris0 > 7000 && pedTris0 < 14000, "close-up people are high-poly (GTA IV range)");
+    CHECK(pedTris1 < 2500, "distant people are light");
     for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {
         const MeshData& m = lib.get(i);
         CHECK(m.vertexCount < 65536, "16-bit index limit");
