@@ -62,6 +62,7 @@ void Profile::generate(Rng& rng, float crimeLevel) {
     speeding = rng.chance(0.15f + c * 0.4f) ? rng.range(3.0f, 12.0f) : 0.0f;
 
     clocked = 0.0f;
+    ranRedLight = false;
     idChecked = idRan = plateRan = breathTested = searched = false;
 }
 
@@ -84,6 +85,7 @@ bool Profile::isGuilty() const {
 
 bool Profile::hasCitableOffense() const {
     if (clocked > 11.2f + 2.3f) return true;  // more than 5 mph over the 25 mph limit
+    if (ranRedLight) return true;
     if (idRan && license == LICENSE_EXPIRED) return true;
     if (plateRan && registrationExpired) return true;
     if (searched && contraband == ITEM_OPEN_CONTAINER) return true;

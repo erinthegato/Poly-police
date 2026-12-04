@@ -723,7 +723,7 @@ void buildPeople(MeshLibrary& lib) {
 
 // ============================================================================ street furniture
 // facing: 0 = signal heads face +Z traffic (northbound...), the arm reaches over the road.
-void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool green) {
+void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool avenueHeads) {
     Vec2 arm = headingDir(facing * PI * 0.5f);   // direction the mast arm reaches
     Vec3 base(corner.x, 0.15f, corner.z);
     b.color(40, 44, 42);
@@ -733,38 +733,40 @@ void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool gre
     Vec3 tip = base + Vec3(arm.x * 5.5f, 6.2f, arm.z * 5.5f);
     b.beam(base + Vec3(0, 6.2f, 0), tip, 0.1f);
     b.beam(base + Vec3(0, 5.2f, 0), base + Vec3(arm.x * 2.2f, 6.15f, arm.z * 2.2f), 0.05f);
-    // Signal head hanging from the arm, facing the approaching traffic
+    // Two signal heads over the road; lenses on both faces serve both directions of traffic.
+    static const uint8_t lensColor[3][3] = {{255, 40, 30}, {255, 185, 40}, {60, 255, 140}};
+    uint8_t baseCode = avenueHeads ? MAT_SIGNAL_AVE : MAT_SIGNAL_ST;
     for (int h = 0; h < 2; ++h) {
         Vec3 c = base + Vec3(arm.x * (2.8f + h * 2.3f), 5.55f, arm.z * (2.8f + h * 2.3f));
-        Vec2 face = arm.right();   // lenses face along the road toward oncoming drivers
         b.color(30, 32, 30);
+        Vec2 face = arm.right();
         Vec3 half(absf(face.x) > 0.5f ? 0.14f : 0.17f, 0.5f, absf(face.z) > 0.5f ? 0.14f : 0.17f);
         b.roundedBox(c - half, c + half, 0.55f, 6);
-        for (int l = 0; l < 3; ++l) {
-            Vec3 lc = c + Vec3(face.x * 0.15f, 0.32f - l * 0.32f, face.z * 0.15f);
-            bool lit = green ? l == 2 : l == 0;
-            if (lit) b.color(l == 0 ? 255 : 60, l == 0 ? 40 : 255, l == 0 ? 30 : 140, MAT_GLOW);
-            else b.color(l == 0 ? 60 : (l == 1 ? 60 : 20), l == 0 ? 15 : (l == 1 ? 45 : 50), l == 2 ? 30 : 10);
-            Vec3 lh(absf(face.x) > 0.5f ? 0.012f : 0.09f, 0.09f, absf(face.z) > 0.5f ? 0.012f : 0.09f);
-            b.box(lc - lh, lc + lh);
-            // visor
-            b.color(25, 27, 25);
-            Vec3 v0 = lc + Vec3(face.x * 0.02f, 0.1f, face.z * 0.02f);
-            Vec3 vh(absf(face.x) > 0.5f ? 0.07f : 0.1f, 0.012f, absf(face.z) > 0.5f ? 0.07f : 0.1f);
-            b.box(v0 - vh + Vec3(face.x * 0.05f, 0, face.z * 0.05f), v0 + vh + Vec3(face.x * 0.05f, 0, face.z * 0.05f));
+        for (int side = -1; side <= 1; side += 2) {
+            Vec2 f = face * (float)side;
+            for (int l = 0; l < 3; ++l) {
+                Vec3 lc = c + Vec3(f.x * 0.15f, 0.32f - l * 0.32f, f.z * 0.15f);
+                b.color(lensColor[l][0], lensColor[l][1], lensColor[l][2], (uint8_t)(baseCode + l * 2));
+                Vec3 lh(absf(f.x) > 0.5f ? 0.012f : 0.09f, 0.09f, absf(f.z) > 0.5f ? 0.012f : 0.09f);
+                b.box(lc - lh, lc + lh);
+                b.color(25, 27, 25);   // visor
+                Vec3 v0 = lc + Vec3(f.x * 0.07f, 0.1f, f.z * 0.07f);
+                Vec3 vh(absf(f.x) > 0.5f ? 0.07f : 0.1f, 0.012f, absf(f.z) > 0.5f ? 0.07f : 0.1f);
+                b.box(v0 - vh, v0 + vh);
+            }
         }
     }
     // Green street-name blade
     b.color(20, 100, 50);
     Vec3 sc = base + Vec3(0, 6.75f, 0);
-    b.box(sc - Vec3(arm.z * 0.9f + 0.02f, 0.11f, arm.x * 0.9f + 0.02f) * 1.0f, sc + Vec3(arm.z * 0.9f + 0.02f, 0.11f, arm.x * 0.9f + 0.02f));
+    b.box(sc - Vec3(absf(arm.z) * 0.9f + 0.02f, 0.11f, absf(arm.x) * 0.9f + 0.02f), sc + Vec3(absf(arm.z) * 0.9f + 0.02f, 0.11f, absf(arm.x) * 0.9f + 0.02f));
     b.color(235, 235, 235);
     b.box(sc - Vec3(absf(arm.z) * 0.8f + 0.025f, 0.03f, absf(arm.x) * 0.8f + 0.025f), sc + Vec3(absf(arm.z) * 0.8f + 0.025f, 0.03f, absf(arm.x) * 0.8f + 0.025f));
-    // Pedestrian signal box
+    // Pedestrian signal (walking person / orange hand), facing across the road it controls
     b.color(30, 32, 30);
     b.box(base + Vec3(-0.15f, 2.6f, -0.15f), base + Vec3(0.15f, 3.0f, 0.15f));
-    b.color(255, 140, 40, MAT_GLOW);
-    b.box(base + Vec3(-0.1f, 2.65f, -0.155f), base + Vec3(0.1f, 2.95f, -0.15f));
+    b.color(255, 255, 255, avenueHeads ? MAT_WALK_AVE : MAT_WALK_ST);
+    b.box(base + Vec3(-0.1f, 2.65f, -0.155f), base + Vec3(0.1f, 2.95f, 0.155f));
 }
 
 void buildSteamStack(MeshBuilder& b, const Vec2& p) {

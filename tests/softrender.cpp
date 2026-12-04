@@ -35,6 +35,16 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     Vec3 emissive(0, 0, 0);
     float spec = 0.15f, shin = 16.0f;
     bool unlit = false;
+    if (mat > 134 && mat < 152) {
+        int code = (int)floorf((mat - 136) * 0.5f + 0.5f);
+        if (code < 6) {
+            float state = code < 3 ? it.flash[0] : it.flash[1];
+            int lamp = code < 3 ? code : code - 3;
+            return base * (fabsf(state - lamp) < 0.5f ? 1.6f : 0.1f);
+        }
+        bool walk = (code == 6 ? it.flash[1] : it.flash[0]) > 1.5f;
+        return walk ? Vec3(1.17f, 1.23f, 1.2f) : Vec3(1.3f, 0.55f, 0.1f);
+    }
     if (mat >= 55 && mat <= 135) {
         float k = mat <= 65 ? it.flash[1] : mat <= 85 ? it.flash[0] : mat <= 115 ? maxf(it.flash[3], 0.15f) : mat <= 125 ? it.flash[2] : 1.0f;
         if (mat > 125) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); *alphaOut = it.tint[3]; }
@@ -366,6 +376,30 @@ int main(int argc, char** argv) {
     in.r2 = 0; in.circle = true; game.update(in, 1.0f / 60.0f); in.circle = false;
     for (int i = 0; i < 30; ++i) game.update(in, 1.0f / 60.0f);
     shot(dir, "5_driving");
+
+    // 6) Street life: a minute of simulated pedestrians, traffic and patrols, seen from a corner
+    {
+        in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;   // out of the car
+        Ped& me = game.peds[game.playerPed];
+        Vec2 c = w.nodePos(Node{3, 4}) + Vec2(World::ROAD_HALF + 2.0f, World::ROAD_HALF + 2.0f);
+        me.pos = c;
+        for (int i = 0; i < 60 * 60; ++i) { me.pos = c; game.update(in, 1.0f / 60.0f); }
+        // aim at the nearest walker 6-40 m away so the shot shows people, not an empty street
+        Vec2 aim = c + Vec2(-6.0f, 40.0f); float best = 1e9f;
+        for (int i = 0; i < Game::MAX_PEDS; ++i) {
+            const Ped& p = game.peds[i];
+            if (!p.active || !p.ambient) continue;
+            float d = (p.pos - c).len();
+            if (d > 6.0f && d < 40.0f && d < best) { best = d; aim = p.pos; }
+        }
+        Vec2 back = c - (aim - c).normalized() * 3.0f;
+        look(Vec3(back.x, 1.7f, back.z), Vec3(aim.x, 1.2f, aim.z));
+        shot(dir, "7_street_life");
+        int walkers = 0, crossing = 0;
+        for (int i = 0; i < Game::MAX_PEDS; ++i) if (game.peds[i].active && game.peds[i].ambient) { walkers++; if (game.peds[i].state == PED_CROSSING) crossing++; }
+        printf("street life: %d pedestrians (%d crossing), lights avenue=%d street=%d\n", walkers, crossing, game.signals.avenue, game.signals.street);
+        in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
+    }
 
     // 5) Night: same street, 3.5 hours later
     in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;

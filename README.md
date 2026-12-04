@@ -8,7 +8,7 @@ chase suspects (in the car and on foot), and book them at the 27th Precinct.
 Everything you see and hear is generated in code: cars, people, buildings, the city,
 the siren and engine sounds. There are no model or audio files.
 
-> **Status:** core gameplay. The open world and smarter AI come next (see Roadmap).
+> **Status:** core gameplay and AI behaviors done. The open world comes next (see Roadmap).
 
 ## Install on your PS3
 
@@ -38,7 +38,7 @@ couldn't be verified without real hardware; this setting covers both cases.
 | L1 | Pull over the car ahead (lights must be on) | |
 | R1 | Use the CAD laptop (D-pad ◄ ► switches tabs) | |
 | Triangle | Get out | Get in · put cuffed suspect in back seat |
-| Cross | | Talk / choose |
+| Cross | | Talk / choose · stop and question a pedestrian in front of you |
 | Select | Police radio (accept calls, backup, Code 4) | |
 | Start | Pause | |
 
@@ -104,6 +104,9 @@ tools/make_font.py  regenerates the HUD font atlas
       with faces, uniforms and hair; brick buildings with fire escapes, stoops, cornices and water towers;
       shop bays, traffic signals, steam stacks, street trees, subway entrances; brick, window, asphalt
       and sidewalk surface detail; lit windows and sodium street light at night
+- [x] AI behaviors: working traffic signals and walk signs, drivers that obey lights (a few run reds),
+      overtake, honk and pull over for sirens; pedestrians that walk the blocks, wait to cross, jaywalk,
+      dodge cars, panic and stop to watch; other patrol units doing their own traffic stops and joining
+      pursuits; line-of-sight pursuits with "last seen" updates; radio chatter; stop-and-question on foot
 - [ ] Open world: more of Manhattan (avenues, bridges, Central Park, boroughs), streaming
-- [ ] AI behaviors: pedestrians on sidewalks, traffic lights, smarter pursuits, other units
 - [ ] Night shifts, weather, more callout types, partner officer

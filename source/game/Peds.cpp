@@ -97,6 +97,7 @@ void Game::updatePeds(float dt) {
         }
         if (p.isPlayer) continue;
         p.stateTimer += dt;
+        if (p.state >= PED_WALK) { updateAmbientPed(i, dt); continue; }
 
         switch (p.state) {
         case PED_IN_VEHICLE:
@@ -179,5 +180,300 @@ void Game::updatePeds(float dt) {
         default:
             break;
         }
+    }
+}
+
+// ============================================================================ ambient pedestrians
+// Each walker follows a rectangular loop on the sidewalk around one block. At corners they
+// may cross to the next block, waiting for the walk signal (or jaywalking).
+
+static void blockRect(const World& w, int a, int s, float inset, float* x0, float* z0, float* x1, float* z1) {
+    *x0 = w.avenueX(a) + inset; *x1 = w.avenueX(a + 1) - inset;
+    *z0 = w.streetZ(s) + inset; *z1 = w.streetZ(s + 1) - inset;
+}
+
+float Game::loopLength(const Ped& p) const {
+    float x0, z0, x1, z1;
+    blockRect(world, p.blockA, p.blockS, p.loopInset, &x0, &z0, &x1, &z1);
+    return 2.0f * ((x1 - x0) + (z1 - z0));
+}
+
+// Clockwise from the north-west corner: north edge, east edge, south edge, west edge.
+Vec2 Game::loopPoint(const Ped& p, float pos) const {
+    float x0, z0, x1, z1;
+    blockRect(world, p.blockA, p.blockS, p.loopInset, &x0, &z0, &x1, &z1);
+    float w = x1 - x0, h = z1 - z0, L = 2.0f * (w + h);
+    pos = fmodf(pos, L);
+    if (pos < 0) pos += L;
+    if (pos < w) return Vec2(x0 + pos, z0);
+    pos -= w;
+    if (pos < h) return Vec2(x1, z0 + pos);
+    pos -= h;
+    if (pos < w) return Vec2(x1 - pos, z1);
+    pos -= w;
+    return Vec2(x0, z1 - pos);
+}
+
+void Game::attachToSidewalk(Ped& p) {
+    int a = (int)floorf(p.pos.x / World::AVENUE_SPACING);
+    int s = (int)floorf(p.pos.z / World::STREET_SPACING);
+    if (a < 0) a = 0;
+    if (a > World::AVENUES - 2) a = World::AVENUES - 2;
+    if (s < 0) s = 0;
+    if (s > World::STREETS - 2) s = World::STREETS - 2;
+    p.blockA = a; p.blockS = s;
+    if (p.loopInset < 8.0f) p.loopInset = rng.range(8.7f, 10.2f);
+    float x0, z0, x1, z1;
+    blockRect(world, a, s, p.loopInset, &x0, &z0, &x1, &z1);
+    float w = x1 - x0, h = z1 - z0;
+    float px = clampf(p.pos.x, x0, x1), pz = clampf(p.pos.z, z0, z1);
+    float dn = absf(p.pos.z - z0), de = absf(p.pos.x - x1), ds = absf(p.pos.z - z1), dw = absf(p.pos.x - x0);
+    float m = minf(minf(dn, de), minf(ds, dw));
+    if (m == dn) p.loopPos = px - x0;
+    else if (m == de) p.loopPos = w + (pz - z0);
+    else if (m == ds) p.loopPos = w + h + (x1 - px);
+    else p.loopPos = 2.0f * w + h + (z1 - pz);
+    if (p.loopDir == 0.0f) p.loopDir = rng.chance(0.5f) ? 1.0f : -1.0f;
+    p.state = PED_WALK;
+    p.stateTimer = 0.0f;
+}
+
+int Game::spawnAmbientPed(int a, int s) {
+    int i = spawnPed(Vec2(world.avenueX(a), world.streetZ(s)), 0.0f, 0.06f);
+    if (i < 0) return -1;
+    Ped& p = peds[i];
+    p.ambient = true;
+    p.blockA = a; p.blockS = s;
+    p.loopInset = rng.range(8.7f, 10.2f);
+    p.loopDir = rng.chance(0.5f) ? 1.0f : -1.0f;
+    p.loopPos = rng.range(0.0f, loopLength(p));
+    p.walkSpeed = rng.range(1.15f, 1.65f);
+    p.pos = loopPoint(p, p.loopPos);
+    p.heading = dirHeading(loopPoint(p, p.loopPos + p.loopDir) - p.pos);
+    p.state = PED_WALK;
+    p.animPhase = rng.range(0.0f, TWO_PI);
+    return i;
+}
+
+void Game::manageAmbientPeds() {
+    Vec2 me = playerPos();
+    int count = 0;
+    for (int i = 0; i < MAX_PEDS; ++i) {
+        Ped& p = peds[i];
+        if (!p.active || !p.ambient) continue;
+        bool involved = i == stopPed || i == pursuitPed || i == custodyPed || i == calloutPed;
+        if (!involved && (p.pos - me).len() > 175.0f) { p.active = false; continue; }
+        count++;
+    }
+    if (count >= AMBIENT_PEDS) return;
+    // Spawn on a block 40-150 m away (a few per frame at most).
+    for (int tries = 0; tries < 6; ++tries) {
+        int a = rng.rangeInt(0, World::AVENUES - 2), s = rng.rangeInt(0, World::STREETS - 2);
+        Vec2 c((world.avenueX(a) + world.avenueX(a + 1)) * 0.5f, (world.streetZ(s) + world.streetZ(s + 1)) * 0.5f);
+        float d = (c - me).len();
+        if (d < 40.0f || d > 160.0f) continue;
+        int i = spawnAmbientPed(a, s);
+        if (i >= 0 && (peds[i].pos - me).len() < 30.0f) peds[i].active = false;  // don't pop in right next to the player
+        return;
+    }
+}
+
+bool Game::crossingAllowed(const Vec2& from, const Vec2& to) const {
+    Vec2 d = to - from;
+    // Walking north-south crosses a cross street: go with the avenue's green, and vice versa.
+    if (absf(d.z) > absf(d.x)) return signals.avenue == SIGNAL_GREEN && signals.avenueLeft > 5.0f;
+    return signals.street == SIGNAL_GREEN && signals.streetLeft > 5.0f;
+}
+
+void Game::panicNear(const Vec2& where, float radius) {
+    for (int i = 0; i < MAX_PEDS; ++i) {
+        Ped& p = peds[i];
+        if (!p.active || !p.ambient) continue;
+        if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_CROSSING) continue;
+        float d = (p.pos - where).len();
+        if (d > radius) continue;
+        p.state = PED_PANIC;
+        p.danger = where;
+        p.timer = rng.range(4.0f, 8.0f);
+        p.stateTimer = 0.0f;
+        if (d < 15.0f && i % 3 == 0 && (p.pos - playerPos()).len() < 25.0f) say("Bystander: \"Oh my God!\"");
+    }
+}
+
+void Game::updateAmbientPed(int i, float dt) {
+    Ped& p = peds[i];
+    const Ped& me = peds[playerPed];
+
+    // ---- Get out of the way of cars bearing down on them
+    if (p.dodgeTimer > 0.0f) {
+        p.dodgeTimer -= dt;
+        movePed(p, p.dodgeDir, 5.0f, dt);
+        return;
+    }
+    for (int v = 0; v < MAX_VEHICLES; ++v) {
+        const Vehicle& car = vehicles[v];
+        if (!car.active || car.speed() < 4.0f) continue;
+        Vec2 rel = p.pos - car.pos;
+        if (rel.lenSq() > 400.0f) continue;
+        Vec2 fwd = car.vel.normalized();
+        float along = rel.dot(fwd), lat = rel.dot(fwd.right());
+        if (along > 0.0f && along < 3.0f + car.speed() * 0.6f && absf(lat) < 1.9f) {
+            p.dodgeDir = fwd.right() * (lat >= 0.0f ? 1.0f : -1.0f);
+            p.dodgeTimer = 0.6f;
+            p.state = PED_PANIC;
+            p.danger = car.pos;
+            p.timer = rng.range(2.5f, 4.0f);
+            return;
+        }
+    }
+    // ---- React to fleeing suspects tearing past
+    if (pursuit && pursuitVehicle >= 0 && p.state != PED_PANIC) {
+        if ((vehicles[pursuitVehicle].pos - p.pos).len() < 28.0f) {
+            p.state = PED_PANIC; p.danger = vehicles[pursuitVehicle].pos; p.timer = rng.range(3.0f, 6.0f);
+        }
+    }
+    // ---- Bumped by the officer
+    if (me.vehicle < 0 && (me.pos - p.pos).len() < 0.75f && me.vel.len() > 2.5f && p.state == PED_WALK) {
+        p.dodgeDir = (p.pos - me.pos).normalized();
+        p.dodgeTimer = 0.25f;
+        if (rng.chance(0.5f)) say("Pedestrian: \"Hey, watch it!\"");
+    }
+    // ---- Keep a little personal space
+    for (int j = 0; j < MAX_PEDS; ++j) {
+        if (j == i || !peds[j].active || peds[j].vehicle >= 0) continue;
+        Vec2 d = p.pos - peds[j].pos;
+        float l = d.len();
+        if (l < 0.6f && l > 1e-3f) p.pos += d * ((0.6f - l) * 0.5f / l);
+    }
+
+    switch (p.state) {
+    case PED_WALK: {
+        // Gawk at police scenes nearby (the player's, or an AI unit's)
+        if (p.stateTimer > 3.0f && fmodf(p.stateTimer, 2.0f) < dt) {
+            for (int v = 0; v < MAX_VEHICLES; ++v) {
+                const Vehicle& c = vehicles[v];
+                if (!c.active || c.model != MODEL_POLICE || !c.lightsOn || c.speed() > 1.0f) continue;
+                float d = (c.pos - p.pos).len();
+                if (d < 22.0f && rng.chance(0.35f)) {
+                    p.state = PED_WATCH; p.danger = c.pos; p.timer = rng.range(5.0f, 12.0f); p.stateTimer = 0.0f;
+                    return;
+                }
+            }
+            if (rng.chance(0.06f)) { p.state = PED_IDLE; p.timer = rng.range(3.0f, 8.0f); p.stateTimer = 0.0f; return; }
+        }
+        float L = loopLength(p);
+        float x0, z0, x1, z1;
+        blockRect(world, p.blockA, p.blockS, p.loopInset, &x0, &z0, &x1, &z1);
+        float w = x1 - x0, h = z1 - z0;
+        const float corners[4] = {0.0f, w, w + h, 2.0f * w + h};
+        float before = p.loopPos;
+        Vec2 onPath = loopPoint(p, p.loopPos);
+        if ((onPath - p.pos).len() < 1.5f) p.loopPos += p.loopDir * p.walkSpeed * dt;
+        if (p.loopPos < 0.0f) { p.loopPos += L; before += L; }
+        if (p.loopPos >= L) { p.loopPos -= L; before -= L; }
+        // Reached a corner? Maybe cross to the next block.
+        for (int c = 0; c < 4; ++c) {
+            float cp = corners[c];
+            bool passed = p.loopDir > 0 ? (before < cp && p.loopPos >= cp) : (before > cp && p.loopPos <= cp);
+            if (!passed || !rng.chance(0.4f)) continue;
+            Vec2 corner = loopPoint(p, cp);
+            // Options: across the street (north/south) or across the avenue (east/west)
+            int na = p.blockA, ns = p.blockS;
+            bool north = c == 0 || c == 1, west = c == 0 || c == 3;
+            bool crossStreet = rng.chance(0.5f);
+            Vec2 dest = corner;
+            float gapZ = 2.0f * p.loopInset, gapX = 2.0f * p.loopInset;
+            if (crossStreet) { ns += north ? -1 : 1; dest.z += north ? -gapZ : gapZ; }
+            else { na += west ? -1 : 1; dest.x += west ? -gapX : gapX; }
+            if (na < 0 || na > World::AVENUES - 2 || ns < 0 || ns > World::STREETS - 2) continue;
+            p.target = dest;
+            p.state = PED_WAIT_CROSS;
+            p.stateTimer = 0.0f;
+            p.timer = (float)(na * 100 + ns);   // remember the destination block
+            p.pos = corner;
+            return;
+        }
+        Vec2 ahead = loopPoint(p, p.loopPos + p.loopDir * 1.5f);
+        movePed(p, (ahead - p.pos).normalized(), p.walkSpeed, dt);
+        break;
+    }
+    case PED_WAIT_CROSS: {
+        Vec2 d = p.target - p.pos;
+        p.heading = dirHeading(d);
+        bool jaywalker = (i % 7) == 0;
+        bool roadClear = true;
+        for (int v = 0; v < MAX_VEHICLES && roadClear; ++v)
+            if (vehicles[v].active && vehicles[v].speed() > 2.0f && (vehicles[v].pos - (p.pos + d * 0.5f)).len() < 30.0f) roadClear = false;
+        if (crossingAllowed(p.pos, p.target) || (jaywalker && roadClear && p.stateTimer > 1.0f)) {
+            p.state = PED_CROSSING;
+            p.stateTimer = 0.0f;
+        } else if (p.stateTimer > 50.0f) {
+            p.loopDir = -p.loopDir;
+            attachToSidewalk(p);
+        } else {
+            movePed(p, Vec2(0, 0), 0.0f, dt);
+        }
+        break;
+    }
+    case PED_CROSSING: {
+        Vec2 d = p.target - p.pos;
+        if (d.len() < 0.5f) {
+            int code = (int)(p.timer + 0.5f);
+            p.blockA = code / 100; p.blockS = code % 100;
+            float keepDir = p.loopDir;
+            attachToSidewalk(p);
+            p.loopDir = keepDir;
+            break;
+        }
+        // Hurry when the light is about to change or a car is close
+        float spd = p.walkSpeed * 1.15f;
+        if (!crossingAllowed(p.pos - d, p.target)) spd = 2.6f;
+        movePed(p, d.normalized(), spd, dt);
+        if (p.stateTimer > 25.0f) attachToSidewalk(p);
+        break;
+    }
+    case PED_IDLE:
+        p.timer -= dt;
+        movePed(p, Vec2(0, 0), 0.0f, dt);
+        if (p.timer <= 0.0f) attachToSidewalk(p);
+        break;
+    case PED_WATCH: {
+        p.timer -= dt;
+        Vec2 d = p.danger - p.pos;
+        p.heading = wrapAngle(p.heading + wrapAngle(dirHeading(d) - p.heading) * minf(1.0f, dt * 3.0f));
+        movePed(p, Vec2(0, 0), 0.0f, dt);
+        if (p.timer <= 0.0f) attachToSidewalk(p);
+        break;
+    }
+    case PED_PANIC: {
+        p.timer -= dt;
+        // Run along the sidewalk, in whichever direction takes them away from the danger
+        if (p.stateTimer < dt * 1.5f) {
+            Vec2 fwdPt = loopPoint(p, p.loopPos + 3.0f), backPt = loopPoint(p, p.loopPos - 3.0f);
+            p.loopDir = (fwdPt - p.danger).len() > (backPt - p.danger).len() ? 1.0f : -1.0f;
+        }
+        Vec2 away = p.pos - p.danger;
+        if (away.len() < 6.0f || world.onRoad(p.pos)) {
+            movePed(p, away.normalized(), 4.8f, dt);
+        } else {
+            p.loopPos += p.loopDir * 4.8f * dt;
+            Vec2 ahead = loopPoint(p, p.loopPos + p.loopDir * 1.5f);
+            movePed(p, (ahead - p.pos).normalized(), 4.8f, dt);
+        }
+        if (p.timer <= 0.0f) {
+            float keep = p.loopDir;
+            attachToSidewalk(p);
+            p.loopDir = keep;
+        }
+        break;
+    }
+    case PED_GOTO: {
+        Vec2 d = p.target - p.pos;
+        if (d.len() > 0.4f) movePed(p, d.normalized(), 1.5f, dt);
+        else movePed(p, Vec2(0, 0), 0.0f, dt);
+        break;
+    }
+    default:
+        break;
     }
 }

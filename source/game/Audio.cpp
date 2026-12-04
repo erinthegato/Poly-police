@@ -7,7 +7,7 @@ AudioMixer::AudioMixer()
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
-      stepPhase(0), lastBob(0), radioHiss(0) {}
+      stepPhase(0), lastBob(0), radioHiss(0), aiHornEnv(0), aiHornPhase1(0), aiHornPhase2(0), aiHornPitch(1) {}
 
 float AudioMixer::rnd() {
     noise ^= noise << 13; noise ^= noise >> 17; noise ^= noise << 5;
@@ -46,6 +46,10 @@ void AudioMixer::update(const Game& g) {
     if (g.events.doorSlams > 0 || g.events.tackles > 0) { thumpEnv = 1.0f; thumpPhase = 0; }
     if (g.events.radioChirps > 0) { chirpTime = 0.0f; radioHiss = 0.6f; }
     if (g.events.cuffs > 0) clickEnv = 1.0f;
+    if (g.events.honks > 0) {
+        float vol = clampf(1.0f - g.events.honkDistance / 140.0f, 0.0f, 1.0f) * (inCar ? 0.12f : 0.2f);
+        if (vol > 0.01f) { aiHornEnv = maxf(aiHornEnv, vol); aiHornPitch = 0.85f + rnd() * 0.15f; }
+    }
     // Footsteps: one per half walk cycle on foot
     if (!inCar) {
         float spd = me.vel.len();
@@ -110,6 +114,15 @@ void AudioMixer::render(float* out, int frames) {
             hornPhase2 += 493.0f * dt; if (hornPhase2 > 1.0f) hornPhase2 -= 1.0f;
             float h = (clampf(sinf(hornPhase1 * TWO_PI) * 3.0f, -1, 1) + clampf(sinf(hornPhase2 * TWO_PI) * 3.0f, -1, 1)) * 0.5f;
             L += h * hornVol; R += h * hornVol;
+        }
+        // ---- Other drivers' horns: a short, slightly random-pitched double tone
+        if (aiHornEnv > 0.001f) {
+            aiHornPhase1 += 370.0f * aiHornPitch * dt; if (aiHornPhase1 > 1.0f) aiHornPhase1 -= 1.0f;
+            aiHornPhase2 += 440.0f * aiHornPitch * dt; if (aiHornPhase2 > 1.0f) aiHornPhase2 -= 1.0f;
+            float h = (clampf(sinf(aiHornPhase1 * TWO_PI) * 3.0f, -1, 1) + clampf(sinf(aiHornPhase2 * TWO_PI) * 3.0f, -1, 1)) * 0.5f;
+            L += h * aiHornEnv; R += h * aiHornEnv;
+            aiHornEnv *= 0.99988f;
+            if (aiHornEnv < 0.02f) aiHornEnv *= 0.999f;
         }
         // ---- Tire squeal: band-passed noise
         if (skidVol > 0.001f) {

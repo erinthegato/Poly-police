@@ -38,5 +38,6 @@ private:
     float stepEnv, stepPhase;
     float lastBob;
     float radioHiss;
+    float aiHornEnv, aiHornPhase1, aiHornPhase2, aiHornPitch;  // other drivers honking
     float rnd();
 };

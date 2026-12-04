@@ -22,6 +22,7 @@ struct Profile {
     float fleeChance;     // chance to run when pulled over / arrested
     float speeding;       // how far over the limit they drive (for ambient traffic)
     float clocked;        // speed measured by the officer's radar when the stop began (m/s)
+    bool ranRedLight;     // the officer saw them run a red light
 
     // What the player has discovered so far.
     bool idChecked;       // looked at the license

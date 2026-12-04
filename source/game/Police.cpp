@@ -110,6 +110,8 @@ void Game::resolveStop(int action) {
     } else if (s.homeCar >= 0) {
         s.state = PED_WALK_TO_CAR;
         s.stateTimer = 0;
+    } else if (s.ambient) {
+        attachToSidewalk(s);     // pedestrian goes on their way
     } else {
         s.state = PED_STANDING;  // person stop: they just stay around
     }
@@ -201,6 +203,7 @@ void Game::spawnBackup() {
         vehicles[v].lightsOn = true;
         vehicles[v].siren = SIREN_WAIL;
         ai[v].mode = DRIVE_CHASE;
+        ai[v].role = ROLE_BACKUP;
         ai[v].chaseTarget = pursuitVehicle;
         ai[v].next = pickNextNode(v, ai[v].from, ai[v].to);
         backupCount++;
@@ -279,7 +282,7 @@ void Game::updatePolice(float dt) {
     if (stopStage == STOP_SIGNALING && stopVehicle >= 0) {
         stopTimer += dt;
         AiDriver& d = ai[stopVehicle];
-        if (stopTimer > 1.0f && (d.mode == DRIVE_CRUISE || d.mode == DRIVE_YIELD)) d.mode = DRIVE_PULL_OVER;
+        if (stopTimer > 1.0f && (d.mode == DRIVE_CRUISE || d.mode == DRIVE_YIELD)) { d.mode = DRIVE_PULL_OVER; d.yieldTimer = 0.0f; }
         if (d.mode == DRIVE_STOPPED) {
             stopStage = STOP_STOPPED;
             snprintf(objective, sizeof(objective), "Get out (Triangle) and talk to the driver (Cross).");
@@ -298,8 +301,49 @@ void Game::updatePolice(float dt) {
         }
     }
 
+    // Stop and question any pedestrian on the street.
+    if (stopStage == STOP_NONE && !pursuit && custodyPed < 0 && !playerInCar() && menu.id == MENU_NONE && !inputEaten) {
+        int best = -1;
+        float bestD = 2.2f;
+        for (int i = 0; i < MAX_PEDS; ++i) {
+            const Ped& p = peds[i];
+            if (!p.active || !p.ambient) continue;
+            if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH) continue;
+            float d = (p.pos - me.pos).len();
+            // Must be roughly in front of the officer
+            if (d < bestD && headingDir(camYaw).dot((p.pos - me.pos).normalized()) > 0.5f) { bestD = d; best = i; }
+        }
+        if (best >= 0) {
+            snprintf(prompt, sizeof(prompt), "Cross: Stop and question");
+            if (pressed(&Input::cross)) {
+                Ped& p = peds[best];
+                if (rng.chance(p.profile.fleeChance * 0.5f)) {
+                    p.state = PED_FLEEING;
+                    p.stateTimer = 0.0f;
+                    say("Pedestrian: \"I didn't do nothing!\"");
+                    startPursuit(-1, best);
+                } else {
+                    p.state = PED_STANDING;
+                    p.vel = Vec2(0, 0);
+                    stopPed = best;
+                    stopVehicle = -1;
+                    stopStage = STOP_STOPPED;
+                    incidentNumber++;
+                    callPriority = 3;
+                    char where[64];
+                    world.describeLocation(p.pos, where, sizeof(where));
+                    snprintf(callNarrative[0], sizeof(callNarrative[0]), "Self-initiated pedestrian stop");
+                    callNarrative[1][0] = 0;
+                    addCadLog(0, "#%d Ped stop, %s", incidentNumber, where);
+                    say("Officer: \"Excuse me. Got a minute?\"");
+                    openStopMenu();
+                }
+            }
+        }
+    }
+
     // Talk to the person we stopped.
-    if (stopStage == STOP_STOPPED && stopPed >= 0 && !playerInCar() && menu.id == MENU_NONE) {
+    if (stopStage == STOP_STOPPED && stopPed >= 0 && !playerInCar() && menu.id == MENU_NONE && !inputEaten) {
         const Ped& s = peds[stopPed];
         bool talkable = s.state == PED_IN_VEHICLE || s.state == PED_STANDING || s.state == PED_LOITER;
         if (talkable && (me.pos - interactPoint()).len() < 2.4f) {
@@ -311,9 +355,7 @@ void Game::updatePolice(float dt) {
     // ---- Vehicle pursuit
     if (pursuit && pursuitVehicle >= 0) {
         Vehicle& car = vehicles[pursuitVehicle];
-        float dist = (car.pos - playerPos()).len();
-        lostTimer = dist > 150.0f ? lostTimer + dt : maxf(0.0f, lostTimer - dt * 2.0f);
-        if (lostTimer > 15.0f) {
+        if (lostTimer > 18.0f) {
             endPursuit(false);
         } else {
             // Wrecked or boxed in: the driver bails out.
@@ -529,10 +571,12 @@ void Game::handleMenu() {
         }
     }
     if (pressed(&Input::circle) || (menu.id == MENU_PAUSE && pressed(&Input::start))) {
+        inputEaten = true;
         menu.id = MENU_NONE;
         return;
     }
     if (pressed(&Input::cross)) {
+        inputEaten = true;   // this press belongs to the menu, nothing else
         const MenuItem& it = menu.items[menu.selected];
         if (it.enabled) doAction(it.action);
     }
@@ -850,4 +894,208 @@ void Game::endCallout(const char* reason) {
     calloutSpotted = false;
     nextCalloutIn = rng.range(50.0f, 100.0f);
     if (custodyPed < 0) hasWaypoint = false;
+}
+
+// ================================================================== AI patrol units
+void Game::managePatrols(float dt) {
+    int count = 0;
+    for (int v = 0; v < MAX_VEHICLES; ++v) {
+        if (!vehicles[v].active || ai[v].role != ROLE_PATROL) continue;
+        count++;
+        Vehicle& car = vehicles[v];
+        AiDriver& d = ai[v];
+        d.stopClock += dt;
+        // Join a pursuit nearby
+        if (pursuit && pursuitVehicle >= 0 && d.mode == DRIVE_CRUISE && car.driver >= 0 &&
+            (vehicles[pursuitVehicle].pos - car.pos).len() < 220.0f) {
+            d.mode = DRIVE_CHASE;
+            d.chaseTarget = pursuitVehicle;
+            d.next = pickNextNode(v, d.from, d.to);
+            car.lightsOn = true;
+            car.siren = SIREN_WAIL;
+            notice(1, "Dispatch: %s is joining the pursuit.", car.plate);
+            addCadLog(0, "%s joined pursuit #%d", car.plate, incidentNumber);
+            continue;
+        }
+        if (d.mode == DRIVE_CRUISE && car.driver >= 0 && car.lightsOn) { car.lightsOn = false; car.siren = SIREN_OFF; d.stopClock = 0.0f; }
+        // Start an ambient traffic stop now and then
+        if (d.mode == DRIVE_CRUISE && car.driver >= 0 && d.stopClock > 70.0f && !pursuit && rng.chance(dt * 0.15f)) {
+            Vec2 fwd = car.forward();
+            for (int o = 0; o < MAX_VEHICLES; ++o) {
+                const Vehicle& c = vehicles[o];
+                if (o == v || !c.active || c.driver < 0 || c.model == MODEL_POLICE || ai[o].mode != DRIVE_CRUISE) continue;
+                if (o == stopVehicle || o == calloutVehicle || o == pursuitVehicle) continue;
+                Vec2 rel = c.pos - car.pos;
+                float along = rel.dot(fwd), lat = rel.dot(car.right());
+                if (along > 4.0f && along < 40.0f && absf(lat) < 3.0f) {
+                    d.mode = DRIVE_COP_STOP;
+                    d.stopTarget = o;
+                    d.stopClock = 0.0f;
+                    d.waitTimer = 0.0f;
+                    d.yieldTimer = rng.range(25.0f, 35.0f);   // how long the officer talks to the driver
+                    car.lightsOn = true;
+                    ai[o].mode = DRIVE_PULL_OVER;
+                    ai[o].yieldTimer = 0.0f;
+                    char where[64];
+                    world.describeLocation(c.pos, where, sizeof(where));
+                    if ((car.pos - playerPos()).len() < 300.0f) notice(1, "%s: Dispatch, show me on a traffic stop, %s.", car.plate, where);
+                    patrolStopsSeen++;
+                    break;
+                }
+            }
+        }
+        // Run the stop: park behind, walk to the window, talk, walk back, release.
+        if (d.mode == DRIVE_COP_STOP) {
+            int t = d.stopTarget;
+            bool targetOk = t >= 0 && vehicles[t].active && vehicles[t].driver >= 0;
+            int cop = car.driver >= 0 ? car.driver : -1;
+            if (cop < 0) for (int i = 0; i < MAX_PEDS; ++i) if (peds[i].active && peds[i].homeCar == v && peds[i].isCop) cop = i;
+            if (!targetOk || pursuit) {
+                if (t >= 0 && vehicles[t].active && ai[t].mode == DRIVE_STOPPED) ai[t].mode = DRIVE_CRUISE;
+                if (car.driver >= 0) { d.mode = DRIVE_CRUISE; car.lightsOn = false; }
+                else if (cop >= 0 && peds[cop].state == PED_GOTO) { peds[cop].state = PED_WALK_TO_CAR; }
+                continue;
+            }
+            bool parked = ai[t].mode == DRIVE_STOPPED && car.speed() < 0.4f && (car.pos - vehicles[t].pos).len() < 16.0f;
+            if (parked && car.driver >= 0 && d.waitTimer == 0.0f) {
+                // Officer gets out and walks to the driver's window
+                int c = car.driver;
+                exitVehicle(c);
+                peds[c].homeCar = v;
+                peds[c].state = PED_GOTO;
+                peds[c].target = vehicles[t].driverDoorPos() - vehicles[t].forward() * 0.6f - vehicles[t].right() * 0.3f;
+                d.waitTimer = 0.01f;
+                events.doorSlams++;
+            }
+            if (d.waitTimer > 0.0f) {
+                d.waitTimer += dt;
+                if (d.waitTimer > d.yieldTimer && cop >= 0 && peds[cop].state == PED_GOTO) {
+                    // Done: release the driver and head back
+                    peds[cop].state = PED_WALK_TO_CAR;
+                    ai[t].mode = DRIVE_CRUISE;
+                    ai[t].laneOffset = World::CURB_OFFSET;
+                }
+                if (car.driver >= 0 && d.waitTimer > 5.0f) {
+                    // Back in the car (WALK_TO_CAR put the driver in and set cruise)
+                    d.mode = DRIVE_CRUISE;
+                    car.lightsOn = false;
+                    d.stopClock = 0.0f;
+                }
+            }
+        }
+    }
+    // Keep a couple of units on patrol in the district
+    if (count >= PATROL_UNITS) return;
+    Vec2 me = playerPos();
+    for (int tries = 0; tries < 10; ++tries) {
+        Node from;
+        from.a = rng.rangeInt(0, World::AVENUES - 1);
+        from.s = rng.rangeInt(0, World::STREETS - 1);
+        float dist = (world.nodePos(from) - me).len();
+        if (dist < 140.0f || dist > 340.0f) continue;
+        Node to = from;
+        if (rng.chance(0.5f)) to.a += from.a + 1 < World::AVENUES ? 1 : -1; else to.s += from.s + 1 < World::STREETS ? 1 : -1;
+        int v = spawnVehicle(MODEL_POLICE, from, to, 15.0f, 0.0f, true);
+        if (v < 0) return;
+        static int unitNo = 9;
+        snprintf(vehicles[v].plate, sizeof(vehicles[v].plate), "HCPD-%02d", unitNo);
+        unitNo = unitNo >= 48 ? 9 : unitNo + 3;
+        ai[v].role = ROLE_PATROL;
+        ai[v].redRunner = false;
+        ai[v].cruiseSpeed = SPEED_LIMIT;
+        ai[v].stopClock = rng.range(0.0f, 50.0f);
+        return;
+    }
+}
+
+// Driving for a patrol car that's pulling someone over.
+void Game::updatePatrol(int v, float dt) {
+    Vehicle& car = vehicles[v];
+    AiDriver& d = ai[v];
+    int t = d.stopTarget;
+    if (t < 0 || !vehicles[t].active) { car.controls = VehicleControls(); car.controls.handbrake = true; return; }
+    const Vehicle& tgt = vehicles[t];
+    Vec2 spot = tgt.pos - tgt.forward() * 8.0f;
+    float dist = (spot - car.pos).len();
+    if (ai[t].mode == DRIVE_STOPPED) {
+        // Park right behind the stopped car.
+        bool behindUs = (spot - car.pos).dot(car.forward()) < 0.0f;
+        if (dist < 1.5f || (behindUs && (tgt.pos - car.pos).len() < 14.0f)) {
+            car.controls = VehicleControls(); car.controls.handbrake = true; return;
+        }
+        steerToward(v, spot, minf(5.0f, dist * 0.7f + 0.5f), dt);
+        return;
+    }
+    // Follow it while it pulls over.
+    float speed = tgt.speed() + clampf((dist - 2.0f) * 0.5f, -3.0f, 4.0f);
+    steerToward(v, spot + tgt.forward() * minf(dist, 6.0f), maxf(0.0f, speed), dt);
+}
+
+// ================================================================== pursuit tracking
+void Game::updatePursuitVisibility(float dt) {
+    if (!pursuit || pursuitVehicle < 0) return;
+    Vec2 s = vehicles[pursuitVehicle].pos;
+    bool seen = false;
+    // The player (in or out of the car) and every police unit can keep eyes on the suspect.
+    Vec2 me = playerPos();
+    if ((s - me).len() < 120.0f && !world.lineBlocked(me, s)) seen = true;
+    for (int v = 0; v < MAX_VEHICLES && !seen; ++v) {
+        const Vehicle& c = vehicles[v];
+        if (!c.active || c.model != MODEL_POLICE || v == playerCar || c.driver < 0) continue;
+        if ((c.pos - s).len() < 120.0f && !world.lineBlocked(c.pos, s)) seen = true;
+    }
+    AiDriver& d = ai[pursuitVehicle];
+    if (seen) {
+        if (!suspectVisible && lostTimer > 4.0f) notice(1, "Dispatch: Units have eyes on the suspect again.");
+        suspectVisible = true;
+        lastSeen = s;
+        d.hideTimer = 0.0f;
+        lostTimer = maxf(0.0f, lostTimer - dt * 2.0f);
+        hasWaypoint = false;
+    } else {
+        suspectVisible = false;
+        lostTimer += dt;
+        d.hideTimer += dt;
+        // The GPS shows where the suspect was last seen; dispatch updates every few seconds.
+        hasWaypoint = true;
+        waypoint = lastSeen;
+        if (fmodf(lostTimer, 6.0f) < dt && lostTimer > 3.0f) {
+            char where[64], dir[4];
+            world.describeLocation(lastSeen, where, sizeof(where));
+            Vec2 h = vehicles[pursuitVehicle].vel;
+            static const char* names[8] = {"north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"};
+            int idx = ((int)floorf((dirHeading(h) + PI / 8.0f) / (PI / 4.0f)) % 8 + 8) % 8;
+            (void)dir;
+            notice(1, "Dispatch: Suspect last seen near %s, heading %s.", where, names[idx]);
+        }
+    }
+}
+
+// ================================================================== background radio chatter
+void Game::radioChatter(float dt) {
+    chatterTimer -= dt;
+    if (chatterTimer > 0.0f) return;
+    chatterTimer = rng.range(45.0f, 110.0f);
+    if (pursuit || menu.id != MENU_NONE) return;
+    static const char* lines[] = {
+        "Dispatch: Any unit, noise complaint at %s.",
+        "Dispatch: Unit 14, 10-52 requested at %s, EMS en route.",
+        "Unit 31: Dispatch, show me 10-8 from %s.",
+        "Dispatch: Shoplifter detained by store security near %s. Unit 9 responding.",
+        "Dispatch: Report of a fender bender at %s, no injuries.",
+        "Unit 22: Dispatch, I'll be out on a pedestrian stop at %s.",
+        "Dispatch: Units be advised, water main break reported at %s.",
+        "Dispatch: Domestic disturbance at %s, Units 12 and 18 responding.",
+        "Unit 40: Dispatch, Code 4 at %s.",
+        "Dispatch: Suspicious package reported near %s. Bomb squad notified.",
+    };
+    Node n;
+    n.a = rng.rangeInt(0, World::AVENUES - 1);
+    n.s = rng.rangeInt(0, World::STREETS - 1);
+    char where[64];
+    world.describeLocation(world.nodePos(n), where, sizeof(where));
+    int k = rng.rangeInt(0, (int)(sizeof(lines) / sizeof(lines[0])) - 1);
+    char buf[112];
+    snprintf(buf, sizeof(buf), lines[k], where);
+    notice(1, "%s", buf);
 }

@@ -9,6 +9,7 @@ static int failures = 0, checks = 0;
 #define CHECK(cond, msg) do { checks++; if (!(cond)) { failures++; printf("  FAIL: %s  (%s:%d)\n", msg, __FILE__, __LINE__); } } while (0)
 
 static Game* G;
+static const float SPEED_LIMIT_TEST = 11.0f;
 static Input held;  // buttons currently held by the "test player"
 
 static void run(float seconds) {
@@ -364,6 +365,230 @@ static void testKnockdown() {
     CHECK(d.state == PED_STANDING, "they get back up");
 }
 
+// ---------------------------------------------------------------- phase 2: AI and behavior
+static void clearAllTraffic() {
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) {
+        if (v == G->playerCar || !G->vehicles[v].active) continue;
+        if (G->vehicles[v].driver >= 0) G->peds[G->vehicles[v].driver].active = false;
+        G->vehicles[v].active = false;
+    }
+}
+
+static int placeAiCar(const Node& from, const Node& to, float along, float speed) {
+    int v = -1;
+    for (int i = 0; i < Game::MAX_VEHICLES; ++i) if (!G->vehicles[i].active && i != G->playerCar) { v = i; break; }
+    Vec2 a = G->world.nodePos(from), b = G->world.nodePos(to);
+    Vec2 d = (b - a).normalized();
+    Vehicle& c = G->vehicles[v];
+    c.reset(MODEL_SEDAN, a + d * along + d.right() * World::LANE_OFFSET, dirHeading(d));
+    c.vel = d * speed;
+    AiDriver& ai = G->ai[v];
+    memset(&ai, 0, sizeof(ai));
+    ai.mode = DRIVE_CRUISE; ai.from = from; ai.to = to;
+    Node nx = to; nx.a += to.a - from.a; nx.s += to.s - from.s;
+    if (!G->world.validNode(nx)) nx = from;
+    ai.next = nx;
+    ai.laneOffset = ai.targetOffset = World::LANE_OFFSET;
+    ai.cruiseSpeed = speed; ai.chaseTarget = -1; ai.stopTarget = -1;
+    int p = -1;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (!G->peds[i].active) { p = i; break; }
+    G->peds[p] = Ped();
+    G->peds[p].active = true; G->peds[p].vehicle = v; G->peds[p].homeCar = v; G->peds[p].state = PED_IN_VEHICLE;
+    Rng r(7); G->peds[p].profile.generate(r, 0.0f); cleanProfile(G->peds[p].profile);
+    c.driver = p;
+    return v;
+}
+
+static void testSignals() {
+    printf("[traffic lights]\n");
+    SignalPhase p = signalPhase(5.0f);
+    CHECK(p.avenue == SIGNAL_GREEN && p.street == SIGNAL_RED, "avenues green first");
+    p = signalPhase(21.0f);
+    CHECK(p.avenue == SIGNAL_YELLOW && p.street == SIGNAL_RED, "then yellow");
+    p = signalPhase(30.0f);
+    CHECK(p.avenue == SIGNAL_RED && p.street == SIGNAL_GREEN, "then the cross streets get green");
+    p = signalPhase(23.5f);
+    CHECK(p.avenue == SIGNAL_RED && p.street == SIGNAL_RED, "all-red clearance interval");
+
+    startFresh(20);
+    clearAllTraffic();
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].ambient) G->peds[i].active = false;
+    // Northbound-ish along avenue 2 toward street 4 while the avenue light is red.
+    G->clock = 24.5f;   // avenue red for ~21 s
+    int v = placeAiCar(Node{2, 6}, Node{2, 5}, 30.0f, SPEED_LIMIT_TEST);
+    Vec2 stopNode = G->world.nodePos(Node{2, 5});
+    float closest = 1e9f;
+    for (int i = 0; i < 60 * 12; ++i) {
+        run(1.0f / 60.0f);
+        float d = (G->vehicles[v].pos - stopNode).len();
+        if (d < closest) closest = d;
+    }
+    printf("  stopped %.1f m from the intersection center (speed %.2f)\n", closest, G->vehicles[v].speed());
+    CHECK(closest > World::ROAD_HALF + 2.0f && G->vehicles[v].speed() < 0.5f, "AI car waits at the red light");
+    run(14.0f);   // green comes at t=46+
+    CHECK((G->vehicles[v].pos - stopNode).len() > 20.0f || G->ai[v].from.s == 5, "AI car goes on green");
+}
+
+static void testPedestrians() {
+    printf("[ambient pedestrians]\n");
+    startFresh(21);
+    int crossings = 0, onRoadWalkers = 0, samples = 0, inBuildings = 0;
+    int lastState[Game::MAX_PEDS];
+    for (int i = 0; i < Game::MAX_PEDS; ++i) lastState[i] = G->peds[i].state;
+    for (int f = 0; f < 60 * 120; ++f) {
+        run(1.0f / 60.0f);
+        if (f % 30) continue;
+        for (int i = 0; i < Game::MAX_PEDS; ++i) {
+            const Ped& p = G->peds[i];
+            if (!p.active || !p.ambient) continue;
+            if (p.state == PED_CROSSING && lastState[i] != PED_CROSSING) crossings++;
+            lastState[i] = p.state;
+            if (p.state == PED_WALK || p.state == PED_IDLE) { samples++; if (G->world.onRoad(p.pos)) onRoadWalkers++; }
+            Vec2 q = p.pos;
+            if (G->world.collideCircle(q, 0.1f, 0) && (q - p.pos).len() > 0.2f) inBuildings++;
+        }
+    }
+    int n = 0;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].ambient) n++;
+    printf("  %d walkers, %d crossings in 2 min, %d/%d walking samples on the road, %d inside buildings\n", n, crossings,
+           onRoadWalkers, samples, inBuildings);
+    CHECK(n >= 20, "the streets have pedestrians");
+    CHECK(crossings >= 5, "pedestrians cross the streets");
+    CHECK(onRoadWalkers <= samples / 50, "walkers stay on the sidewalks");
+    CHECK(inBuildings == 0, "nobody walks through walls");
+}
+
+static void testDodgeAndFieldInterview() {
+    printf("[dodging and pedestrian stops]\n");
+    startFresh(22);
+    // A walker on the sidewalk; drive the cruiser at them up the sidewalk.
+    int w = -1;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].ambient && G->peds[i].state == PED_WALK) { w = i; break; }
+    CHECK(w >= 0, "found a walker");
+    Ped& p = G->peds[w];
+    tap(&Input::triangle);
+    Vehicle& cop = G->vehicles[G->playerCar];
+    Vec2 toward = headingDir(p.heading);
+    cop.pos = p.pos - toward * 18.0f;
+    cop.heading = dirHeading(toward);
+    cop.vel = toward * 12.0f;
+    cop.yawRate = 0;
+    held.r2 = 0.3f; run(1.6f); held.r2 = 0;
+    CHECK(p.state != PED_KNOCKED, "pedestrian jumps out of the way");
+    // Stop and question someone
+    held.l2 = 1.0f; run(2.0f); held.l2 = 0;
+    cop.vel = Vec2(0, 0); cop.yawRate = 0;
+    tap(&Input::triangle);
+    CHECK(!G->playerInCar(), "officer on foot");
+    int t = -1;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].ambient && G->peds[i].state == PED_WALK) { t = i; break; }
+    Ped& q = G->peds[t];
+    cleanProfile(q.profile);
+    G->peds[G->playerPed].pos = q.pos - headingDir(q.heading) * -1.2f;
+    G->camYaw = dirHeading(q.pos - G->peds[G->playerPed].pos);
+    run(1.0f / 60.0f);
+    tap(&Input::cross);
+    CHECK(G->menu.id == MENU_STOP && G->stopPed == t && G->stopVehicle == -1, "Cross stops and questions a pedestrian");
+    selectAction(ACT_WARN);
+    run(3.0f);
+    CHECK(q.state == PED_WALK || q.state == PED_IDLE || q.state == PED_WAIT_CROSS || q.state == PED_CROSSING || q.state == PED_WATCH,
+          "released pedestrian goes back to their business");
+}
+
+static void testOvertakeAndHonk() {
+    printf("[overtaking stopped cars]\n");
+    startFresh(23);
+    clearAllTraffic();
+    int parked = placeAiCar(Node{1, 3}, Node{2, 3}, 70.0f, 0.0f);
+    G->ai[parked].mode = DRIVE_PARKED;
+    G->vehicles[parked].vel = Vec2();
+    int v = placeAiCar(Node{1, 3}, Node{2, 3}, 25.0f, 9.0f);
+    float startX = G->vehicles[v].pos.x;
+    G->clock = 30.0f;   // cross streets green
+    run(14.0f);
+    printf("  car moved %.0f m past the parked car at x=%.0f\n", G->vehicles[v].pos.x - startX, G->vehicles[parked].pos.x);
+    CHECK(G->vehicles[v].pos.x > G->vehicles[parked].pos.x + 5.0f, "AI car overtakes a parked car");
+}
+
+static void testPatrols() {
+    printf("[AI patrol units]\n");
+    startFresh(24);
+    int patrols = 0;
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->ai[v].role == ROLE_PATROL) patrols++;
+    CHECK(patrols == Game::PATROL_UNITS, "patrol units on duty");
+    // Let them work: they should eventually make a traffic stop of their own and finish it.
+    bool stopped = false, finished = false;
+    for (int s = 0; s < 600 && !finished; ++s) {
+        for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->ai[v].role == ROLE_PATROL) G->ai[v].stopClock = 200.0f * (G->ai[v].mode == DRIVE_CRUISE);
+        run(1.0f);
+        if (G->patrolStopsSeen > 0) stopped = true;
+        if (stopped) {
+            bool any = false;
+            for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->ai[v].mode == DRIVE_COP_STOP) any = true;
+            if (!any) finished = true;
+        }
+    }
+    CHECK(stopped, "a patrol unit makes its own traffic stop");
+    CHECK(finished, "and finishes it");
+    // Patrols join a pursuit
+    tap(&Input::triangle);
+    if (!G->playerInCar()) { G->peds[G->playerPed].pos = G->vehicles[G->playerCar].driverDoorPos(); tap(&Input::triangle); }
+    int sv = placeCarAhead(18.0f);
+    Ped& d = G->peds[G->vehicles[sv].driver];
+    cleanProfile(d.profile);
+    d.profile.fleeChance = 1.0f;
+    int pv = -1;
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->ai[v].role == ROLE_PATROL) { pv = v; break; }
+    if (pv < 0) { run(1.0f); for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->ai[v].role == ROLE_PATROL) { pv = v; break; } }
+    G->vehicles[pv].pos = G->vehicles[sv].pos - G->vehicles[sv].forward() * 60.0f;
+    G->ai[pv].mode = DRIVE_CRUISE;
+    G->vehicles[pv].driver = G->vehicles[pv].driver >= 0 ? G->vehicles[pv].driver : G->vehicles[pv].driver;
+    tap(&Input::circle); tap(&Input::l1);
+    run(6.0f);
+    CHECK(G->pursuit, "pursuit started");
+    CHECK(G->vehicles[pv].driver < 0 || G->ai[pv].mode == DRIVE_CHASE, "nearby patrol joins the pursuit");
+}
+
+static void testRedLightWitness() {
+    printf("[witnessing a red light runner]\n");
+    startFresh(25);
+    clearAllTraffic();
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].ambient) G->peds[i].active = false;
+    G->clock = 25.0f;   // avenues red
+    int v = placeAiCar(Node{2, 6}, Node{2, 5}, 40.0f, 13.0f);
+    G->ai[v].redRunner = true;
+    // Officer standing on the corner watching
+    G->peds[G->playerPed].pos = G->world.nodePos(Node{2, 5}) + Vec2(World::ROAD_HALF + 1.5f, World::ROAD_HALF + 1.5f);
+    run(6.0f);
+    Ped& d = G->peds[G->vehicles[v].driver];
+    CHECK(d.profile.ranRedLight, "officer saw the car run the red light");
+    CHECK(d.profile.hasCitableOffense(), "running a red is a ticketable offense");
+}
+
+static void testLosingTheSuspect() {
+    printf("[losing a suspect out of sight]\n");
+    startFresh(26);
+    tap(&Input::triangle);
+    int v = placeCarAhead(18.0f);
+    Ped& d = G->peds[G->vehicles[v].driver];
+    cleanProfile(d.profile);
+    d.profile.fleeChance = 1.0f;
+    for (int u = 0; u < Game::MAX_VEHICLES; ++u) if (G->ai[u].role == ROLE_PATROL) G->vehicles[u].active = false;
+    tap(&Input::circle); tap(&Input::l1);
+    run(5.0f);
+    CHECK(G->pursuit, "pursuit on");
+    // Officer parks; the suspect gets far away behind buildings.
+    held.l2 = 1.0f; run(3.0f); held.l2 = 0;
+    Vec2 far = G->world.nodePos(Node{5, 9}) + Vec2(-40.0f, 0.0f);
+    Vec2 me = G->playerPos();
+    if ((far - me).len() < 300.0f) far = G->world.nodePos(Node{0, 0}) + Vec2(40.0f, 0.0f);
+    G->vehicles[v].pos = far;
+    run(4.0f);
+    CHECK(!G->suspectVisible && G->hasWaypoint, "suspect out of sight: last-seen position on the GPS");
+    run(20.0f);
+    CHECK(!G->pursuit && G->escapes == 1, "suspect escapes after staying out of sight");
+}
+
 static void testRandomSoak() {
     printf("[random input soak, 6 minutes]\n");
     startFresh(9);
@@ -409,6 +634,13 @@ int main() {
     testCallout();
     testCad();
     testKnockdown();
+    testSignals();
+    testPedestrians();
+    testDodgeAndFieldInterview();
+    testOvertakeAndHonk();
+    testPatrols();
+    testRedLightWitness();
+    testLosingTheSuspect();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

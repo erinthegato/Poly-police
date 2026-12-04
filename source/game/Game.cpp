@@ -61,6 +61,8 @@ void Game::init(uint32_t seed) {
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
     callNarrative[0][0] = callNarrative[1][0] = 0;
     cadPerson.valid = false; cadVehicle.valid = false; cadLogCount = 0;
+    signals = signalPhase(0.0f);
+    chatterTimer = 60.0f; patrolStopsSeen = 0; suspectVisible = true; lastSeen = Vec2();
     for (int i = 0; i < MAX_NOTICES; ++i) notices[i].time = 0;
     objective[0] = prompt[0] = subtitle[0] = 0; subtitleTime = 0;
     hasWaypoint = false; radarSpeed = 0; radarTarget = -1;
@@ -73,8 +75,10 @@ void Game::init(uint32_t seed) {
     prevInput.clear();
     cur.clear();
 
-    // Fill the streets with traffic right away.
+    // Fill the streets with traffic, patrols and pedestrians right away.
     for (int i = 0; i < TRAFFIC_TARGET; ++i) manageTraffic(0.0f);
+    for (int i = 0; i < PATROL_UNITS; ++i) managePatrols(0.0f);
+    for (int i = 0; i < AMBIENT_PEDS * 3; ++i) manageAmbientPeds();
 
     notice(1, "Dispatch: Unit 27, you are 10-8. Patrol Midtown and stand by for calls.");
     addCadLog(0, "Unit 27 logged on, 10-8 Midtown");
@@ -110,7 +114,7 @@ void Game::say(const char* fmt, ...) {
 void Game::update(const Input& in, float dt) {
     events.clear();
     if (dt > 0.1f) dt = 0.1f;  // avoid a huge jump after a hitch
-    accumulator += dt;
+    accumulator += dt + 1e-6f;   // tiny bias so a 1/60 s frame always runs one step
     bool first = true;
     while (accumulator >= STEP) {
         // Button presses are only seen by the first step of a frame.
@@ -119,12 +123,14 @@ void Game::update(const Input& in, float dt) {
         if (first) { prevInput = in; first = false; }
         accumulator -= STEP;
     }
-    if (first) prevInput = in;
+    // If no step ran this frame, keep the old previous-input so a new button press
+    // is still seen as "pressed" on the next step (otherwise it would be lost).
 }
 
 void Game::step(float dt) {
     clock += dt;
     prompt[0] = 0;
+    signals = signalPhase(clock);
     inputEaten = false;
 
     if (menu.id == MENU_PAUSE) {
@@ -159,13 +165,18 @@ void Game::step(float dt) {
             if ((vehicles[a].pos - vehicles[b].pos).lenSq() > 64.0f) continue;
             float hit = collideVehicles(vehicles[a], vehicles[b]);
             if (hit > events.crash) events.crash = hit;
+            if (hit > 6.0f) panicNear((vehicles[a].pos + vehicles[b].pos) * 0.5f, 30.0f);
         }
     }
 
     updatePeds(dt);
     updatePolice(dt);
+    updatePursuitVisibility(dt);
     updateCallouts(dt);
     manageTraffic(dt);
+    manageAmbientPeds();
+    managePatrols(dt);
+    radioChatter(dt);
     updateCamera(dt);
     updateNotices(dt);
 }
@@ -428,6 +439,9 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
 
 void Game::despawnVehicle(int v) {
     Vehicle& car = vehicles[v];
+    // An officer standing outside this car (AI traffic stop) leaves with it.
+    for (int i = 0; i < MAX_PEDS; ++i)
+        if (peds[i].active && !peds[i].isPlayer && peds[i].vehicle < 0 && peds[i].homeCar == v && peds[i].isCop) peds[i].active = false;
     if (car.driver >= 0) peds[car.driver].active = false;
     if (car.rearPassenger >= 0) peds[car.rearPassenger].active = false;
     car.active = false;
@@ -436,7 +450,7 @@ void Game::despawnVehicle(int v) {
 
 bool Game::isInvolved(int v) const {
     return v == playerCar || v == stopVehicle || v == pursuitVehicle || v == calloutVehicle ||
-           ai[v].mode == DRIVE_CHASE;
+           ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP;
 }
 
 void Game::manageTraffic(float dt) {
@@ -449,7 +463,7 @@ void Game::manageTraffic(float dt) {
         if (d > 380.0f && !isInvolved(v)) { despawnVehicle(v); continue; }
         // Remove wrecks that nobody cares about once they're out of sight.
         if (vehicles[v].disabled() && d > 150.0f && !isInvolved(v)) { despawnVehicle(v); continue; }
-        if (v != playerCar && ai[v].mode == DRIVE_CRUISE) count++;
+        if (v != playerCar && ai[v].mode == DRIVE_CRUISE && ai[v].role == ROLE_CIVILIAN) count++;
     }
     if (count >= TRAFFIC_TARGET) return;
 

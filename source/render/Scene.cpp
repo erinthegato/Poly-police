@@ -92,7 +92,11 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         float dist = (m.center - eye).len() - m.radius;
         if (dist > 750.0f || !visible(m.center, m.radius)) { culledChunks++; continue; }
         DrawItem* it = add(MeshLibrary::MESH_CHUNK0 + c, PASS_OPAQUE, Mat4());
-        if (it) it->flash[2] = light.night;  // street lamps glow at night
+        if (it) {
+            it->flash[0] = (float)g.signals.avenue;   // traffic lights show the live phase
+            it->flash[1] = (float)g.signals.street;
+            it->flash[2] = light.night;              // street lamps glow at night
+        }
         drawnChunks++;
     }
     addVehicles(g);

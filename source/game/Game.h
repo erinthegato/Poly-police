@@ -31,7 +31,15 @@ enum PedState {
     PED_CUFFED,         // handcuffed, follows the officer
     PED_IN_CUSTODY,     // in the back of the police car
     PED_LOITER,         // standing around (callout suspect on foot)
-    PED_KNOCKED         // hit by a car: falls, slides, then gets back up
+    PED_KNOCKED,        // hit by a car: falls, slides, then gets back up
+    // Ambient pedestrians
+    PED_WALK,           // walking along the sidewalk around a block
+    PED_WAIT_CROSS,     // waiting at the corner for the walk signal
+    PED_CROSSING,       // crossing the road (on a crosswalk, or jaywalking)
+    PED_IDLE,           // stopped: window shopping, on the phone
+    PED_PANIC,          // running away from danger (crash, pursuit)
+    PED_WATCH,          // gawking at a police scene
+    PED_GOTO            // walking to a point (patrol officers at a stop)
 };
 
 struct Ped {
@@ -53,6 +61,18 @@ struct Ped {
     Vec2 fallDir;         // direction they were thrown
     float turnRate;       // for leaning into turns
     float lookYaw;        // head turn relative to the body (animation)
+    // Ambient walking
+    bool ambient;         // a random pedestrian (not part of a scenario)
+    int blockA, blockS;   // the block whose sidewalk they walk around
+    float loopPos;        // distance along that block's sidewalk loop
+    float loopDir;        // +1 clockwise, -1 counter-clockwise
+    float loopInset;      // how far from the road center they walk
+    float walkSpeed;
+    Vec2 target;          // crossing / goto destination
+    float timer;          // idle, panic and watch timers
+    Vec2 danger;          // what they are running from
+    float dodgeTimer;
+    Vec2 dodgeDir;
     uint8_t shirt[3], pants[3], skin[3];
     Profile profile;
 };
@@ -66,8 +86,16 @@ enum DriveMode {
     DRIVE_STOPPED,    // stopped at the curb, engine idle
     DRIVE_FLEE,       // evading police
     DRIVE_CHASE,      // police backup chasing a suspect
-    DRIVE_PARKED      // abandoned / empty
+    DRIVE_PARKED,     // abandoned / empty
+    DRIVE_COP_STOP    // AI patrol car conducting its own traffic stop
 };
+
+enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP };
+
+// Traffic lights: every intersection runs the same cycle (avenues get the longer green).
+enum SignalState { SIGNAL_RED = 0, SIGNAL_YELLOW, SIGNAL_GREEN };
+struct SignalPhase { int avenue, street; float avenueLeft, streetLeft; };
+SignalPhase signalPhase(float time);
 
 struct AiDriver {
     int mode;
@@ -83,6 +111,15 @@ struct AiDriver {
     int chaseTarget;       // vehicle index for DRIVE_CHASE
     bool drunk;
     float weavePhase;
+    int role;              // civilian, patrol unit, called-in backup
+    bool redRunner;        // ignores red lights
+    bool overtaking;
+    float blockedTimer;
+    float honkTimer;
+    int stopTarget;        // DRIVE_COP_STOP: the car being stopped
+    float stopClock;
+    float hideTimer;       // fleeing driver out of sight: blends into traffic
+    bool sawRedLightRun;   // set on the car that ran a red in front of the player
 };
 
 // ---------------------------------------------------------------- UI
@@ -153,13 +190,17 @@ struct GameEvents {
     int cuffs;
     int tackles;
     float crash;         // biggest crash impact this frame
-    void clear() { radioChirps = doorSlams = cuffs = tackles = 0; crash = 0.0f; }
+    int honks;           // AI drivers honking
+    float honkDistance;  // distance of the closest honk
+    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = 0; crash = 0.0f; honkDistance = 1e9f; }
 };
 
 class Game {
 public:
     static const int MAX_VEHICLES = 40;
-    static const int MAX_PEDS = 48;
+    static const int MAX_PEDS = 72;
+    static const int AMBIENT_PEDS = 30;
+    static const int PATROL_UNITS = 2;
     static const int MAX_NOTICES = 6;
     static const int TRAFFIC_TARGET = 18;
     static constexpr float SPEED_LIMIT = 11.2f;  // 25 mph in m/s
@@ -197,6 +238,13 @@ public:
     float radioWait;             // dispatch is checking something
     int radioPending;            // which check (ACT_RUN_ID / ACT_RUN_PLATE)
     float cuffProgress;
+
+    // world AI
+    SignalPhase signals;
+    float chatterTimer;
+    int patrolStopsSeen;
+    Vec2 lastSeen;               // where the fleeing suspect was last seen
+    bool suspectVisible;
 
     // callouts
     int calloutState, calloutType;
@@ -273,9 +321,19 @@ private:
     Node pickNextNode(int v, const Node& from, const Node& to);
     void updateAi(int v, float dt);
     void steerToward(int v, const Vec2& target, float targetSpeed, float dt);
+    float signalLimit(int v, const Vec2& dir, float remaining, float speed);
+    void honk(int v);
 
     // Peds.cpp
     void updatePeds(float dt);
+    void manageAmbientPeds();
+    int spawnAmbientPed(int a, int s);
+    void attachToSidewalk(Ped& p);
+    Vec2 loopPoint(const Ped& p, float pos) const;
+    float loopLength(const Ped& p) const;
+    void updateAmbientPed(int i, float dt);
+    void panicNear(const Vec2& where, float radius);
+    bool crossingAllowed(const Vec2& from, const Vec2& to) const;
     void movePed(Ped& p, const Vec2& wish, float speed, float dt);
     void exitVehicle(int pedIdx);
     void enterVehicleAsDriver(int pedIdx, int v);
@@ -304,6 +362,10 @@ private:
     Vec2 interactPoint() const;
     void addMenuItem(const char* text, int action, bool enabled);
     void spawnBackup();
+    void managePatrols(float dt);
+    void updatePatrol(int v, float dt);
+    void updatePursuitVisibility(float dt);
+    void radioChatter(float dt);
     void updateCad();
     void cadRunPlate(int v);
 };

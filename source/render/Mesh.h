@@ -15,6 +15,10 @@ enum Material {
     MAT_TAILLIGHT  = 110,
     MAT_HEADLIGHT  = 120,
     MAT_GLOW       = 130,  // always-on emissive (signs, markers)
+    MAT_SIGNAL_AVE = 136,  // avenue signal lenses: +0 red, +2 yellow, +4 green (lit by the live phase)
+    MAT_SIGNAL_ST  = 142,  // cross-street signal lenses: +0 red, +2 yellow, +4 green
+    MAT_WALK_AVE   = 148,  // pedestrian signal for crossing the avenue
+    MAT_WALK_ST    = 150,  // pedestrian signal for crossing the street
     MAT_BRICK      = 158,  // brick wall with mortar lines and punched windows
     MAT_WINDOWS    = 160,  // stone/concrete wall with punched windows
     MAT_STOREFRONT = 165,  // ground floor shop windows

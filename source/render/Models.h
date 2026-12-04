@@ -8,7 +8,7 @@ void buildSteelWheel(MeshData* m);
 void buildPeople(MeshLibrary& lib);
 
 // Street furniture, placed into city chunks.
-void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool avenueGreen);
+void buildTrafficSignal(MeshBuilder& b, const Vec2& corner, int facing, bool avenueHeads);
 void buildSteamStack(MeshBuilder& b, const Vec2& p);
 void buildTrashCan(MeshBuilder& b, const Vec2& p);
 void buildNewsBox(MeshBuilder& b, const Vec2& p, float heading, int colorIdx);

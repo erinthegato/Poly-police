@@ -21,6 +21,12 @@ void Game::initAiOnLane(int v, const Node& from, const Node& to) {
     d.chaseTarget = -1;
     d.drunk = false;
     d.weavePhase = rng.range(0, TWO_PI);
+    d.role = ROLE_CIVILIAN;
+    d.redRunner = rng.chance(0.06f);
+    d.overtaking = false;
+    d.blockedTimer = d.honkTimer = d.stopClock = d.hideTimer = 0.0f;
+    d.stopTarget = -1;
+    d.sawRedLightRun = false;
 }
 
 Node Game::pickNextNode(int v, const Node& from, const Node& to) {
@@ -96,22 +102,77 @@ void Game::steerToward(int v, const Vec2& target, float targetSpeed, float dt) {
     }
 }
 
+// ---------------------------------------------------------------- traffic lights
+// One cycle for the whole district: avenues 20 s green, cross streets 18 s green.
+SignalPhase signalPhase(float time) {
+    const float CYCLE = 46.0f;
+    float t = fmodf(time, CYCLE);
+    SignalPhase p;
+    p.avenue = SIGNAL_RED; p.street = SIGNAL_RED;
+    p.avenueLeft = p.streetLeft = 0.0f;
+    if (t < 20.0f) { p.avenue = SIGNAL_GREEN; p.avenueLeft = 20.0f - t; }
+    else if (t < 23.0f) { p.avenue = SIGNAL_YELLOW; p.avenueLeft = 23.0f - t; }
+    else if (t >= 24.0f && t < 42.0f) { p.street = SIGNAL_GREEN; p.streetLeft = 42.0f - t; }
+    else if (t >= 42.0f && t < 45.0f) { p.street = SIGNAL_YELLOW; p.streetLeft = 45.0f - t; }
+    return p;
+}
+
+void Game::honk(int v) {
+    AiDriver& d = ai[v];
+    if (d.honkTimer > 0.0f) return;
+    d.honkTimer = rng.range(3.0f, 6.0f);
+    events.honks++;
+    events.honkDistance = minf(events.honkDistance, (vehicles[v].pos - playerPos()).len());
+}
+
+// Highest speed allowed by the light at the next intersection.
+float Game::signalLimit(int v, const Vec2& dir, float remaining, float speed) {
+    AiDriver& d = ai[v];
+    Vehicle& car = vehicles[v];
+    if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) return 1e9f;
+    if (car.model == MODEL_POLICE && car.siren != SIREN_OFF) return 1e9f;
+    bool avenue = absf(dir.z) > 0.5f;
+    int state = avenue ? signals.avenue : signals.street;
+    float stopLine = World::ROAD_HALF + 3.4f;
+    float toLine = remaining - stopLine;
+    if (toLine < -4.0f) return 1e9f;                 // really in the intersection: clear it
+    if (state == SIGNAL_GREEN) return 1e9f;
+    if (state == SIGNAL_YELLOW && toLine < speed * 1.3f) return 1e9f;   // too close to stop: go
+    if (d.redRunner && toLine < speed * 2.5f) {
+        // Running the light. If the officer sees it, it's a ticket.
+        if (toLine < 1.0f && !d.sawRedLightRun && car.driver >= 0 && state == SIGNAL_RED) {
+            float dist = (car.pos - playerPos()).len();
+            if (dist < 70.0f && !world.lineBlocked(playerPos(), car.pos)) {
+                d.sawRedLightRun = true;
+                peds[car.driver].profile.ranRedLight = true;
+                char col[16];
+                colorName(car.color, col, sizeof(col));
+                notice(0, "You saw a %s %s run a red light.", col, modelName(car.model));
+            }
+        }
+        return 1e9f;
+    }
+    if (toLine < 1.5f) return 0.0f;
+    return maxf(0.0f, (toLine - 1.5f) * 0.6f);
+}
+
 void Game::updateAi(int v, float dt) {
     Vehicle& car = vehicles[v];
     AiDriver& d = ai[v];
     d.timer += dt;
+    if (d.honkTimer > 0.0f) d.honkTimer -= dt;
 
     if (car.driver < 0 || car.disabled() || d.mode == DRIVE_PARKED) {
         car.controls = VehicleControls();
         car.controls.handbrake = true;  // (brake at a standstill would mean reverse)
         return;
     }
-
     if (d.mode == DRIVE_STOPPED) {
         car.controls = VehicleControls();
         car.controls.handbrake = true;
         return;
     }
+    if (d.mode == DRIVE_COP_STOP) { updatePatrol(v, dt); return; }
 
     // --- Lane geometry
     Vec2 A = world.nodePos(d.from), B = world.nodePos(d.to);
@@ -125,26 +186,28 @@ void Game::updateAi(int v, float dt) {
     Vec2 dir2 = (Bn - B).normalized();
     bool turning = dir.dot(dir2) < 0.5f;
 
-    // Advance to the next road segment once we're through the intersection.
     float t2 = (car.pos - B).dot(dir2);
     if (remaining < 2.0f || (turning && t2 > -World::ROAD_HALF + 1.0f && remaining < World::ROAD_HALF + 4.0f)) {
         d.from = d.to;
         d.to = d.next;
         d.next = pickNextNode(v, d.from, d.to);
-        return;  // recompute next frame with the new segment
+        d.overtaking = false;
+        return;
     }
 
-    // --- Decide speed and lane offset for the current mode.
     float speed = d.cruiseSpeed;
     d.targetOffset = World::LANE_OFFSET;
-    Vec2 fwd = car.forward();
+    Vec2 fwd = car.forward(), rgt = car.right();
+    bool emergency = d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE;
 
     if (d.mode == DRIVE_CRUISE || d.mode == DRIVE_YIELD) {
-        // Yield to a police car with its siren on coming from behind.
-        const Vehicle& cop = vehicles[playerCar];
-        if (playerInCar() && cop.siren != SIREN_OFF && v != playerCar) {
+        // Yield to ANY police car coming up behind with its siren on.
+        for (int o = 0; o < MAX_VEHICLES && d.mode != DRIVE_YIELD; ++o) {
+            const Vehicle& cop = vehicles[o];
+            if (o == v || !cop.active || cop.model != MODEL_POLICE || cop.siren == SIREN_OFF) continue;
+            if (o == playerCar && !playerInCar()) continue;
             Vec2 rel = cop.pos - car.pos;
-            float along = rel.dot(fwd), lat = rel.dot(car.right());
+            float along = rel.dot(fwd), lat = rel.dot(rgt);
             if (along < 0.0f && along > -45.0f && absf(lat) < 7.0f && cop.forward().dot(fwd) > 0.5f) {
                 d.mode = DRIVE_YIELD;
                 d.yieldTimer = 3.0f;
@@ -157,100 +220,174 @@ void Game::updateAi(int v, float dt) {
             if (d.yieldTimer <= 0.0f) d.mode = DRIVE_CRUISE;
         }
         if (d.drunk) {
-            // Drunk drivers drift around their lane and change speed.
             d.weavePhase += dt * 0.9f;
             d.targetOffset += sinf(d.weavePhase) * 1.8f;
             speed += sinf(d.weavePhase * 0.7f) * 3.0f;
         }
+        // Traffic lights
+        speed = minf(speed, signalLimit(v, dir, remaining, car.speed()));
     } else if (d.mode == DRIVE_PULL_OVER) {
         d.targetOffset = World::CURB_OFFSET;
-        // Don't stop inside an intersection.
         bool clearSpot = t > World::ROAD_HALF + 10.0f && remaining > World::ROAD_HALF + 14.0f;
         speed = clearSpot ? 0.0f : 5.0f;
-        if (clearSpot && car.speed() < 0.4f && absf(d.laneOffset - World::CURB_OFFSET) < 0.6f) d.mode = DRIVE_STOPPED;
+        d.yieldTimer += dt;   // time spent pulling over
+        bool settled = car.speed() < 0.4f && absf(d.laneOffset - World::CURB_OFFSET) < 0.6f;
+        if ((clearSpot && settled) || (d.yieldTimer > 12.0f && car.speed() < 0.6f)) d.mode = DRIVE_STOPPED;
     } else if (d.mode == DRIVE_FLEE) {
-        speed = 40.0f;
-        d.targetOffset = 0.0f;  // drive down the middle, using both lanes
+        if (d.hideTimer > 3.0f) {
+            // Out of sight: blend into traffic at normal speed and keep to the lane.
+            speed = SPEED_LIMIT + 3.0f;
+            d.targetOffset = World::LANE_OFFSET;
+        } else {
+            speed = 40.0f;
+            d.targetOffset = 0.0f;
+            // Hostile drivers try to sideswipe a police car that pulls alongside.
+            if (car.driver >= 0 && peds[car.driver].profile.attitude == ATT_HOSTILE) {
+                for (int o = 0; o < MAX_VEHICLES; ++o) {
+                    const Vehicle& cop = vehicles[o];
+                    if (!cop.active || cop.model != MODEL_POLICE || o == v) continue;
+                    Vec2 rel = cop.pos - car.pos;
+                    float along = rel.dot(fwd), lat = rel.dot(rgt);
+                    if (along > -3.0f && along < 4.0f && absf(lat) > 1.8f && absf(lat) < 4.5f && car.speed() > 8.0f) {
+                        d.targetOffset = lat > 0 ? 3.5f : -3.5f;
+                        d.laneOffset += (lat > 0 ? 1.0f : -1.0f) * dt * 4.0f;
+                    }
+                }
+            }
+        }
     } else if (d.mode == DRIVE_CHASE) {
         speed = 42.0f;
         d.targetOffset = 0.0f;
     }
 
-    // Slow before turns (fleeing drivers take them faster).
     if (turning) {
-        float cornerSpeed = (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) ? 13.0f : 6.5f;
+        float cornerSpeed = emergency ? 13.0f : 6.5f;
         float allowed = cornerSpeed + maxf(0.0f, remaining - World::ROAD_HALF) * 0.45f;
         speed = minf(speed, allowed);
     }
 
-    // Brake for anything in front of us.
+    // --- Vehicles ahead: follow, overtake stopped ones, honk when stuck
+    int blocker = -1;
+    float blockerAlong = 1e9f;
     for (int o = 0; o < MAX_VEHICLES; ++o) {
         if (o == v || !vehicles[o].active) continue;
         Vec2 rel = vehicles[o].pos - car.pos;
         if (rel.lenSq() > 40.0f * 40.0f) continue;
-        float along = rel.dot(fwd), lat = rel.dot(car.right());
-        float lane = d.mode == DRIVE_FLEE ? 1.6f : 2.4f;
-        if (along > 0.0f && absf(lat) < lane) {
-            if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) {
-                // Swerve around instead of stopping.
+        float along = rel.dot(fwd), lat = rel.dot(rgt);
+        float laneHalf = emergency ? 1.6f : 2.4f;
+        if (along > 0.0f && absf(lat) < laneHalf) {
+            if (emergency) {
                 if (along < 25.0f && d.chaseTarget != o) d.targetOffset = lat > 0 ? -3.0f : 3.0f;
             } else {
                 float gap = along - vehicles[o].spec().length * 0.5f - car.spec().length * 0.5f;
                 float safe = maxf(0.0f, (gap - 3.0f) * 0.9f);
                 speed = minf(speed, maxf(vehicles[o].forwardSpeed(), 0.0f) + safe * 0.5f);
                 if (gap < 3.0f) speed = 0.0f;
+                if (along < blockerAlong) { blockerAlong = along; blocker = o; }
             }
         }
     }
-    // Don't run over people standing in the road (unless fleeing).
+    if (!emergency && d.mode == DRIVE_CRUISE) {
+        bool stuck = false;
+        if (blocker >= 0 && vehicles[blocker].speed() < 1.0f && blockerAlong < 18.0f) {
+            const AiDriver& bd = ai[blocker];
+            // A car that's parked, pulled over, broken down, or simply abandoned in the lane.
+            bool parkedType = vehicles[blocker].driver < 0 || bd.mode == DRIVE_PARKED || bd.mode == DRIVE_STOPPED ||
+                              bd.mode == DRIVE_COP_STOP || vehicles[blocker].disabled() || blocker == playerCar;
+            // Not just queued at a red light
+            bool atLight = signalLimit(v, dir, remaining, 0.0f) < 1.0f && remaining < World::ROAD_HALF + 30.0f;
+            if (parkedType || (!atLight && d.blockedTimer > 4.0f)) stuck = true;
+            if (!atLight) d.blockedTimer += dt;
+        } else {
+            d.blockedTimer = maxf(0.0f, d.blockedTimer - dt * 2.0f);
+        }
+        if (stuck && d.blockedTimer > 1.5f && !turning && remaining > 25.0f) {
+            // Is the oncoming lane clear?
+            bool clear = true;
+            for (int o = 0; o < MAX_VEHICLES && clear; ++o) {
+                if (o == v || o == blocker || !vehicles[o].active) continue;
+                Vec2 rel = vehicles[o].pos - car.pos;
+                float along = rel.dot(fwd), lat = rel.dot(rgt);
+                if (along > -6.0f && along < 45.0f && lat < -0.5f && lat > -7.0f) clear = false;
+            }
+            if (clear) d.overtaking = true;
+            else {
+                const Vehicle& bv = vehicles[blocker];
+                bool copScene = bv.model == MODEL_POLICE && bv.lightsOn;
+                if (!copScene && d.blockedTimer > 2.5f) honk(v);
+            }
+        }
+        if (d.overtaking) {
+            d.targetOffset = -World::LANE_OFFSET;
+            speed = minf(speed > 0.5f ? speed : 7.0f, 8.0f);
+            if (blocker >= 0 && vehicles[blocker].speed() < 1.5f) speed = 7.0f;   // ignore the blocker we're passing
+            // Back into our lane once past it (or abort for oncoming traffic).
+            bool past = true;
+            for (int o = 0; o < MAX_VEHICLES; ++o) {
+                if (o == v || !vehicles[o].active || vehicles[o].speed() > 2.0f) continue;
+                Vec2 rel = vehicles[o].pos - car.pos;
+                float along = rel.dot(fwd), lat = rel.dot(rgt);
+                if (along > -7.0f && along < 10.0f && lat > -1.0f && lat < 6.0f) past = false;
+            }
+            if (past) { d.overtaking = false; d.blockedTimer = 0.0f; }
+        }
+    }
+
+    // Don't run over people in the road (unless fleeing).
     if (d.mode != DRIVE_FLEE && d.mode != DRIVE_CHASE) {
+        float front = car.spec().length * 0.5f;
         for (int i = 0; i < MAX_PEDS; ++i) {
             const Ped& p = peds[i];
             if (!p.active || p.vehicle >= 0) continue;
             Vec2 rel = p.pos - car.pos;
-            float along = rel.dot(fwd), lat = rel.dot(car.right());
-            // Only people actually in front of the bumper (not someone standing at the window).
-            float front = car.spec().length * 0.5f;
-            if (along > front && along < 16.0f && absf(lat) < 1.6f) speed = minf(speed, maxf(0.0f, along - front - 2.5f));
+            if (rel.lenSq() > 400.0f) continue;
+            float along = rel.dot(fwd), lat = rel.dot(rgt);
+            if (along > front && along < 16.0f && absf(lat) < 1.8f) {
+                speed = minf(speed, maxf(0.0f, along - front - 2.5f));
+                if (along < 9.0f && car.speed() < 1.0f && p.state == PED_CROSSING && p.ambient && rng.chance(0.004f)) honk(v);
+            }
         }
     }
 
-    // Simple intersection courtesy: wait if someone is crossing in front of us.
+    // Intersection courtesy (in case someone runs the light)
     if (d.mode == DRIVE_CRUISE && remaining < World::ROAD_HALF + 12.0f && remaining > World::ROAD_HALF) {
         bool busy = false;
         for (int o = 0; o < MAX_VEHICLES && !busy; ++o) {
             if (o == v || !vehicles[o].active) continue;
             Vec2 rel = vehicles[o].pos - B;
-            if (rel.lenSq() < 9.0f * 9.0f && absf(vehicles[o].forward().dot(dir)) < 0.5f &&
-                vehicles[o].speed() > 1.5f)
-                busy = true;
+            if (rel.lenSq() < 9.0f * 9.0f && absf(vehicles[o].forward().dot(dir)) < 0.5f && vehicles[o].speed() > 1.5f) busy = true;
         }
         if (busy && d.waitTimer < 4.0f) { d.waitTimer += dt; speed = 0.0f; }
         else if (!busy) d.waitTimer = 0.0f;
     }
 
-    // --- Chasing: aim straight at the suspect when close.
+    // --- Chasing: aim for the suspect's rear quarter (PIT), box in when it slows.
     Vec2 target;
     if (d.mode == DRIVE_CHASE && d.chaseTarget >= 0 && vehicles[d.chaseTarget].active) {
         const Vehicle& tgt = vehicles[d.chaseTarget];
         float dist = (tgt.pos - car.pos).len();
         if (dist < 45.0f && !world.lineBlocked(car.pos, tgt.pos)) {
-            target = tgt.pos + tgt.vel * 0.4f;
-            speed = tgt.speed() + 6.0f;
-            if (tgt.speed() < 2.0f) speed = minf(speed, maxf(0.0f, dist - 8.0f) * 0.6f);  // box in, don't ram a stopped car
+            float side = (car.pos - tgt.pos).dot(tgt.right()) >= 0.0f ? 1.0f : -1.0f;
+            if (tgt.speed() > 8.0f) {
+                target = tgt.pos - tgt.forward() * 1.6f + tgt.right() * (side * 0.8f) + tgt.vel * 0.3f;
+                speed = tgt.speed() + 5.0f;
+                // Alongside the rear quarter: turn in to start the spin
+                Vec2 rel = car.pos - tgt.pos;
+                if (absf(rel.dot(tgt.forward()) + 1.5f) < 1.5f && absf(rel.dot(tgt.right())) < 2.8f)
+                    target = tgt.pos - tgt.forward() * 1.2f - tgt.right() * (side * 0.8f);
+            } else {
+                target = tgt.pos - tgt.forward() * 4.0f + tgt.right() * (side * 2.5f);
+                speed = minf(tgt.speed() + 4.0f, maxf(0.0f, dist - 6.0f) * 0.6f);
+            }
             steerToward(v, target, speed, dt);
             return;
         }
     }
 
-    // --- Follow the lane: aim at a point ahead of us.
+    // --- Follow the lane
     d.laneOffset = approach(d.laneOffset, d.targetOffset, dt * 2.0f);
     float look = 7.0f + car.speed() * 0.6f;
-    if (t + look < segLen) {
-        target = A + dir * (t + look) + dir.right() * d.laneOffset;
-    } else {
-        float extra = t + look - segLen;
-        target = B + dir2 * extra + dir2.right() * d.laneOffset;
-    }
+    if (t + look < segLen) target = A + dir * (t + look) + dir.right() * d.laneOffset;
+    else target = B + dir2 * (t + look - segLen) + dir2.right() * d.laneOffset;
     steerToward(v, target, speed, dt);
 }
