@@ -27,10 +27,12 @@ LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShacc
         -lstdc++ -lc -lm
 
 MUSIC := $(wildcard pkgfiles/USRDIR/music/*.adp)
+VOICES := $(wildcard pkgfiles/USRDIR/voices.bin)
 VPKFILES := -a shaders/vita/world_v.cg=shaders/world_v.cg -a shaders/vita/world_f.cg=shaders/world_f.cg \
             -a shaders/vita/hud_v.cg=shaders/hud_v.cg -a shaders/vita/hud_f.cg=shaders/hud_f.cg \
             -a data/sounds.bin=data/sounds.bin \
             $(foreach f,$(MUSIC),-a $(f)=music/$(notdir $(f))) \
+            $(foreach f,$(VOICES),-a $(f)=voices.bin) \
             -a vita/sce_sys/icon0.png=sce_sys/icon0.png \
             -a vita/sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
             -a vita/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \

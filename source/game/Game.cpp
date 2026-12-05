@@ -195,6 +195,18 @@ void Game::notice(int kind, const char* fmt, ...) {
     if (kind == 1) events.radioChirps++;
 }
 
+void Game::voice(int line, const Vec2& at) {
+    if (line < 0 || line >= VO_COUNT || events.voiceCount >= 4) return;
+    events.voiceLines[events.voiceCount] = line;
+    events.voicePos[events.voiceCount] = at;
+    events.voiceCount++;
+}
+
+int Game::partnerLine(int k) const {
+    bool reyes = partnerPed >= 0 && peds[partnerPed].female;
+    return reyes ? k + (VO_R_RUNNER - VO_K_RUNNER) : k;
+}
+
 void Game::say(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -231,6 +243,7 @@ void Game::startShift(int minutesOfDay) {
     float ahead = fmodf((float)minutesOfDay - now + 1440.0f, 1440.0f);
     timeOffsetMinutes += ahead;
     weather.wetness = weather.rain;   // nobody remembers yesterday's puddles
+    voiceRadio(VO_DSP_SHIFT);
     notice(1, "Dispatch: Unit 27, %s shift, %02d:00. Stay safe out there.", minutesOfDay >= 20 * 60 || minutesOfDay < 5 * 60 ? "night" : "day",
            minutesOfDay / 60);
 }
@@ -683,13 +696,14 @@ void Game::updatePartner(float dt) {
     bool footChase = pursuit && pursuitPed >= 0 && peds[pursuitPed].state == PED_FLEEING;
     if (pursuit && !partnerSaidRun) {
         partnerSaidRun = true;
-        if (footChase) say("%s: \"Runner! I'm on him!\"", who);
+        if (footChase) { say("%s: \"Runner! I'm on him!\"", who); voice(partnerLine(VO_K_RUNNER), p.pos); }
         else say("%s: \"He's running! Stay on him, I'll call it in.\"", who);
     }
     if (!pursuit) partnerSaidRun = false;
     if (stopStage != STOP_NONE && !partnerSaidStop && !playerInCar()) {
         partnerSaidStop = true;
         say("%s: \"%s\"", who, stopVehicle >= 0 ? "I've got the passenger side." : "I'll hang back and watch his hands.");
+        if (stopVehicle >= 0) voice(partnerLine(VO_K_PASSENGER), p.pos);
     }
     if (stopStage == STOP_NONE) partnerSaidStop = false;
     partnerChatter -= dt;
@@ -735,6 +749,7 @@ void Game::updatePartner(float dt) {
         if (!partnerSaidCover) {
             partnerSaidCover = true;
             say("%s: \"Gun! He's got a gun! Get behind the car!\"", who);
+            voice(partnerLine(VO_K_GUN), p.pos);
             notice(1, "Armed suspect. Your partner is taking cover. Order him to drop it (Cross).");
         }
         Vec2 spot = p.pos;
@@ -749,7 +764,7 @@ void Game::updatePartner(float dt) {
         p.heading = dirHeading(t.pos - p.pos);
         return;
     }
-    if (partnerSaidCover) { partnerSaidCover = false; say("%s: \"Clear. Good job, partner.\"", who); }
+    if (partnerSaidCover) { partnerSaidCover = false; say("%s: \"Clear. Good job, partner.\"", who); voice(partnerLine(VO_K_CLEAR), p.pos); }
 
     // Leading a prisoner to the back seat
     int escort = -1;
@@ -759,6 +774,7 @@ void Game::updatePartner(float dt) {
         if (s.escortedBy == 0 && (s.pos - p.pos).len() < 30.0f && partnerTask == PT_NONE) {
             s.escortedBy = partnerPed + 1;
             say("%s: \"I've got him. I'll put him in the car.\"", who);
+            voice(partnerLine(VO_K_INCAR), p.pos);
         }
         if (s.escortedBy == partnerPed + 1) escort = custodyPed;
     }
@@ -804,7 +820,10 @@ void Game::updatePartner(float dt) {
                 s.arrestJustified = true;
                 partnerCustodyPed = q;
                 events.cuffs++;
-                if (s.profile.warrant != WARRANT_NONE) say("%s: \"Passenger %s has a %s warrant. He's coming with us.\"", who, name, warrantText(s.profile.warrant));
+                if (s.profile.warrant != WARRANT_NONE) {
+                    say("%s: \"Passenger %s has a %s warrant. He's coming with us.\"", who, name, warrantText(s.profile.warrant));
+                    voice(partnerLine(VO_K_WARRANT), p.pos);
+                }
                 else say("%s: \"Passenger had %s on him. Cuffing him.\"", who, contrabandText(s.profile.contraband));
                 addCadLog(1, "Partner: passenger %s in custody", name);
             } else {

@@ -2,6 +2,7 @@
 // from a SoundBank, with synthesized versions as a fallback when no bank is loaded.
 // Platform independent: the PS3 layer asks it for stereo float samples.
 #pragma once
+#include "Voices.h"
 #include "../core/Math.h"
 
 class Game;
@@ -54,6 +55,10 @@ public:
     void render(float* out, int frames);
     // Use recorded sounds (optional; without a bank everything is synthesized).
     void setBank(const SoundBank* b) { bank = b; }
+    // Voiced lines (optional voices.bin): radio voices get the police-radio filter.
+    void setVoices(const VoiceBank* v) { voices = v; }
+    bool voicePlaying() const { return radioVoice.active || worldVoice.active; }
+    int voiceLineNow() const { return radioVoice.active ? radioVoice.line : (worldVoice.active ? worldVoice.line : -1); }
     // A one-shot sound effect. pan: -1 left .. 1 right.
     void play(int snd, float vol, float pitch = 1.0f, float pan = 0.0f);
     int activeVoices() const;
@@ -77,7 +82,17 @@ private:
     float ksBuf[3][KS_LEN];
     int ksLen[3], ksPos[3], ksNext;
     float buskVol, buskTarget, buskPan, buskClock;
-    int buskStep;   // subway: rumble, brake squeal
+    int buskStep;
+    // Voice playback: each clip is decoded whole when it starts (they're a few seconds long)
+    struct VoiceChan {
+        bool active; int line; float pos, step, vol, pan, delay; int frames;
+        int16_t pcm[16000 * 7];
+    };
+    const VoiceBank* voices;
+    VoiceChan radioVoice, worldVoice;
+    int radioQueue[4], radioQueued;
+    float vHP, vLPa, vLPb, vPrev;   // radio band-pass state
+    bool startVoice(VoiceChan& c, int line, float vol, float pan, float delay);   // subway: rumble, brake squeal
     float otherSirenVol, otherSirenTarget, otherSirenPan;
     float ambienceVol;
     bool inCar;

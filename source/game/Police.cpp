@@ -142,6 +142,7 @@ void Game::startPursuit(int v, int pedIdx) {
         notice(1, "Dispatch: All units, Unit 27 in pursuit of a %s %s, plate %s!", col,
                modelName(vehicles[v].model), vehicles[v].plate);
         snprintf(objective, sizeof(objective), "Stop the fleeing car: PIT it or box it in. (Select: backup)");
+        voiceRadio(VO_DSP_PURSUIT);
     } else {
         addCadLog(2, "#%d FOOT PURSUIT", incidentNumber);
         notice(1, "Dispatch: Unit 27 in foot pursuit!");
@@ -168,6 +169,7 @@ void Game::endPursuit(bool caught) {
         addCadLog(2, "#%d Suspect lost", incidentNumber);
         notice(3, "The suspect got away. -50");
         notice(1, "Dispatch: All units, suspect lost. Code 4.");
+        voiceRadio(VO_DSP_LOST);
         if (pursuitVehicle >= 0) {
             wasCallout = pursuitVehicle == calloutVehicle;
             ai[pursuitVehicle].mode = DRIVE_CRUISE;
@@ -319,6 +321,7 @@ void Game::updatePolice(float dt) {
                     p.state = PED_FLEEING;
                     p.stateTimer = 0.0f;
                     say("Pedestrian: \"I didn't do nothing!\"");
+                    suspectVoice(best, VO_S_NOTHING);
                     startPursuit(-1, best);
                 } else {
                     p.state = PED_STANDING;
@@ -399,6 +402,7 @@ void Game::updatePolice(float dt) {
                 if (rng.chance(surrender)) {
                     s.state = PED_HANDS_UP;
                     say("Suspect: \"Don't shoot! I give up!\"");
+                    suspectVoice(pi, VO_S_GIVEUP);
                     snprintf(objective, sizeof(objective), "Hold Square next to the suspect to handcuff them.");
                 } else {
                     s.state = PED_FLEEING;
@@ -491,6 +495,7 @@ void Game::bookSuspect() {
         if (who[k] >= 0 && peds[who[k]].active && (peds[who[k]].state == PED_IN_CUSTODY || peds[who[k]].state == PED_CUFFED))
             bookOne(who[k], &wasCallout);
     custodyPed = partnerCustodyPed = -1;
+    voiceRadio(VO_DSP_BOOKED);
     hasWaypoint = false;
     snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
     if (wasCallout) endCallout("Call closed with an arrest.");
@@ -734,6 +739,7 @@ void Game::doAction(int action) {
         radioWait = 3.0f;
         radioPending = action;
         notice(1, action == ACT_RUN_ID ? "Unit 27: Dispatch, run a name for me." : "Unit 27: Dispatch, run a plate for me.");
+        voiceRadio(VO_DSP_STANDBY);
         if (menu.id == MENU_RADIO) menu.id = MENU_NONE;
         break;
 
@@ -759,6 +765,7 @@ void Game::doAction(int action) {
             ai[v].mode = DRIVE_PARKED;
             s->state = PED_STANDING;
             say("%s", s->profile.attitude == ATT_HOSTILE ? "\"Whatever, man.\"" : "\"Okay, okay. I'm getting out.\"");
+            if (s->profile.attitude != ATT_HOSTILE) suspectVoice(stopPed, VO_S_GETTINGOUT);
         }
         break;
 
@@ -813,6 +820,7 @@ void Game::doAction(int action) {
         return;
     case ACT_BACKUP:
         spawnBackup();
+        voiceRadio(VO_DSP_BACKUP);
         menu.id = MENU_NONE;
         return;
     case ACT_CODE4:
@@ -844,6 +852,7 @@ void Game::doAction(int action) {
         fireUnit = dispatchUnit(MODEL_FIRETRUCK, scene + Vec2(0.0f, 0.0f));
         emsTimer = emsUnit >= 0 ? 0.0f : 25.0f;   // no ambulance free: EMS arrives "off screen"
         notice(1, "Unit 27: Dispatch, start EMS and fire to my location, one injured. Dispatch: En route.");
+        voiceRadio(VO_DSP_EMS);
         addCadLog(0, "#%d EMS + FD requested", incidentNumber);
         menu.id = MENU_NONE;
         return;
@@ -977,6 +986,7 @@ void Game::updateCallouts(float dt) {
                 calloutSpotted = true;
                 if ((calloutType == CALLOUT_SHOTS || calloutType == CALLOUT_BURGLARY) && rng.chance(s.profile.fleeChance)) {
                     say(calloutType == CALLOUT_SHOTS ? "Suspect: \"Get away from me!\"" : "Burglar: \"Cops!\"");
+                    suspectVoice(calloutPed, calloutType == CALLOUT_SHOTS ? VO_S_GETAWAY : VO_S_COPS);
                     s.state = PED_FLEEING;
                     s.interior = -1;
                     startPursuit(-1, calloutPed);
@@ -1015,6 +1025,7 @@ void Game::updateCallouts(float dt) {
                 s.profile.fullName(name, sizeof(name));
                 if (rng.chance(s.profile.fleeChance)) {
                     say("Suspect: \"Cops!\"");
+                    suspectVoice(calloutPed, VO_S_COPS);
                     s.state = PED_FLEEING;
                     startPursuit(-1, calloutPed);
                 } else {
@@ -1134,6 +1145,7 @@ void Game::offerCallout(int forceType) {
     }
     addCadLog(0, "#%d P%d %s pending", incidentNumber, callPriority, calloutName(calloutType));
     notice(1, "Dispatch: Unit 27, %s near %s. Respond? (Select)", calloutName(calloutType), where);
+    voiceRadio(VO_DSP_DUI + calloutType - CALLOUT_DUI);
 }
 
 void Game::startCallout() {

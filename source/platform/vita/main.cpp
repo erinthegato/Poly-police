@@ -134,6 +134,9 @@ static void loadSounds() {
     uint8_t* bank = loadFile("app0:data/sounds.bin", &size);
     if (bank && sounds.load(bank, size)) mixer.setBank(&sounds);
     free(bank);   // the bank keeps its own copy
+    static VoiceBank voiceBank;   // voiced lines (optional); keeps pointing into its file data
+    uint8_t* vb = loadFile("app0:voices.bin", &size);
+    if (vb && voiceBank.load(vb, (int)size)) mixer.setVoices(&voiceBank);
     for (int id = 0; id < MUS_COUNT; ++id) {
         char path[128];
         snprintf(path, sizeof(path), "app0:music/%s", musicFileName(id));

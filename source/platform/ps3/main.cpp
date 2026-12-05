@@ -203,6 +203,19 @@ static void loadMusic(const char* exePath) {
         }
         fclose(f);
     }
+    // Voiced lines (optional): USRDIR/voices.bin
+    static VoiceBank voiceBank;
+    char vpath[320];
+    snprintf(vpath, sizeof(vpath), "%s/voices.bin", dir);
+    FILE* vf = fopen(vpath, "rb");
+    if (vf) {
+        fseek(vf, 0, SEEK_END);
+        long size = ftell(vf);
+        fseek(vf, 0, SEEK_SET);
+        uint8_t* bytes = (uint8_t*)malloc(size);
+        if (bytes && fread(bytes, 1, size, vf) == (size_t)size && voiceBank.load(bytes, (int)size)) mixer.setVoices(&voiceBank);
+        fclose(vf);
+    }
 }
 
 // ------------------------------------------------------------------ save file

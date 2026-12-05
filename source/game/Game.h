@@ -1,6 +1,7 @@
 // The whole game simulation. It never touches PS3 hardware directly, so it can be
 // tested on a PC (see tests/). The PS3 code only feeds it Input and draws its state.
 #pragma once
+#include "Voices.h"
 #include "../core/Math.h"
 #include "World.h"
 #include "Vehicle.h"
@@ -251,7 +252,10 @@ struct GameEvents {
     int honks;           // AI drivers honking
     float honkDistance;  // distance of the closest honk
     int promotions;      // made rank (a fanfare)
-    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
+    int voiceLines[4];   // voiced lines this frame (Voices.h) and where they were spoken
+    Vec2 voicePos[4];
+    int voiceCount;
+    void clear() { voiceCount = 0; radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
 
 // ---------------------------------------------------------------- weather
@@ -461,6 +465,10 @@ public:
     Vec2 playerPos() const;
     void notice(int kind, const char* fmt, ...);
     void say(const char* fmt, ...);  // dialogue subtitle
+    void voice(int line, const Vec2& at);         // play a voiced line (if the voice bank has it)
+    void voiceRadio(int line) { voice(line, playerPos()); }
+    int partnerLine(int kowalskiLine) const;      // the same line in the partner's own voice
+    void suspectVoice(int pedIdx, int line) { if (pedIdx >= 0 && !peds[pedIdx].female) voice(line, peds[pedIdx].pos); }
 
     // Spawning (also used by tests and the preview renderer)
     int spawnPed(const Vec2& pos, float heading, float crimeLevel);

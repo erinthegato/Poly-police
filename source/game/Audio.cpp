@@ -76,7 +76,8 @@ AudioMixer::AudioMixer()
       skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), rainVol(0), rainTarget(0), rainLP(0), rainHP(0), rainDrop(0),
       rotorVol(0), rotorTarget(0), rotorPhase(0), rotorLP(0), rotorPan(0),
       trainVol(0), trainTarget(0), trainLP(0), squealVol(0), squealTarget(0), squealPhase(0), subT(0),
-      ksNext(0), buskVol(0), buskTarget(0), buskPan(0), buskClock(0), buskStep(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
+      ksNext(0), buskVol(0), buskTarget(0), buskPan(0), buskClock(0), buskStep(0),
+      voices(0), radioQueued(0), vHP(0), vLPa(0), vLPb(0), vPrev(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
@@ -92,7 +93,33 @@ AudioMixer::AudioMixer()
     otherV.pos = 1.7f * 22050.0f;   // backup sirens start out of step with ours
     for (int i = 0; i < 32; ++i) doorWasOpen[i] = 0;
     for (int i = 0; i < 3; ++i) { ksLen[i] = ksPos[i] = 0; }
+    radioVoice.active = worldVoice.active = false;
     memset(ksBuf, 0, sizeof(ksBuf));
+}
+
+bool AudioMixer::startVoice(VoiceChan& c, int line, float vol, float pan, float delay) {
+    if (!voices || !voices->has(line)) return false;
+    const int spb = voices->samplesPerBlock;
+    int frames = voices->frames[line];
+    int maxFrames = (int)(sizeof(c.pcm) / sizeof(c.pcm[0]));
+    if (frames > maxFrames) frames = maxFrames;
+    int blocks = (frames + spb - 1) / spb;
+    static int16_t tmp[1024];
+    const uint8_t* p = voices->data + voices->offset[line];
+    int n = 0;
+    for (int b = 0; b < blocks && n < frames; ++b) {
+        adpcm::decodeBlock(p + b * adpcm::blockBytes(1, spb), 1, spb, tmp);
+        for (int k = 0; k < spb && n < frames; ++k) c.pcm[n++] = tmp[k];
+    }
+    c.frames = frames;
+    c.line = line;
+    c.pos = 0.0f;
+    c.step = (float)voices->rate / RATE;
+    c.vol = vol;
+    c.pan = pan;
+    c.delay = delay;
+    c.active = true;
+    return true;
 }
 
 void AudioMixer::play(int snd, float vol, float pitch, float pan) {
@@ -198,6 +225,27 @@ void AudioMixer::update(const Game& g) {
     skidTarget = car.skid * 0.35f * carAtt;
     bool below = me.underground;
     rainTarget = g.weather.rain * ((g.world.interiorAt(listener) >= 0 || below) ? 0.03f : 0.22f);
+    // Voiced lines: radio calls queue up on the radio channel; people talk out loud where they stand
+    for (int k = 0; k < g.events.voiceCount; ++k) {
+        int line = g.events.voiceLines[k];
+        if (!voices || !voices->has(line)) continue;
+        if (voiceOnRadio(line)) {
+            if (!radioVoice.active) startVoice(radioVoice, line, inCar ? 0.9f : 0.75f, 0.0f, 0.28f);   // after the chirp
+            else if (radioQueued < 4) radioQueue[radioQueued++] = line;
+        } else {
+            Vec2 rel = g.events.voicePos[k] - listener;
+            float d = rel.len();
+            float vol = clampf(1.0f - d / 40.0f, 0.0f, 1.0f) * (inCar ? 0.6f : 1.0f);
+            float pan = d > 0.5f ? clampf(rel.normalized().dot(headingDir(inCar ? g.vehicles[g.playerCar].heading : g.camYaw).right()), -1.0f, 1.0f) * 0.6f : 0.0f;
+            if (vol > 0.05f) startVoice(worldVoice, line, vol, pan, 0.0f);   // the newest line wins
+        }
+    }
+    if (!radioVoice.active && radioQueued > 0) {
+        int line = radioQueue[0];
+        for (int i = 1; i < radioQueued; ++i) radioQueue[i - 1] = radioQueue[i];
+        radioQueued--;
+        startVoice(radioVoice, line, inCar ? 0.9f : 0.75f, 0.0f, 0.5f);
+    }
     // The busker on the platform
     buskTarget = 0.0f;
     if (below) {
@@ -389,6 +437,40 @@ void AudioMixer::render(float* out, int frames) {
             float sl = (rainLP + drops * 0.6f) * rainVol, sr = (rainLP * 0.9f + rnd() * 0.08f + drops * 0.6f) * rainVol;
             L += sl; R += sr;
         }
+        // ---- Voices. The radio: band-passed (300 Hz - 3 kHz), a little overdriven, with hiss.
+        if (radioVoice.active) {
+            VoiceChan& c = radioVoice;
+            if (c.delay > 0.0f) c.delay -= dt;
+            else {
+                int i0 = (int)c.pos;
+                if (i0 + 1 >= c.frames) c.active = false;
+                else {
+                    float fr = c.pos - i0;
+                    float v = (c.pcm[i0] * (1.0f - fr) + c.pcm[i0 + 1] * fr) / 32768.0f;
+                    vHP += (v - vHP) * 0.039f;            // low cut ~300 Hz
+                    float hp = v - vHP;
+                    vLPa += (hp - vLPa) * 0.33f;          // high cut ~3 kHz (two poles)
+                    vLPb += (vLPa - vLPb) * 0.33f;
+                    float s = vLPb * 2.2f;
+                    s = s / (1.0f + absf(s));             // the speaker breaks up a little
+                    s += (rnd() - 0.5f) * 0.02f;
+                    s *= c.vol;
+                    L += s; R += s;
+                    c.pos += c.step;
+                }
+            }
+        }
+        if (worldVoice.active) {
+            VoiceChan& c = worldVoice;
+            int i0 = (int)c.pos;
+            if (i0 + 1 >= c.frames) c.active = false;
+            else {
+                float fr = c.pos - i0;
+                float v = (c.pcm[i0] * (1.0f - fr) + c.pcm[i0 + 1] * fr) / 32768.0f * c.vol;
+                L += v * (1.0f - c.pan); R += v * (1.0f + c.pan);
+                c.pos += c.step;
+            }
+        }
         // ---- Busker: pluck the next note of the arpeggio every 0.21 s; three strings ring together
         buskVol += (buskTarget - buskVol) * 0.0004f;
         if (buskVol > 0.001f) {
@@ -530,7 +612,7 @@ void AudioMixer::render(float* out, int frames) {
         }
 
         // ---- Soundtrack (ducked under the arrest sting)
-        duck += ((sting.track >= 0 ? 0.25f : 1.0f) - duck) * 0.0002f;
+        duck += ((sting.track >= 0 ? 0.25f : (radioVoice.active || worldVoice.active ? 0.45f : 1.0f)) - duck) * 0.0002f;
         {
             float mL = 0.0f, mR = 0.0f;
             musicStep(musicA, mL, mR);

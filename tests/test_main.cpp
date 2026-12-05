@@ -1,5 +1,7 @@
 // Headless gameplay tests. Build and run on a PC:  make -f tests/Makefile.pc test
 // They play through real scenarios using the same code the PS3 runs.
+#include <vector>
+#include "../source/game/Adpcm.h"
 #include "../source/game/Game.h"
 #include "../source/game/Audio.h"
 #include <stdio.h>
@@ -1719,6 +1721,74 @@ static void testSubway() {
     CHECK(!pt.underground, "the partner comes back up too");
 }
 
+// Voiced lines: a small bank built here (tones instead of voices) proves the plumbing.
+static void putLE(std::vector<uint8_t>& b, uint32_t v) { for (int k = 0; k < 4; ++k) b.push_back((uint8_t)(v >> (k * 8))); }
+static void testVoices() {
+    printf("[voiced radio]\n");
+    const int lines[3] = {VO_DSP_PURSUIT, VO_K_RUNNER, VO_S_COPS};
+    std::vector<uint8_t> bank;
+    const char magic[4] = {'P', 'P', 'V', 'O'};
+    bank.insert(bank.end(), magic, magic + 4);
+    putLE(bank, 1); putLE(bank, 16000); putLE(bank, 256); putLE(bank, 3);
+    std::vector<uint8_t> clips;
+    int offsets[3], frames = 16000, blocks = frames / 256;
+    for (int i = 0; i < 3; ++i) {
+        offsets[i] = 20 + 36 * 3 + (int)clips.size();
+        adpcm::State st = {0, 0};
+        for (int b = 0; b < blocks; ++b) {
+            int16_t smp[256];
+            for (int k = 0; k < 256; ++k) smp[k] = (int16_t)(12000.0f * sinf((b * 256 + k) * 2.0f * PI * (500.0f + 200.0f * i) / 16000.0f));
+            st.predictor = smp[0];
+            clips.push_back((uint8_t)(smp[0] & 255)); clips.push_back((uint8_t)((uint16_t)smp[0] >> 8));
+            clips.push_back((uint8_t)st.index); clips.push_back(0);
+            int nib[256]; nib[0] = 0;
+            for (int k = 1; k < 256; ++k) nib[k] = adpcm::encodeSample(st, smp[k]);
+            for (int k = 0; k < 256; k += 2) clips.push_back((uint8_t)((nib[k] & 15) | ((nib[k + 1] & 15) << 4)));
+        }
+    }
+    for (int i = 0; i < 3; ++i) {
+        char name[24] = {0};
+        snprintf(name, sizeof(name), "%s", voiceName(lines[i]));
+        bank.insert(bank.end(), name, name + 24);
+        putLE(bank, offsets[i]); putLE(bank, frames); putLE(bank, blocks);
+    }
+    bank.insert(bank.end(), clips.begin(), clips.end());
+    static VoiceBank vb;
+    CHECK(vb.load(bank.data(), (int)bank.size()) && vb.has(VO_DSP_PURSUIT) && !vb.has(VO_DSP_DUI), "the voice bank loads (and knows what it lacks)");
+    printf("  %d lines in the list, %s\n", VO_COUNT, voiceName(VO_DSP_PURSUIT));
+    CHECK(voiceOnRadio(VO_DSP_PURSUIT) && !voiceOnRadio(VO_K_RUNNER) && voiceSpeaker(VO_R_GUN) == SPK_REYES, "radio voices vs voices out loud");
+
+    startFresh(130);
+    static AudioMixer mixer;
+    mixer.setVoices(&vb);
+    tap(&Input::triangle);
+    int v = placeCarAhead(18.0f);
+    G->startPursuit(v, G->vehicles[v].driver);
+    bool queued = false;
+    for (int k = 0; k < G->events.voiceCount; ++k) if (G->events.voiceLines[k] == VO_DSP_PURSUIT) queued = true;
+    CHECK(queued, "a pursuit is called on the radio");
+    mixer.update(*G);
+    static float abuf[AudioMixer::RATE * 2];
+    mixer.render(abuf, AudioMixer::RATE / 2);
+    float peak = 0.0f;
+    for (int i = AudioMixer::RATE / 2; i < AudioMixer::RATE; ++i) peak = maxf(peak, absf(abuf[i]));
+    printf("  radio voice level %.2f, playing %s\n", peak, voiceName(mixer.voiceLineNow()));
+    CHECK(mixer.voicePlaying() && mixer.voiceLineNow() == VO_DSP_PURSUIT && peak > 0.05f, "dispatch is heard through the radio");
+    // A woman suspect has no voice in the bank: subtitles only
+    int f = G->spawnPed(G->playerPos() + Vec2(3, 0), 0.0f, 0.0f);
+    G->peds[f].female = true;
+    G->events.clear();
+    G->suspectVoice(f, VO_S_COPS);
+    CHECK(G->events.voiceCount == 0, "no man's voice for a woman suspect");
+    // Without a bank nothing plays (and nothing breaks)
+    static AudioMixer quiet;
+    quiet.update(*G);
+    G->voiceRadio(VO_DSP_LOST);
+    quiet.update(*G);
+    quiet.render(abuf, 1024);
+    CHECK(!quiet.voicePlaying(), "no voice bank: subtitles only");
+}
+
 // Traffic keeps flowing at the bridge ends: no car sits still (away from a red light) for long.
 static void testBridgeTraffic() {
     printf("[bridge traffic]\n");
@@ -1812,6 +1882,7 @@ int main() {
     testNorthportCallouts();
     testSupportUnits();
     testSubway();
+    testVoices();
     testBridgeTraffic();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);

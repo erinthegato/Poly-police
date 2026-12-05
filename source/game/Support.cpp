@@ -31,6 +31,7 @@ void Game::requestAir() {
     airLinger = 0.0f;
     events.radioChirps++;
     notice(1, "Air 3: Copy, Unit 27. Inbound, about fifteen seconds out.");
+    voiceRadio(VO_AIR_INBOUND);
     addCadLog(1, "#%d Air 3 requested", incidentNumber);
 }
 
@@ -68,6 +69,7 @@ void Game::updateAirSupport(float dt) {
     if (airState == AIR_INBOUND && overhead < 160.0f) {
         airState = AIR_ON_SCENE;
         notice(1, "Air 3: Eyes on the suspect. We'll call it from up here.");
+        voiceRadio(VO_AIR_EYES);
     }
     if (airState == AIR_ON_SCENE) {
         airHasEyes = pursuit && overhead < 220.0f;
@@ -88,6 +90,7 @@ void Game::updateAirSupport(float dt) {
             airState = AIR_LEAVING;
             airTimer = 0.0f;
             notice(1, "Air 3: Clearing the area. Good work down there.");
+            voiceRadio(VO_AIR_CLEAR);
         }
     }
     if (airState == AIR_INBOUND && !pursuit) {
@@ -139,6 +142,7 @@ void Game::requestK9() {
     k9Target = (stopStage == STOP_STOPPED && stopVehicle >= 0) ? stopVehicle : -1;
     events.radioChirps++;
     notice(1, "K-9 12: Unit 27, me and Rex are on the way.");
+    voiceRadio(VO_K9_ENROUTE);
     addCadLog(1, "#%d K-9 requested", incidentNumber);
 }
 
@@ -180,6 +184,7 @@ void Game::updateK9(float dt) {
             k9State = K9_CHASE;
             k9Target = pursuitPed;
             say("K-9 handler: \"Police K-9! Stop or I'll send the dog!\"");
+            voice(VO_K9_WARN, h.pos);
         } else if (k9Target >= 0) {
             k9State = K9_SNIFF;
             say("K-9 handler: \"Alright Rex, let's see what we've got. Such!\"");
@@ -205,6 +210,7 @@ void Game::updateK9(float dt) {
             s.resisted = true;
             events.tackles++;
             say("K-9 handler: \"Good boy! He's down, he's down!\"");
+            voice(VO_K9_GOOD, h.pos);
             notice(2, "Rex has the suspect. Hold Square to handcuff.");
             score += 25;
             k9State = K9_GUARD;
@@ -249,6 +255,7 @@ void Game::updateK9(float dt) {
             if (drugs) {
                 dog.pose = 1;   // sits: a passive alert
                 say("K-9 handler: \"He's alerting on the trunk. That's probable cause.\"");
+                voice(VO_K9_ALERT, h.pos);
                 Profile& pr = peds[drv >= 0 ? drv : pas].profile;
                 pr.dogAlert = true;
                 pr.searched = true;
