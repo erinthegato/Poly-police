@@ -9,6 +9,8 @@ void buildPeople(MeshLibrary& lib);
 void buildPs1Part(MeshBuilder& b, int part);   // PS1-style people (Vita edition)
 void buildRoom(MeshBuilder& b, const World& w, int interiorIndex);
 void buildShopDoor(MeshData* m);
+void buildCellDoor(MeshData* m);
+void buildRankMark(MeshData* m);
 void buildSupportUnits(MeshLibrary& lib);      // police dog parts, the Air 3 helicopter, its searchlight
 // Lettering from the HUD font as geometry: origin = bottom-left, along = reading direction (unit).
 float signTextWidth(const char* text, float height);

@@ -493,6 +493,25 @@ int main(int argc, char** argv) {
             look(Vec3(e.x, 1.68f, e.z), Vec3(t.x, 1.2f, t.z));
             char nm[32]; snprintf(nm, sizeof(nm), "%s", names[r.type]);
             shot(dir, nm);
+            if (r.type == INT_PRECINCT) {
+                // Holding cells (one prisoner on the bench), the locker room, the rank board
+                int pz = game.spawnPed(r.toWorld(w.cells[0].benchU - 0.3f, w.cells[0].benchD), 0.0f, 0.0f);
+                if (pz >= 0) game.lodgePrisoner(pz, false);
+                me.pos = r.toWorld(w.cells[0].barsU - 2.5f, 15.0f);
+                for (int f = 0; f < 90; ++f) game.update(in, 1.0f / 60.0f);
+                Vec2 c0 = r.toWorld(w.cells[0].barsU - 3.2f, 9.9f), c1 = r.toWorld(w.cells[0].barsU + 1.5f, 13.5f);
+                look(Vec3(c0.x, 1.7f, c0.z), Vec3(c1.x, 1.0f, c1.z));
+                shot(dir, "46_precinct_cells");
+                Vec2 l0 = r.toWorld(6.8f, 10.2f), l1 = r.toWorld(0.6f, r.depth - 1.5f);
+                look(Vec3(l0.x, 1.7f, l0.z), Vec3(l1.x, 1.1f, l1.z));
+                shot(dir, "47_locker_room");
+                Vec2 b0 = r.toWorld(3.2f, 6.8f), b1 = r.toWorld(0.0f, 6.8f);
+                look(Vec3(b0.x, 1.6f, b0.z), Vec3(b1.x, 1.5f, b1.z));
+                shot(dir, "48_rank_board");
+                Vec2 d0 = r.toWorld(w.deskU - 3.5f, 1.5f), d1 = r.toWorld(w.deskU, 7.5f);
+                look(Vec3(d0.x, 1.7f, d0.z), Vec3(d1.x, 1.6f, d1.z));
+                shot(dir, "49_sergeants_desk");
+            }
             if (r.type == INT_DELI) {
                 Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);
                 me.pos = r.toWorld(r.doorU, -1.5f);

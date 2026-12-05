@@ -58,14 +58,9 @@ void Game::manageInteriors(float dt) {
         playerInterior = now;
     }
 
-    // Booking on foot: walk a cuffed suspect up to the precinct front desk.
-    if (onFoot && playerInterior >= 0 && playerInterior == world.precinctInterior && custodyPed >= 0 &&
-        peds[custodyPed].state == PED_CUFFED && world.interiorAt(peds[custodyPed].pos) == playerInterior) {
-        say("Desk Sgt.: \"Alright, I'll take it from here. Nice work.\"");
-        bookSuspect();
-    }
+    managePrecinct(dt);
 
-    // Talking to people in a room
+    // Talking to people in a room (and, in the precinct, the rank board and your locker)
     if (onFoot && playerInterior >= 0 && menu.id == MENU_NONE && !inputEaten && stopStage == STOP_NONE) {
         int best = -1;
         float bestD = 3.2f;
@@ -79,6 +74,108 @@ void Game::manageInteriors(float dt) {
         if (best >= 0) {
             snprintf(prompt, sizeof(prompt), "Cross: Talk");
             if (pressed(&Input::cross)) { inputEaten = true; staffTalk(best); }
+        } else if (playerInterior == world.precinctInterior) {
+            if ((me - precinctPoint(world.rankBoardU, world.rankBoardD)).len() < 2.0f) {
+                snprintf(prompt, sizeof(prompt), "Cross: Read the rank board");
+                if (pressed(&Input::cross)) {
+                    inputEaten = true;
+                    int next = rank + 1;
+                    if (next >= RANKS) say("Rank board: %s. Top of the board. The precinct is yours.", rankName(rank));
+                    else say("Rank board: %s. Next, %s: %d / %d points, %d / %d arrests.", rankName(rank), rankName(next),
+                             score, rankPoints(next), arrests, rankArrests(next));
+                }
+            } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f) {
+                snprintf(prompt, sizeof(prompt), "Cross: Open your locker");
+                if (pressed(&Input::cross)) {
+                    inputEaten = true;
+                    saveRequested = true;
+                    notice(1, "Locker: gear checked, career saved.");
+                }
+            }
+        }
+    }
+}
+
+Vec2 Game::precinctPoint(float u, float d) const {
+    if (world.precinctInterior < 0) return Vec2(0, 0);
+    return world.interiors[world.precinctInterior].toWorld(u, d);
+}
+
+// Into a holding cell: walked in by the officer, or taken there by the desk if the officer leaves.
+void Game::lodgePrisoner(int idx, bool walkIn) {
+    Ped& p = peds[idx];
+    int cell = idx == lockupPed ? lockupCell : 0;
+    if (jailPed[cell] >= 0 && jailPed[cell] != idx && peds[jailPed[cell]].active) peds[jailPed[cell]].active = false;   // transferred to Central Booking
+    jailPed[cell] = idx;
+    if (idx == lockupPed) lockupPed = -1;
+    p.pathKind = 1;
+    p.pathPos = 0.0f;
+    snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
+    if (walkIn) {
+        notice(2, "Prisoner lodged in cell %c. +10", 'A' + cell);
+        score += 10;
+        return;
+    }
+    // Put there by the station staff: straight onto the bench
+    const HoldingCell& c = world.cells[cell];
+    p.state = PED_STAFF;
+    p.pose = 1;
+    p.target = p.pos = precinctPoint(c.benchU - 0.25f, c.benchD);
+    p.homeHeading = p.heading = dirHeading(world.interiors[world.precinctInterior].across * -1.0f);
+    p.vel = Vec2(0, 0);
+}
+
+void Game::managePrecinct(float dt) {
+    int pr = world.precinctInterior;
+    if (pr < 0) return;
+    const Interior& room = world.interiors[pr];
+    Vec2 me = peds[playerPed].pos;
+    bool onFoot = !playerInCar();
+
+    // Booking on foot: walk the cuffed suspect up to the sergeant's desk.
+    if (onFoot && playerInterior == pr && custodyPed >= 0 && peds[custodyPed].state == PED_CUFFED &&
+        world.interiorAt(peds[custodyPed].pos) == pr) {
+        if ((me - precinctPoint(world.deskU, world.deskD)).len() < 3.0f) bookSuspect();
+        else if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Take your prisoner to the sergeant's desk");
+    }
+
+    // Footsteps for the prisoner to follow around the desk and through the back
+    if (playerInterior == pr && (trailSeq == 0 || (me - trail[(trailSeq - 1) % TRAIL]).len() > 0.6f)) {
+        trail[trailSeq % TRAIL] = me;
+        trailSeq++;
+    }
+    // Walking the booked prisoner back to the cell
+    if (lockupPed >= 0) {
+        Ped& p = peds[lockupPed];
+        if (!p.active || p.state != PED_PRISONER) lockupPed = -1;
+        else if (playerInterior != pr) {
+            say("Desk Sgt.: \"Don't worry about it, I'll have somebody put 'em inside.\"");
+            lodgePrisoner(lockupPed, false);
+        } else {
+            const HoldingCell& c = world.cells[lockupCell];
+            Vec2 door = precinctPoint(c.barsU - 0.9f, (c.d0 + c.d1) * 0.5f);
+            if ((me - door).len() < 2.2f && (p.pos - door).len() < 3.0f) lodgePrisoner(lockupPed, true);
+        }
+    }
+
+    // Cell doors: open while a cell is empty or someone is walking in, shut once they sit down.
+    // Prisoners go when the officer is far away (back to Central Booking).
+    float dist = (playerPos() - room.doorPos()).len();
+    for (int c = 0; c < World::CELLS; ++c) {
+        int& j = jailPed[c];
+        if (j >= 0 && (!peds[j].active || (peds[j].state != PED_STAFF && peds[j].state != PED_PRISONER))) j = -1;
+        if (j >= 0 && dist > 110.0f) { peds[j].active = false; j = -1; }
+        bool shut = j >= 0 && peds[j].state == PED_STAFF;
+        cellDoor[c] = approach(cellDoor[c], shut ? 0.0f : 1.0f, dt * 1.6f);
+        if (cellDoor[c] < 0.3f && onFoot && playerInterior == pr) {
+            // A shut door is solid: keep the officer on the side they are on.
+            const HoldingCell& h = world.cells[c];
+            Vec2 rel = me - room.corner;
+            float u = rel.dot(room.across), d = rel.dot(room.inward);
+            if (d > h.d0 && d < h.d1 && absf(u - h.barsU) < 0.35f) {
+                u = u < h.barsU ? h.barsU - 0.35f : h.barsU + 0.35f;
+                peds[playerPed].pos = room.toWorld(u, d);
+            }
         }
     }
 }

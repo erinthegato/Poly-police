@@ -177,6 +177,23 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
                       Mat4::scale(Vec3(width, 1.0f, 1.0f));
             add(MESH_DOOR, PASS_OPAQUE, dm);
         }
+        if (i == g.world.precinctInterior) {
+            // Holding cell doors swing out into the corridor; a star marks the officer's rank on the board
+            for (int c = 0; c < World::CELLS; ++c) {
+                const HoldingCell& h = g.world.cells[c];
+                float a = g.cellDoor[c] * 1.35f;
+                Vec2 hinge = r.toWorld(h.barsU, h.d0);
+                Vec2 dir = r.inward * cosf(a) - r.across * sinf(a);
+                add(MESH_CELL_DOOR, PASS_OPAQUE, Mat4::translation(Vec3(hinge.x, 0.16f, hinge.z)) * Mat4::rotationY(atan2f(dir.z, dir.x)));
+            }
+            // The star goes at the far end of the officer's row (the board reads toward +along)
+            float y = 2.3f - 0.45f - g.rank * 0.24f;
+            Vec3 along = Vec3(0, 1, 0).cross(Vec3(r.across.x, 0, r.across.z));
+            bool up = along.x * r.inward.x + along.z * r.inward.z > 0;
+            Vec2 sp = r.toWorld(0.09f, up ? 8.6f - 0.35f : 5.0f + 0.35f);
+            Vec2 nx = r.across;
+            add(MESH_RANK_MARK, PASS_OPAQUE, Mat4::translation(Vec3(sp.x, 0.16f + y, sp.z)) * Mat4::rotationY(atan2f(nx.z, nx.x)));
+        }
     }
     addVehicles(g);
     addPeds(g);
@@ -552,7 +569,7 @@ void Scene::addPeds(const Game& g) {
                 float shake = sinf(tPerson * 9.0f) * 0.03f;
                 upper = shoulder * Mat4::rotationZ(s * (PI - 0.45f + shake)) * Mat4::rotationX(0.15f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(0.45f);
-            } else if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY) {
+            } else if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY || p.state == PED_PRISONER) {
                 upper = shoulder * Mat4::rotationX(-0.45f) * Mat4::rotationZ(-s * 0.12f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(-0.5f) * Mat4::rotationZ(-s * 0.9f);
             } else if (p.waveTimer > 0.0f && s > 0) {

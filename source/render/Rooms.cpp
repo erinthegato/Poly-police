@@ -1,6 +1,8 @@
 // Enterable rooms: a bodega, a diner, an office lobby and the precinct lobby.
 // The layout (and collision) comes from World::furnish; this file dresses it up.
 #include "Models.h"
+#include "../game/Game.h"
+#include <stdio.h>
 
 namespace {
 
@@ -34,6 +36,16 @@ struct RoomBuilder {
     // Wall rectangle on the plane u = const (side walls) or d = const, facing the room center.
     void wallU(float u, float d0, float d1, float y0, float y1) { panel(P(u, d0, y0), P(u, d1, y0), P(u, d1, y1), P(u, d0, y1), center); }
     void wallD(float d, float u0, float u1, float y0, float y1) { panel(P(u0, d, y0), P(u1, d, y0), P(u1, d, y1), P(u0, d, y1), center); }
+    // Lettering on a wall, readable from the side 'facing' points to (a room direction).
+    // centered: the text is centered on (u, d); otherwise it starts there.
+    Vec3 readAlong(const Vec2& facing) const { return Vec3(0, 1, 0).cross(Vec3(facing.x, 0, facing.z)); }
+    void text(float u, float d, float y, const Vec2& facing, float h, const char* t, bool centered) {
+        Vec3 along = readAlong(facing);
+        float tw = signTextWidth(t, h);
+        Vec3 o = P(u, d, y) + Vec3(facing.x, 0, facing.z) * 0.004f;
+        if (centered) o = o - along * (tw * 0.5f);
+        signText(b, o, along, h, t);
+    }
 };
 
 static float h01(uint32_t x) { return hash01(x); }
@@ -276,7 +288,7 @@ static void desk(RoomBuilder& R, const Prop& p, bool precinct) {
     if (precinct) b.color(95, 60, 35, MAT_INDOOR); else b.color(60, 60, 66, MAT_INDOOR);
     for (float u = p.u0 + 0.15f; u + 0.6f < p.u1; u += 0.8f) R.box(u, u + 0.6f, p.d0 - 0.015f, p.d0, 0.2f, p.h - 0.2f, false);
     // Monitors near the front edge, screens facing the people working behind the desk
-    for (float u = p.u0 + 0.6f; u < p.u1 - 0.3f; u += 1.6f) {
+    for (float u = p.u0 + 0.6f; u < p.u1 - 0.3f; u += precinct ? p.u1 - p.u0 - 1.2f : 1.6f) {
         b.color(20, 20, 22, MAT_INDOOR);
         R.box(u - 0.25f, u + 0.25f, p.d0 + 0.10f, p.d0 + 0.15f, p.h + 0.05f, p.h + 0.38f);
         R.box(u - 0.05f, u + 0.05f, p.d0 + 0.15f, p.d0 + 0.25f, p.h, p.h + 0.05f);   // stand
@@ -292,7 +304,182 @@ static void desk(RoomBuilder& R, const Prop& p, bool precinct) {
         b.color(225, 190, 90, MAT_CHROME);
         float um = (p.u0 + p.u1) * 0.5f;
         R.box(um - 0.35f, um + 0.35f, p.d0 - 0.03f, p.d0, p.h - 0.35f, p.h - 0.12f);
+        // Brass rail along the front edge of the raised desk
+        b.color(200, 165, 80, MAT_CHROME);
+        R.box(p.u0, p.u1, p.d0 - 0.02f, p.d0 + 0.02f, p.h + 0.22f, p.h + 0.26f);
+        for (float u = p.u0 + 0.05f; u < p.u1; u += 1.5f) R.box(u - 0.015f, u + 0.015f, p.d0 - 0.015f, p.d0 + 0.015f, p.h, p.h + 0.22f);
+        // The blotter (arrest log) open on the desk and a green banker's lamp
+        b.color(30, 60, 40, MAT_INDOOR);
+        R.box(um - 0.5f, um + 0.5f, p.d0 + 0.55f, p.d1 - 0.1f, p.h, p.h + 0.02f);
+        b.color(235, 230, 210, MAT_INDOOR);
+        R.box(um - 0.42f, um + 0.42f, p.d0 + 0.6f, p.d1 - 0.15f, p.h + 0.02f, p.h + 0.05f);
+        b.color(40, 120, 70, MAT_INDOOR);
+        R.box(um + 0.65f, um + 0.95f, p.d0 + 0.75f, p.d0 + 0.9f, p.h + 0.32f, p.h + 0.4f);
+        b.color(200, 165, 80, MAT_CHROME);
+        b.cylinder(R.P(um + 0.8f, p.d0 + 0.85f, p.h), 0.01f, 0.33f, 5);
+        b.color(255, 230, 160, MAT_GLOW);
+        R.box(um + 0.67f, um + 0.93f, p.d0 + 0.76f, p.d0 + 0.89f, p.h + 0.31f, p.h + 0.32f, false);
+        // "DESK OFFICER" sign hanging over it
+        b.color(20, 24, 40, MAT_INDOOR);
+        R.box(um - 0.9f, um + 0.9f, p.d0 - 0.02f, p.d0 + 0.02f, 2.55f, 2.9f);
+        b.color(240, 236, 220, MAT_INDOOR);
+        R.text(um, p.d0 - 0.025f, 2.63f, R.r.inward * -1.0f, 0.2f, "DESK OFFICER", true);
+        b.color(30, 30, 32, MAT_INDOOR);
+        b.cylinder(R.P(um - 0.7f, p.d0, 2.9f), 0.01f, R.r.height - 2.9f, 4);
+        b.cylinder(R.P(um + 0.7f, p.d0, 2.9f), 0.01f, R.r.height - 2.9f, 4);
     }
+}
+
+// ---------------------------------------------------------------- precinct
+// Inside wall, floor to ceiling, with a wood wainscot and baseboards on both faces
+static void partition(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(190, 196, 184, MAT_INDOOR);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h - 0.01f, false);
+    b.color(120, 80, 50, MAT_INDOOR_WOOD);
+    R.box(p.u0 - 0.03f, p.u1 + 0.03f, p.d0 - 0.03f, p.d1 + 0.03f, 0.0f, 1.05f);
+    b.color(40, 38, 36, MAT_INDOOR);
+    R.box(p.u0 - 0.04f, p.u1 + 0.04f, p.d0 - 0.04f, p.d1 + 0.04f, 0.0f, 0.12f, false);
+}
+
+// Row of grey steel lockers with vents, handles and a name card
+static void lockers(RoomBuilder& R, const Prop& p, uint32_t seed) {
+    MeshBuilder& b = R.b;
+    bool alongD = (p.d1 - p.d0) > (p.u1 - p.u0);
+    float len = alongD ? p.d1 - p.d0 : p.u1 - p.u0;
+    int n = (int)(len / 0.45f);
+    float w = len / n;
+    b.color(92, 100, 108, MAT_PAINT);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h);
+    b.color(40, 40, 42, MAT_INDOOR);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, 0.1f, false);
+    for (int k = 0; k < n; ++k) {
+        float a = (alongD ? p.d0 : p.u0) + k * w;
+        // The front face: the side away from the wall
+        float f = alongD ? p.u1 + 0.005f : p.d0 - 0.005f;
+        bool open = h01(seed + k * 31u) > 0.92f;
+        b.color(70, 76, 84, MAT_PAINT);   // door seams
+        if (alongD) R.box(p.u1 - 0.01f, f, a, a + 0.015f, 0.12f, p.h - 0.04f, false);
+        else R.box(a, a + 0.015f, f, p.d0 + 0.01f, 0.12f, p.h - 0.04f, false);
+        b.color(45, 48, 52, MAT_INDOOR);  // vents near the top
+        for (int v = 0; v < 4; ++v) {
+            float y = p.h - 0.3f - v * 0.05f;
+            if (alongD) R.box(p.u1, f + 0.002f, a + 0.1f, a + w - 0.1f, y, y + 0.02f, false);
+            else R.box(a + 0.1f, a + w - 0.1f, f - 0.002f, p.d0, y, y + 0.02f, false);
+        }
+        b.color(170, 172, 176, MAT_CHROME);   // handle
+        if (alongD) R.box(p.u1, f + 0.03f, a + w - 0.1f, a + w - 0.07f, 1.0f, 1.2f);
+        else R.box(a + w - 0.1f, a + w - 0.07f, f - 0.03f, p.d0, 1.0f, 1.2f);
+        b.color(235, 232, 220, MAT_INDOOR);   // name card
+        if (alongD) R.box(p.u1, f + 0.002f, a + 0.12f, a + 0.28f, 1.5f, 1.58f, false);
+        else R.box(a + 0.12f, a + 0.28f, f - 0.002f, p.d0, 1.5f, 1.58f, false);
+        if (open) {   // one door left ajar, a jacket inside
+            b.color(92, 100, 108, MAT_PAINT);
+            if (alongD) R.box(p.u1, p.u1 + 0.3f, a + 0.02f, a + 0.04f, 0.12f, p.h - 0.05f);
+            else R.box(a + 0.02f, a + 0.04f, p.d0 - 0.3f, p.d0, 0.12f, p.h - 0.05f);
+            b.color(25, 30, 55, MAT_INDOOR);
+            if (alongD) R.box(p.u1 - 0.05f, p.u1 + 0.004f, a + 0.08f, a + w - 0.08f, 0.9f, 1.75f, false);
+            else R.box(a + 0.08f, a + w - 0.08f, p.d0 - 0.004f, p.d0 + 0.05f, 0.9f, 1.75f, false);
+        }
+    }
+}
+
+// Holding cell bars: flat steel bands top, middle and bottom, round bars between
+static void cellBars(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float um = (p.u0 + p.u1) * 0.5f;
+    b.color(70, 78, 86, MAT_PAINT);
+    const float bands[3] = {0.05f, 1.1f, 2.35f};
+    for (int k = 0; k < 3; ++k) R.box(um - 0.04f, um + 0.04f, p.d0, p.d1, bands[k], bands[k] + 0.07f);
+    R.box(um - 0.05f, um + 0.05f, p.d0, p.d1, 2.42f, p.h);   // steel panel up to the ceiling
+    for (float d = p.d0 + 0.06f; d < p.d1 - 0.03f; d += 0.14f)
+        b.cylinder(R.P(um, d, 0.0f), 0.016f, 2.42f, 5, false);
+    R.box(um - 0.05f, um + 0.05f, p.d0, p.d0 + 0.06f, 0.0f, 2.42f);
+    R.box(um - 0.05f, um + 0.05f, p.d1 - 0.06f, p.d1, 0.0f, 2.42f);
+}
+
+// Cell furniture: a steel bench along the back wall and a steel toilet in the corner
+static void cellInside(RoomBuilder& R, const HoldingCell& c, int idx, float d0, float d1) {
+    MeshBuilder& b = R.b;
+    float W = R.r.width;
+    b.color(150, 154, 158, MAT_CHROME);
+    R.box(W - 0.6f, W, d0 + 0.3f, d1 - 1.2f, 0.42f, 0.47f);
+    b.color(60, 62, 66, MAT_INDOOR);
+    R.box(W - 0.55f, W - 0.05f, d0 + 0.4f, d0 + 0.5f, 0.0f, 0.42f);
+    R.box(W - 0.55f, W - 0.05f, d1 - 1.4f, d1 - 1.3f, 0.0f, 0.42f);
+    b.color(170, 174, 178, MAT_CHROME);
+    R.box(W - 0.55f, W - 0.05f, d1 - 0.75f, d1 - 0.1f, 0.0f, 0.42f);
+    R.box(W - 0.2f, W - 0.02f, d1 - 0.7f, d1 - 0.15f, 0.42f, 0.9f);
+    // Cell letter over the door, on the corridor side
+    b.color(20, 20, 24, MAT_INDOOR);
+    R.box(c.barsU - 0.08f, c.barsU - 0.06f, c.d0 - 0.2f, c.d1 + 0.2f, 2.55f, 2.88f);
+    b.color(240, 220, 80, MAT_INDOOR);
+    char t[16];
+    snprintf(t, sizeof(t), "CELL %c", 'A' + idx);
+    R.text(c.barsU - 0.085f, (c.d0 + c.d1) * 0.5f, 2.62f, R.r.across * -1.0f, 0.2f, t, true);
+}
+
+// The rank board: five brass plates, each with the rank's insignia and name
+static void rankBoard(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float u = 0.01f;
+    b.color(70, 45, 28, MAT_INDOOR_WOOD);
+    R.box(0.0f, 0.06f, p.d0, p.d1, p.h - 2.0f + 0.4f, p.h + 0.05f);
+    b.color(20, 30, 70, MAT_INDOOR);
+    R.box(0.0f, 0.065f, p.d0 + 0.08f, p.d1 - 0.08f, p.h - 1.6f + 0.05f, p.h - 0.03f);
+    // Rows read from 'start' toward the other end (whichever way is left-to-right for the reader)
+    Vec2 facing = R.r.across;
+    Vec3 along = R.readAlong(facing);
+    float sg = along.dot(Vec3(R.r.inward.x, 0, R.r.inward.z)) > 0 ? 1.0f : -1.0f;
+    float start = sg > 0 ? p.d0 : p.d1;
+    b.color(225, 200, 120, MAT_INDOOR);
+    R.text(0.066f, (p.d0 + p.d1) * 0.5f, p.h - 0.22f, facing, 0.11f, "HUDSON CITY POLICE - RANKS", true);
+    for (int k = 0; k < Game::RANKS; ++k) {
+        float y = p.h - 0.45f - k * 0.24f;
+        b.color(200, 165, 80, MAT_CHROME);
+        R.box(u, 0.075f, p.d0 + 0.2f, p.d1 - 0.2f, y - 0.1f, y + 0.1f);
+        // Insignia: chevrons up to sergeant, then bars
+        b.color(30, 40, 90, MAT_INDOOR);
+        float ic = start + sg * 0.42f;
+        if (k == 0) R.box(0.076f, 0.08f, ic - 0.09f, ic + 0.09f, y - 0.06f, y + 0.06f);
+        else if (k <= 2) for (int c = 0; c < k + 1; ++c) R.box(0.076f, 0.08f, ic - 0.09f, ic + 0.09f, y - 0.07f + c * 0.05f, y - 0.045f + c * 0.05f);
+        else for (int c = 0; c < k - 2; ++c) R.box(0.076f, 0.08f, ic - 0.1f + c * 0.12f, ic - 0.03f + c * 0.12f, y - 0.07f, y + 0.07f);
+        b.color(20, 20, 24, MAT_INDOOR);
+        R.text(0.077f, start + sg * 0.65f, y - 0.06f, facing, 0.12f, Game::rankName(k), false);
+    }
+}
+
+// Booking station: counter with a fingerprint scanner, a camera on a tripod and a height chart
+static void bookingStation(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(60, 62, 68, MAT_INDOOR);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h - 0.04f);
+    b.color(190, 186, 176, MAT_INDOOR);
+    R.box(p.u0 - 0.03f, p.u1 + 0.03f, p.d0 - 0.03f, p.d1, p.h - 0.04f, p.h);
+    float dm = p.d0 + 0.6f;
+    b.color(25, 25, 28, MAT_INDOOR);
+    R.box(p.u0 + 0.15f, p.u0 + 0.5f, dm - 0.15f, dm + 0.15f, p.h, p.h + 0.08f);
+    b.color(80, 220, 120, MAT_GLOW);
+    R.box(p.u0 + 0.2f, p.u0 + 0.45f, dm - 0.1f, dm + 0.1f, p.h + 0.08f, p.h + 0.085f, true);
+    b.color(20, 20, 22, MAT_INDOOR);   // monitor
+    R.box(p.u0 + 0.1f, p.u0 + 0.14f, p.d0 + 1.2f, p.d0 + 1.75f, p.h + 0.05f, p.h + 0.42f);
+    b.color(120, 160, 220, MAT_GLOW);
+    R.box(p.u0 + 0.14f, p.u0 + 0.145f, p.d0 + 1.23f, p.d0 + 1.72f, p.h + 0.08f, p.h + 0.39f, false);
+    // Height chart on the wall at the back, the camera on a tripod facing it
+    float D = R.r.depth;
+    b.color(235, 235, 228, MAT_INDOOR);
+    R.wallD(D - 0.006f, p.u0 - 2.6f, p.u0 - 1.4f, 0.9f, 2.2f);
+    b.color(30, 30, 34, MAT_INDOOR);
+    for (int k = 0; k < 14; ++k) R.wallD(D - 0.008f, p.u0 - 2.6f, p.u0 - (k % 2 ? 2.3f : 2.15f), 0.9f + k * 0.1f, 0.91f + k * 0.1f);
+    Vec3 cam = R.P(p.u0 - 2.0f, D - 3.0f, 1.45f);
+    b.color(25, 25, 28, MAT_INDOOR);
+    for (int k = 0; k < 3; ++k) {
+        float a = k * 2.09f;
+        b.beam(cam - Vec3(0, 0.05f, 0), cam + Vec3(cosf(a) * 0.3f, -1.4f, sinf(a) * 0.3f), 0.02f);
+    }
+    R.box(p.u0 - 2.12f, p.u0 - 1.88f, D - 3.12f, D - 2.88f, 1.42f, 1.6f);
+    b.color(60, 60, 66, MAT_CHROME);
+    R.box(p.u0 - 2.05f, p.u0 - 1.95f, D - 2.88f, D - 2.78f, 1.46f, 1.56f);
 }
 
 static void elevators(RoomBuilder& R, const Prop& p) {
@@ -549,8 +736,18 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_BOARD: board(R, p, precinct); break;
             case PROP_OVEN: oven(R, p); break;
             case PROP_TABLE: cafeTable(R, p); break;
+            case PROP_PARTITION: partition(R, p); break;
+            case PROP_LOCKERS: lockers(R, p, (uint32_t)(k * 97)); break;
+            case PROP_CELL_BARS: cellBars(R, p); break;
+            case PROP_RANK_BOARD: rankBoard(R, p); break;
+            case PROP_BOOKING: bookingStation(R, p); break;
             default: break;
         }
+    }
+    if (precinct) {
+        float bw1 = 9.4f, mid = (bw1 + D) * 0.5f;
+        cellInside(R, w.cells[0], 0, bw1, mid - 0.1f);
+        cellInside(R, w.cells[1], 1, mid + 0.1f, D);
     }
 }
 
@@ -572,5 +769,34 @@ void buildShopDoor(MeshData* m) {
     b.beam(Vec3(w - 0.12f, 1.0f, -0.09f), Vec3(w - 0.12f, 1.0f, -t), 0.03f);
     b.color(220, 200, 60);                                     // "OPEN" sticker
     b.quad(Vec3(0.35f, 1.5f, -0.012f), Vec3(0.65f, 1.5f, -0.012f), Vec3(0.65f, 1.62f, -0.012f), Vec3(0.35f, 1.62f, -0.012f));
+    b.finish();
+}
+
+// Holding cell door: bars in a steel frame. Hinge at the origin, the door runs along +X (1.2 m).
+void buildCellDoor(MeshData* m) {
+    MeshBuilder b(m);
+    const float w = 1.2f, h = 2.4f;
+    b.color(70, 78, 86, MAT_PAINT);
+    b.box(Vec3(0.0f, 0.0f, -0.04f), Vec3(0.06f, h, 0.04f));
+    b.box(Vec3(w - 0.06f, 0.0f, -0.04f), Vec3(w, h, 0.04f));
+    const float bands[3] = {0.05f, 1.1f, 2.3f};
+    for (int k = 0; k < 3; ++k) b.box(Vec3(0.0f, bands[k], -0.035f), Vec3(w, bands[k] + 0.07f, 0.035f));
+    for (float x = 0.13f; x < w - 0.08f; x += 0.14f) b.cylinder(Vec3(x, 0.0f, 0.0f), 0.016f, h, 5, false);
+    b.color(40, 40, 44, MAT_INDOOR);   // lock box and the food slot
+    b.box(Vec3(w - 0.22f, 1.0f, -0.07f), Vec3(w - 0.06f, 1.25f, 0.07f));
+    b.box(Vec3(0.4f, 1.0f, -0.045f), Vec3(0.8f, 1.17f, 0.045f));
+    b.finish();
+}
+
+// Glowing star pinned next to the officer's current rank on the board (faces +X)
+void buildRankMark(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(255, 215, 90, MAT_GLOW);
+    for (int k = 0; k < 5; ++k) {
+        float a0 = k * 2.0f * PI / 5.0f, a1 = a0 + PI / 5.0f, a2 = a0 + 2.0f * PI / 5.0f;
+        Vec3 c(0, 0, 0), p0(0, sinf(a0) * 0.08f, cosf(a0) * 0.08f), p1(0, sinf(a1) * 0.035f, cosf(a1) * 0.035f), p2(0, sinf(a2) * 0.08f, cosf(a2) * 0.08f);
+        b.tri(c, p0, p1); b.tri(c, p1, p0);
+        b.tri(c, p1, p2); b.tri(c, p2, p1);
+    }
     b.finish();
 }

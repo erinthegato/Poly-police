@@ -44,6 +44,7 @@ enum PedState {
     PED_LOITER,         // standing around (callout suspect on foot)
     PED_KNOCKED,        // hit by a car: falls, slides, then gets back up
     PED_STAFF,          // works in (or is a regular at) one of the enterable rooms
+    PED_PRISONER,       // booked at the desk, cuffed, walked to a holding cell (pathKind 0 follow, 1 into the cell)
     // Ambient pedestrians
     PED_WALK,           // walking along the sidewalk around a block
     PED_WAIT_CROSS,     // waiting at the corner for the walk signal
@@ -341,7 +342,7 @@ public:
     int partnerTaskCar;          // the car whose passenger the partner is handling
     int partnerCustodyPed;       // a second arrestee (the passenger), cuffed by the partner
     int armedThreat() const;     // an armed suspect facing the officers right now, or -1
-    void bookOne(int pedIdx, bool* closesCallout);
+    void bookOne(int pedIdx, bool* closesCallout, bool walkIn = false);
     // ---- Air support (Air 3) and the K-9 unit
     int airState;
     Vec3 airPos;                 // helicopter position (y = altitude)
@@ -383,6 +384,16 @@ public:
     // Enterable rooms
     float doorOpen[World::MAX_INTERIORS];   // 0 closed .. 1 swung open
     int staffPed[World::MAX_INTERIORS][3];  // people spawned in each room (-1 = none)
+    int jailPed[World::CELLS];              // prisoner in each holding cell (-1 = empty)
+    float cellDoor[World::CELLS];           // 0 shut .. 1 swung open
+    int lockupPed;                          // booked prisoner the officer is walking to a cell (-1 = none)
+    int lockupCell;
+    static const int TRAIL = 32;
+    Vec2 trail[TRAIL];                      // the officer's footsteps in the precinct (the prisoner follows them)
+    int trailSeq;
+    Vec2 precinctPoint(float u, float d) const;   // room coordinates of the precinct to world
+    void lodgePrisoner(int ped, bool walkIn);     // walk into the cell (or be put there by the desk)
+    void managePrecinct(float dt);
     int playerInterior;                     // room the officer is standing in (-1 outdoors)
     bool frontOnRoad, rearOnRoad;           // for curb bumps under the player's car
 

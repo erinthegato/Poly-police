@@ -493,15 +493,19 @@ void Game::bookSuspect() {
     int who[2] = {custodyPed, partnerCustodyPed};
     for (int k = 0; k < 2; ++k)
         if (who[k] >= 0 && peds[who[k]].active && (peds[who[k]].state == PED_IN_CUSTODY || peds[who[k]].state == PED_CUFFED))
-            bookOne(who[k], &wasCallout);
+            bookOne(who[k], &wasCallout, peds[who[k]].state == PED_CUFFED && playerInterior == world.precinctInterior);
     custodyPed = partnerCustodyPed = -1;
     voiceRadio(VO_DSP_BOOKED);
     hasWaypoint = false;
+    if (lockupPed >= 0 && peds[lockupPed].state == PED_PRISONER) {
+        say("Desk Sgt.: \"Okay, they're on the blotter. Put 'em in cell %c, back on the right.\"", 'A' + lockupCell);
+        snprintf(objective, sizeof(objective), "Walk your prisoner to holding cell %c (through the back, on the right).", 'A' + lockupCell);
+    } else
     snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
     if (wasCallout) endCallout("Call closed with an arrest.");
 }
 
-void Game::bookOne(int idx, bool* closesCallout) {
+void Game::bookOne(int idx, bool* closesCallout, bool walkIn) {
     Ped& s = peds[idx];
     char name[40];
     s.profile.fullName(name, sizeof(name));
@@ -523,6 +527,21 @@ void Game::bookOne(int idx, bool* closesCallout) {
     }
     if (vehicles[playerCar].rearPassenger == idx) vehicles[playerCar].rearPassenger = -1;
     if (vehicles[playerCar].rearPassenger2 == idx) vehicles[playerCar].rearPassenger2 = -1;
+    if (walkIn && s.arrestJustified && world.precinctInterior >= 0) {
+        // Booked at the desk: the officer still has to put them in a cell.
+        if (lockupPed >= 0 && lockupPed != idx && peds[lockupPed].state == PED_PRISONER) lodgePrisoner(lockupPed, false);
+        s.state = PED_PRISONER;
+        s.pathKind = 0;
+        trail[trailSeq % TRAIL] = peds[playerPed].pos;
+        trailSeq++;
+        s.pathPos = (float)(trailSeq - 1);
+        s.escortedBy = 0;
+        s.interior = world.precinctInterior;
+        lockupPed = idx;
+        // An empty cell if there is one, otherwise the one that has held someone longest
+        lockupCell = jailPed[0] < 0 ? 0 : (jailPed[1] < 0 ? 1 : (lockupCell + 1) % World::CELLS);
+        return;
+    }
     s.active = false;
 }
 

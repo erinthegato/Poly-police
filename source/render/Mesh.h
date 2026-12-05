@@ -129,6 +129,8 @@ enum MeshId {
     MESH_GUITAR,        // acoustic guitar held across the chest: body at the origin, neck toward -X
     MESH_GUITAR_CASE,   // open guitar case on the floor (busker's tips)
     MESH_TUBE_LIGHT,    // one fluorescent tube fixture, 2.4 m along Z (tinted: flickers)
+    MESH_CELL_DOOR,     // holding cell door (bars), hinge at the origin, 1.2 m along +X
+    MESH_RANK_MARK,     // small glowing star for the rank board (faces +X)
     MESH_FIXED_COUNT
 };
 

@@ -274,7 +274,7 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_DINER: W = rng.range(10.0f, 13.0f); D = rng.range(9.5f, 11.5f); H = 3.6f; break;
     case INT_LOBBY: W = rng.range(11.0f, 15.0f); D = rng.range(10.0f, 12.5f); H = 5.2f; break;
     case INT_PIZZA: W = rng.range(7.5f, 9.5f); D = rng.range(8.5f, 10.5f); H = 3.4f; break;
-    default: W = 16.0f; D = 11.0f; H = 4.0f; break;
+    default: W = 26.0f; D = 18.0f; H = 4.0f; break;
     }
     W = minf(W, bw - 1.0f);
     D = minf(D, bdepth - wall - 0.6f);
@@ -375,15 +375,46 @@ void World::furnish(Interior& r, Rng& rng) {
         if (tables > 0 && rng.chance(0.8f)) addStaff(r, 1.0f, 2.6f + 0.6f, 0, 1, 1);   // customer at a table
         break;
     }
-    default: {   // precinct lobby
-        addProp(r, PROP_DESK, true, 3.5f, W - 3.5f, D - 4.2f, D - 3.2f, 1.3f);
+    default: {   // the precinct: lobby in front, locker room, back corridor and holding cells behind
+        // Lobby: waiting benches, the raised sergeant's desk, flags, the rank board.
         addProp(r, PROP_BENCH, true, 0.2f, 0.75f, 1.5f, 4.5f, 0.5f);
         addProp(r, PROP_BENCH, true, W - 0.75f, W - 0.2f, 1.5f, 4.5f, 0.5f);
-        addProp(r, PROP_FLAGS, true, W - 1.3f, W - 0.6f, D - 1.4f, D - 0.7f, 2.6f);
-        addProp(r, PROP_BOARD, false, 0.0f, 0.06f, 5.4f, 8.2f, 2.1f);
-        addProp(r, PROP_BOARD, false, W * 0.5f - 1.5f, W * 0.5f + 1.5f, D - 0.06f, D, 2.6f);
-        addStaff(r, W * 0.5f, D - 2.4f, 0, -1, 0);                       // desk sergeant
-        addStaff(r, W * 0.5f + 2.6f, D - 2.6f, -0.4f, -1, 0);           // officer doing paperwork
+        float dc = W * 0.5f;
+        addProp(r, PROP_DESK, true, dc - 4.5f, dc + 4.5f, 6.0f, 7.2f, 1.3f);
+        addProp(r, PROP_FLAGS, true, W - 2.0f, W - 1.3f, 7.8f, 8.5f, 2.6f);
+        addProp(r, PROP_RANK_BOARD, false, 0.0f, 0.06f, 5.0f, 8.6f, 2.3f);
+        // Back wall of the lobby, with a way through at each end of the desk
+        const float bw0 = 9.2f, bw1 = 9.4f;
+        addProp(r, PROP_PARTITION, true, 0.0f, dc - 5.0f, bw0, bw1, r.height);
+        addProp(r, PROP_PARTITION, true, dc - 3.4f, dc + 3.4f, bw0, bw1, r.height);
+        addProp(r, PROP_PARTITION, true, dc + 5.0f, W, bw0, bw1, r.height);
+        addProp(r, PROP_BOARD, false, dc - 2.5f, dc + 2.5f, bw0, bw0 + 0.06f, 2.6f);   // city seal over the desk
+        // Locker room on the left (door from the back corridor)
+        float lw = dc - 5.0f;
+        addProp(r, PROP_PARTITION, true, lw - 0.2f, lw, bw1, bw1 + 0.8f, r.height);
+        addProp(r, PROP_PARTITION, true, lw - 0.2f, lw, bw1 + 2.2f, D, r.height);
+        addProp(r, PROP_LOCKERS, true, 0.0f, 0.55f, bw1 + 0.6f, D - 0.6f, 2.0f);
+        addProp(r, PROP_LOCKERS, true, 1.0f, lw - 0.8f, D - 0.55f, D, 2.0f);
+        addProp(r, PROP_BENCH, true, 2.8f, 3.35f, bw1 + 2.6f, bw1 + 6.0f, 0.5f);
+        // Two holding cells along the right wall, bars facing the corridor
+        float bu = W - 4.4f, mid = (bw1 + D) * 0.5f;
+        float cd[2][2] = {{bw1, mid - 0.1f}, {mid + 0.1f, D}};
+        for (int c = 0; c < CELLS; ++c) {
+            float a = cd[c][0], b = cd[c][1];
+            HoldingCell& h = cells[c];
+            h.barsU = bu; h.d0 = a + 0.6f; h.d1 = a + 1.8f;
+            h.benchU = W - 0.55f; h.benchD = (a + b) * 0.5f + 0.6f;
+            addProp(r, PROP_CELL_BARS, true, bu - 0.1f, bu + 0.1f, a, h.d0, r.height);
+            addProp(r, PROP_CELL_BARS, true, bu - 0.1f, bu + 0.1f, h.d1, b, r.height);
+        }
+        addProp(r, PROP_PARTITION, true, bu + 0.1f, W, mid - 0.1f, mid + 0.1f, r.height);
+        addProp(r, PROP_BOOKING, true, bu - 3.6f, bu - 2.8f, D - 2.6f, D, 1.0f);
+        deskU = dc; deskD = 5.2f;
+        rankBoardU = 0.9f; rankBoardD = 6.8f;
+        lockerU = 1.1f; lockerD = bw1 + 4.3f;
+        addStaff(r, dc, 8.2f, 0, -1, 0);                                 // desk sergeant, up on the platform
+        addStaff(r, bu - 2.2f, D - 1.3f, -1, 0, 0);                      // officer at the booking station
+        addStaff(r, 3.4f, bw1 + 4.0f, 1, 0, 1);                          // officer on the locker room bench
         break;
     }
     }

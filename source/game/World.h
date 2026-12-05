@@ -47,6 +47,11 @@ enum PropKind {
     PROP_BOARD,         // notice board / directory on a wall (flat)
     PROP_OVEN,          // pizzeria: stainless deck ovens against the back wall
     PROP_TABLE,         // pizzeria: small table with two chairs
+    PROP_PARTITION,     // precinct: inside wall, floor to ceiling
+    PROP_LOCKERS,       // precinct: row of steel lockers against a wall
+    PROP_CELL_BARS,     // precinct: holding cell bars (the door is drawn separately, it moves)
+    PROP_RANK_BOARD,    // precinct: the rank board on the lobby wall (flat)
+    PROP_BOOKING,       // precinct: booking station (counter, camera, height chart)
     PROP_KIND_COUNT
 };
 struct Prop { uint8_t kind; bool solid; float u0, u1, d0, d1, h; };
@@ -62,7 +67,7 @@ struct Interior {
     float doorU;            // door center (meters along 'across')
     float doorHalf;         // half the door opening width
     char name[28];
-    static const int MAX_PROPS = 16;
+    static const int MAX_PROPS = 24;
     Prop props[MAX_PROPS];
     int propCount;
     Vec2 staffPos[3];       // where the people working here stand (or sit)
@@ -76,6 +81,10 @@ struct Interior {
         return p.x > x0 - margin && p.x < x1 + margin && p.z > z0 - margin && p.z < z1 + margin;
     }
 };
+
+// A holding cell in the precinct, in room coordinates: the bars run along u = barsU, the door
+// fills d0..d1 (hinged at d0) and the prisoner sits on the bench at (benchU, benchD).
+struct HoldingCell { float barsU, d0, d1, benchU, benchD; };
 
 // A subway station: a platform hall under an avenue between two streets, with a stair down
 // from each sidewalk (west stair at the south end going north, east stair at the north end).
@@ -220,6 +229,11 @@ public:
     Interior interiors[MAX_INTERIORS];
     int interiorCount;
     int precinctInterior;        // index of the precinct lobby
+    // Precinct layout (room coordinates of the precinct interior)
+    static const int CELLS = 2;
+    HoldingCell cells[CELLS];
+    float deskU, deskD;          // where the officer stands to talk to the desk sergeant
+    float rankBoardU, rankBoardD, lockerU, lockerD;
     Solid solids[MAX_SOLIDS];    // everything that blocks movement and sight
     int solidCount;
     int buildingInterior[MAX_BUILDINGS];   // room inside each building, or -1

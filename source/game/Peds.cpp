@@ -193,6 +193,45 @@ void Game::updatePeds(float dt) {
             }
             break;
 
+        case PED_PRISONER: {
+            if (p.pathKind == 0) {
+                // Still on the officer's arm: follow their footsteps to the cells
+                int seq = (int)p.pathPos;
+                if (seq < trailSeq - TRAIL) seq = trailSeq - TRAIL;
+                Vec2 goal = trail[seq % TRAIL];
+                while (seq < trailSeq - 1 && (goal - p.pos).len() < 0.45f) { seq++; goal = trail[seq % TRAIL]; }
+                p.pathPos = (float)seq;
+                Vec2 to = goal - p.pos;
+                float d = to.len();
+                bool close = (player.pos - p.pos).len() < 1.4f;
+                movePed(p, to.normalized(), (close || d < 0.1f) ? 0.0f : minf(5.0f, 1.2f + d * 2.5f), dt);
+                break;
+            }
+            // Into the cell: up to the door, through it, then over to the bench
+            int cell = 0;
+            for (int k = 0; k < World::CELLS; ++k) if (jailPed[k] == i) cell = k;
+            const HoldingCell& c = world.cells[cell];
+            float dm = (c.d0 + c.d1) * 0.5f;
+            Vec2 pts[3] = {precinctPoint(c.barsU - 0.9f, dm), precinctPoint(c.barsU + 0.9f, dm), precinctPoint(c.benchU - 0.45f, c.benchD)};
+            int stage = (int)p.pathPos;
+            Vec2 to = pts[stage] - p.pos;
+            if (to.len() < 0.35f) {
+                if (stage < 2) p.pathPos = (float)(stage + 1);
+                else {
+                    p.state = PED_STAFF;
+                    p.pose = 1;
+                    p.target = precinctPoint(c.benchU - 0.25f, c.benchD);
+                    p.homeHeading = dirHeading(world.interiors[world.precinctInterior].across * -1.0f);
+                    p.heading = p.homeHeading;
+                }
+                break;
+            }
+            p.pos = p.pos + to.normalized() * minf(to.len(), 1.3f * dt);   // a shuffle; the bars would stop movePed
+            p.heading = dirHeading(to);
+            p.vel = to.normalized() * 1.3f;
+            break;
+        }
+
         case PED_CUFFED: {
             // Walk behind the officer holding the arm (the player or the partner).
             const Ped& lead = (p.escortedBy > 0 && peds[p.escortedBy - 1].active) ? peds[p.escortedBy - 1] : player;

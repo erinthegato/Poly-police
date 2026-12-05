@@ -97,8 +97,14 @@ if you don't have it, extract it once with ShaRKF00D.
 | Start | Pause | |
 
 Walk up to a shop door and it swings open: delis, diners, office lobbies and the
-27th Precinct lobby have real rooms inside. Walk a handcuffed suspect into the precinct
-lobby to book them on foot. The pause menu (Start) has **Vibration** and **Music** switches.
+27th Precinct have real rooms inside. The pause menu (Start) has **Vibration** and **Music** switches.
+
+**The 27th Precinct** has a lobby with the raised sergeant's desk, a locker room, a back
+corridor with a booking station, and two holding cells. To book on foot, walk your handcuffed
+suspect up to the **sergeant's desk**; then walk them through the back to the cell the sergeant
+names (they follow your footsteps) and the door slams shut behind them (+10). Leave the building
+first and the desk puts them away for you. The **rank board** in the lobby (Cross) shows your
+rank with a gold star and what the next one takes; your **locker** (Cross) saves the career.
 
 ## How a traffic stop works
 
@@ -202,6 +208,19 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 `atracdenc` (`atracdenc -e atrac3plus --container riff -i theme.wav -o SND0.AT3`, from a
 44.1 kHz 16-bit WAV) and put the file in `pkgfiles/`; the next build includes it.
 
+### Voiced radio (optional)
+
+Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. The game looks for
+`voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
+
+1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
+   clear pause between them (we use ElevenLabs): `assets/voices/dispatch.mp3`, `air.mp3`,
+   `k9.mp3`, `kowalski.mp3`, `reyes.mp3`, `suspect.mp3`.
+2. `python3 tools/make_voices.py` splits the takes at the pauses and writes
+   `pkgfiles/USRDIR/voices.bin` (`--check` lists which lines it found).
+3. Push: the PS3 .pkg and the Vita .vpk pick it up. Radio lines get a filtered
+   walkie-talkie sound after the chirp; partner and suspect lines come from where they stand.
+
 ### PC tests and previews (no PS3 needed)
 
 ```sh
@@ -260,3 +279,5 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Second borough (Northport) and a second bridge (steel truss)
 - [x] Smarter partner (cover, passengers, back seat), Northport callouts, career ranks
 - [x] Air support with a searchlight, K-9 unit, subway stations with trains
+- [x] Voiced radio support (voice bank + walkie-talkie filter), bigger precinct with holding
+      cells, locker room, rank board and the sergeant's desk

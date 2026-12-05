@@ -2186,6 +2186,8 @@ void MeshLibrary::build(const World& world) {
     buildEffects(*this);
     buildInterior(&meshes[MESH_INTERIOR]);
     buildShopDoor(&meshes[MESH_DOOR]);
+    buildCellDoor(&meshes[MESH_CELL_DOOR]);
+    buildRankMark(&meshes[MESH_RANK_MARK]);
     buildSupportUnits(*this);
     for (int i = 0; i < World::MAX_INTERIORS; ++i) {
         if (i >= world.interiorCount) continue;

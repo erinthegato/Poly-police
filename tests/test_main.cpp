@@ -725,8 +725,57 @@ static void testInteriors() {
     s.pos = pr.toWorld(pr.doorU, -5.5f);
     int arrests = G->arrests;
     walkToward(pr.toWorld(pr.doorU, 2.0f), 6.0f);
-    run(3.0f);
-    CHECK(G->arrests == arrests + 1 && G->custodyPed == -1, "walking a prisoner into the precinct books them");
+    run(1.0f);
+    CHECK(G->arrests == arrests && G->custodyPed == pi, "just walking in doesn't book them: the desk does");
+    walkToward(pr.toWorld(w.deskU, w.deskD), 6.0f);
+    run(1.0f);
+    printf("  %s\n", G->subtitle);
+    CHECK(G->arrests == arrests + 1 && G->custodyPed == -1 && s.state == PED_PRISONER, "the desk sergeant books the prisoner");
+    // Around the end of the desk, through the back, to the cell door (the prisoner follows)
+    int cell = G->lockupCell;
+    const HoldingCell& hc = w.cells[cell];
+    float dm = (hc.d0 + hc.d1) * 0.5f;
+    Vec2 route[4] = {pr.toWorld(w.deskU + 5.6f, 6.0f), pr.toWorld(w.deskU + 4.2f, 10.5f), pr.toWorld(hc.barsU - 1.6f, dm), pr.toWorld(hc.barsU - 1.0f, dm)};
+    for (int k = 0; k < 4; ++k) { walkToward(route[k], 8.0f); Vec2 q = s.pos - pr.corner, m = G->peds[G->playerPed].pos - pr.corner; printf("  step %d: me u %.1f d %.1f, prisoner u %.1f d %.1f state %d seq %.0f/%d\n", k, m.dot(pr.across), m.dot(pr.inward), q.dot(pr.across), q.dot(pr.inward), s.state, s.pathPos, G->trailSeq); }
+    float gap = (s.pos - G->peds[G->playerPed].pos).len();
+    printf("  prisoner %.1f m behind at the cell door, cell %c\n", gap, 'A' + cell);
+    CHECK(G->jailPed[cell] == pi, "walking them up to the cell door puts them inside");
+    walkToward(pr.toWorld(hc.barsU - 2.5f, dm), 2.0f);
+    run(8.0f);
+    Vec2 rel = s.pos - pr.corner;
+    printf("  prisoner at u %.1f d %.1f, door %.2f\n", rel.dot(pr.across), rel.dot(pr.inward), G->cellDoor[cell]);
+    CHECK(s.active && s.state == PED_STAFF && s.pose == 1 && rel.dot(pr.across) > hc.barsU, "the prisoner sits on the cell bench");
+    CHECK(G->cellDoor[cell] < 0.05f && G->cellDoor[1 - cell] > 0.95f, "their cell door shuts, the empty one stays open");
+    // A shut cell door keeps the officer out
+    walkToward(pr.toWorld(hc.barsU + 1.0f, dm), 3.0f);
+    rel = G->peds[G->playerPed].pos - pr.corner;
+    CHECK(rel.dot(pr.across) < hc.barsU, "a shut cell door is solid");
+    // The rank board and the locker
+    G->peds[G->playerPed].pos = pr.toWorld(w.rankBoardU + 0.4f, w.rankBoardD);
+    G->camYaw = dirHeading(pr.across * -1.0f);
+    run(0.2f);
+    CHECK(strstr(G->prompt, "rank board") != 0, "the rank board can be read");
+    tap(&Input::cross);
+    printf("  %s\n", G->subtitle);
+    CHECK(strstr(G->subtitle, "Rank board") != 0, "it says how far the next rank is");
+    walkToward(pr.toWorld(w.deskU - 5.6f, 6.0f), 4.0f);
+    walkToward(pr.toWorld(w.deskU - 4.2f, 10.5f), 4.0f);
+    walkToward(pr.toWorld(w.lockerU + 3.0f, w.lockerD - 3.2f), 6.0f);
+    walkToward(pr.toWorld(w.lockerU + 0.3f, w.lockerD), 6.0f);
+    G->saveRequested = false;
+    CHECK(strstr(G->prompt, "locker") != 0, "the locker room can be reached");
+    tap(&Input::cross);
+    CHECK(G->saveRequested, "opening your locker saves the career");
+    // Leaving with a booked prisoner: the desk puts them away
+    int p2 = G->spawnPed(pr.toWorld(w.deskU, w.deskD - 1.0f), 0.0f, 0.0f);
+    G->peds[p2].state = PED_CUFFED; G->peds[p2].arrestJustified = true;
+    G->custodyPed = p2;
+    G->peds[G->playerPed].pos = pr.toWorld(w.deskU, w.deskD - 0.5f);
+    run(0.5f);
+    CHECK(G->peds[p2].state == PED_PRISONER, "a second prisoner booked");
+    walkToward(pr.toWorld(pr.doorU, -3.0f), 8.0f);
+    run(0.5f);
+    CHECK(G->peds[p2].state == PED_STAFF && (G->jailPed[0] == p2 || G->jailPed[1] == p2), "leaving the building: the desk lodges them");
 }
 
 static void testHaptics() {
@@ -1849,7 +1898,9 @@ static void testBridgeTraffic() {
     CHECK(worstBoro < 45, "no gridlock in the boroughs");
 }
 
-int main() {
+int main(int argc, char** argv) {
+    // "pc_tests interiors" runs just one group while working on it
+    if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     testStartAndDrive();
     testHandlingAndCrash();
     testTrafficSoak();

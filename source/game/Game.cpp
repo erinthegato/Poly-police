@@ -98,6 +98,8 @@ void Game::init(uint32_t seed) {
         doorOpen[i] = 0.0f;
         for (int k = 0; k < 3; ++k) staffPed[i][k] = -1;
     }
+    for (int c = 0; c < World::CELLS; ++c) { jailPed[c] = -1; cellDoor[c] = 1.0f; }
+    lockupPed = -1; lockupCell = 0; trailSeq = 0;
     playerInterior = -1;
     frontOnRoad = rearOnRoad = true;
     haptics.reset();
