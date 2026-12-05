@@ -1,5 +1,6 @@
 // Main game loop, player controls, camera, and spawning.
 #include "Game.h"
+#include "Ranks.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -37,7 +38,6 @@ Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPe
 }
 
 // ---- Career
-static const char* RANK_NAMES[Game::RANKS] = {"Police Officer", "Senior Officer", "Sergeant", "Lieutenant", "Captain"};
 static const char* RANK_SHORT[Game::RANKS] = {"P.O.", "S.P.O.", "Sgt.", "Lt.", "Capt."};
 static const int RANK_POINTS[Game::RANKS] = {0, 1500, 4000, 8000, 15000};
 static const int RANK_ARRESTS[Game::RANKS] = {0, 5, 15, 30, 60};

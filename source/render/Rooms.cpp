@@ -1,7 +1,7 @@
 // Enterable rooms: a bodega, a diner, an office lobby and the precinct lobby.
 // The layout (and collision) comes from World::furnish; this file dresses it up.
 #include "Models.h"
-#include "../game/Game.h"
+#include "../game/Ranks.h"
 #include <stdio.h>
 
 namespace {
@@ -434,7 +434,7 @@ static void rankBoard(RoomBuilder& R, const Prop& p) {
     float start = sg > 0 ? p.d0 : p.d1;
     b.color(225, 200, 120, MAT_INDOOR);
     R.text(0.066f, (p.d0 + p.d1) * 0.5f, p.h - 0.22f, facing, 0.11f, "HUDSON CITY POLICE - RANKS", true);
-    for (int k = 0; k < Game::RANKS; ++k) {
+    for (int k = 0; k < RANK_COUNT; ++k) {
         float y = p.h - 0.45f - k * 0.24f;
         b.color(200, 165, 80, MAT_CHROME);
         R.box(u, 0.075f, p.d0 + 0.2f, p.d1 - 0.2f, y - 0.1f, y + 0.1f);
@@ -445,7 +445,7 @@ static void rankBoard(RoomBuilder& R, const Prop& p) {
         else if (k <= 2) for (int c = 0; c < k + 1; ++c) R.box(0.076f, 0.08f, ic - 0.09f, ic + 0.09f, y - 0.07f + c * 0.05f, y - 0.045f + c * 0.05f);
         else for (int c = 0; c < k - 2; ++c) R.box(0.076f, 0.08f, ic - 0.1f + c * 0.12f, ic - 0.03f + c * 0.12f, y - 0.07f, y + 0.07f);
         b.color(20, 20, 24, MAT_INDOOR);
-        R.text(0.077f, start + sg * 0.65f, y - 0.06f, facing, 0.12f, Game::rankName(k), false);
+        R.text(0.077f, start + sg * 0.65f, y - 0.06f, facing, 0.12f, RANK_NAMES[k], false);
     }
 }
 
