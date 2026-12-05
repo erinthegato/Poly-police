@@ -36,7 +36,7 @@ Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPe
 void Game::init(uint32_t seed) {
     rng = Rng(seed);
     world.generate(seed * 7u + 3u);
-    for (int i = 0; i < MAX_VEHICLES; ++i) { vehicles[i].active = false; memset(&ai[i], 0, sizeof(AiDriver)); }
+    for (int i = 0; i < MAX_VEHICLES; ++i) { vehicles[i].active = false; ai[i] = AiDriver(); }
     for (int i = 0; i < MAX_PEDS; ++i) { peds[i] = Ped(); peds[i].vehicle = -1; peds[i].interior = -1; peds[i].height = 1.0f; }
     for (int i = 0; i < World::MAX_INTERIORS; ++i) {
         doorOpen[i] = 0.0f;
@@ -68,6 +68,8 @@ void Game::init(uint32_t seed) {
     calloutVehicle = calloutPed = -1; calloutSpotted = false;
     calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
+    emsUnit = fireUnit = -1;
+    nextAmbientEms = 150.0f;
     menu.id = MENU_NONE; menu.count = 0;
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
     callNarrative[0][0] = callNarrative[1][0] = 0;
@@ -302,6 +304,7 @@ void Game::step(float dt) {
     manageAmbientPeds();
     manageInteriors(dt);
     managePatrols(dt);
+    manageEmergencyUnits(dt);
     radioChatter(dt);
     updateCamera(dt);
     updateNotices(dt);
@@ -555,6 +558,81 @@ void Game::makeCop(Ped& p) {
     p.pants[0] = 22; p.pants[1] = 26; p.pants[2] = 44;
 }
 
+// ---- Ambulances and fire engines
+int Game::dispatchUnit(int model, const Vec2& target) {
+    for (int tries = 0; tries < 12; ++tries) {
+        Node from, to;
+        if (!world.randomNodeNear(rng, target, 220.0f, 420.0f, &from, &to)) continue;
+        // Start heading toward the scene when that road exists
+        Vec2 toT = target - world.nodePos(from);
+        Node t = from;
+        if (absf(toT.x) > absf(toT.z)) t.a += toT.x > 0 ? 1 : -1; else t.s += toT.z > 0 ? 1 : -1;
+        if (world.linkExists(from, t)) to = t;
+        int v = spawnVehicle(model, from, to, 12.0f, 0.0f, true);
+        if (v < 0) return -1;
+        Vehicle& car = vehicles[v];
+        snprintf(car.plate, sizeof(car.plate), model == MODEL_AMBULANCE ? "EMS-%02d" : "HCFD-%d", (int)(rng.next() % 40) + 1);
+        car.lightsOn = true;
+        car.siren = SIREN_WAIL;
+        AiDriver& d = ai[v];
+        d.mode = DRIVE_RESPOND;
+        d.role = ROLE_EMS;
+        d.respondPos = target;
+        d.sceneTimer = 0.0f;
+        d.redRunner = false;
+        d.next = pickNextNode(v, d.from, d.to);
+        return v;
+    }
+    return -1;
+}
+
+void Game::manageEmergencyUnits(float dt) {
+    for (int v = 0; v < MAX_VEHICLES; ++v) {
+        Vehicle& car = vehicles[v];
+        AiDriver& d = ai[v];
+        if (!car.active || d.role != ROLE_EMS) continue;
+        if (d.mode == DRIVE_RESPOND && (car.pos - d.respondPos).len() < 24.0f) {
+            d.mode = DRIVE_STOPPED;     // on scene: lights stay on, siren off
+            car.siren = SIREN_OFF;
+            d.sceneTimer = 0.0f;
+            if (v == emsUnit) notice(1, "Dispatch: EMS on scene.");
+            if (v == fireUnit) notice(1, "Dispatch: Fire department on scene.");
+        }
+        if (d.mode == DRIVE_STOPPED) {
+            d.sceneTimer += dt;
+            bool done = d.sceneTimer > 14.0f;
+            // On our crash call the ambulance waits for its patient
+            if (v == emsUnit && calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH && calloutWitness >= 0 && d.sceneTimer > 12.0f) {
+                notice(1, "EMS: Patient loaded. We're transporting to Hudson General.");
+                score += 20;
+                if (calloutWitness != stopPed) peds[calloutWitness].active = false;
+                calloutWitness = -1;
+                emsTimer = 0.0f;
+                done = true;
+            } else if (v == emsUnit && calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) done = false;
+            if (v == fireUnit && calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) done = d.sceneTimer > 30.0f;
+            if (done) {
+                // Back in service: drive off and leave
+                d.mode = DRIVE_CRUISE;
+                d.role = ROLE_CIVILIAN;
+                car.lightsOn = v == emsUnit;   // the ambulance runs lights to the hospital
+                d.cruiseSpeed = SPEED_LIMIT + 2.0f;
+                d.next = pickNextNode(v, d.from, d.to);
+                if (v == emsUnit) emsUnit = -1;
+                if (v == fireUnit) fireUnit = -1;
+            }
+        }
+    }
+    // Now and then an ambulance or fire engine goes past on another call
+    nextAmbientEms -= dt;
+    if (nextAmbientEms <= 0.0f) {
+        nextAmbientEms = rng.range(180.0f, 360.0f);
+        Node n;
+        if (world.randomNodeNear(rng, playerPos(), 150.0f, 350.0f, &n, 0))
+            dispatchUnit(rng.chance(0.65f) ? MODEL_AMBULANCE : MODEL_FIRETRUCK, world.nodePos(n));
+    }
+}
+
 int Game::spawnPed(const Vec2& pos, float heading, float crimeLevel) {
     for (int i = 0; i < MAX_PEDS; ++i) {
         if (peds[i].active) continue;
@@ -612,7 +690,8 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
                                          {140, 140, 145}, {60, 70, 60}, {230, 230, 228}, {90, 60, 30}};
     const uint8_t* c = paints[rng.next() % 8];
     if (model == MODEL_TAXI) { car.color[0] = 240; car.color[1] = 190; car.color[2] = 20; }
-    else if (isPoliceModel(model) || model == MODEL_BUS) { car.color[0] = car.color[1] = car.color[2] = 235; }
+    else if (isPoliceModel(model) || model == MODEL_BUS || model == MODEL_AMBULANCE) { car.color[0] = car.color[1] = car.color[2] = 235; }
+    else if (model == MODEL_FIRETRUCK) { car.color[0] = 185; car.color[1] = 18; car.color[2] = 22; }
     else { car.color[0] = c[0]; car.color[1] = c[1]; car.color[2] = c[2]; }
     makePlate(car.plate);
     car.vel = d * 9.0f;
@@ -643,6 +722,7 @@ void Game::despawnVehicle(int v) {
 bool Game::isInvolved(int v) const {
     return v == playerCar || v == stopVehicle || v == pursuitVehicle || v == calloutVehicle ||
            (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH && v == calloutExtra[0]) ||
+           (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP;
 }
 

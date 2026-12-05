@@ -780,14 +780,18 @@ void Game::doAction(int action) {
         openPauseMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
         return;
-    case ACT_REQUEST_EMS:
+    case ACT_REQUEST_EMS: {
         emsRequested = true;
-        emsTimer = 25.0f;
         events.radioChirps++;
-        notice(1, "Unit 27: Dispatch, start EMS to my location, one injured. Dispatch: EMS en route.");
-        addCadLog(0, "#%d EMS requested", incidentNumber);
+        Vec2 scene = calloutVehicle >= 0 ? vehicles[calloutVehicle].pos : playerPos();
+        emsUnit = dispatchUnit(MODEL_AMBULANCE, scene);
+        fireUnit = dispatchUnit(MODEL_FIRETRUCK, scene + Vec2(0.0f, 0.0f));
+        emsTimer = emsUnit >= 0 ? 0.0f : 25.0f;   // no ambulance free: EMS arrives "off screen"
+        notice(1, "Unit 27: Dispatch, start EMS and fire to my location, one injured. Dispatch: En route.");
+        addCadLog(0, "#%d EMS + FD requested", incidentNumber);
         menu.id = MENU_NONE;
         return;
+    }
     case ACT_WEATHER:
         weather.mode = (weather.mode + 1) % (WX_KINDS + 1);   // changes, clear, overcast, rain, fog
         if (weather.mode == 0) weather.timer = 300.0f;

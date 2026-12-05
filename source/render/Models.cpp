@@ -310,6 +310,17 @@ static const Station TRUCK_CAB[] = {
     {-1.55f, 1.12f, 0.58f, 1.40f, 1.40f, 0.00f, false, false, false},
 };
 
+// Fire engine crew cab: flat nose, tall, long (the body behind it is built separately).
+static const Station FIRE_CAB[] = {
+    {-5.20f, 1.08f, 0.60f, 1.15f, 1.15f, 0.00f, false, false, false},
+    {-5.12f, 1.20f, 0.56f, 1.30f, 1.30f, 0.00f, false, false, false},
+    {-5.00f, 1.24f, 0.55f, 1.45f, 2.60f, 1.14f, true, true, false},
+    {-4.10f, 1.24f, 0.55f, 1.45f, 2.75f, 1.16f, true, true, true},
+    {-3.40f, 1.24f, 0.55f, 1.45f, 2.75f, 1.16f, true, true, false},
+    {-2.62f, 1.24f, 0.55f, 1.45f, 2.75f, 1.16f, true, false, false},
+    {-2.55f, 1.20f, 0.58f, 1.40f, 1.40f, 0.00f, false, false, false},
+};
+
 // Flat panel on the right (s = +1) or left (s = -1) side, facing outward.
 static void sidePanel(MeshBuilder& b, int s, float x, float z0, float z1, float y0, float y1) {
     if (s > 0) b.quad(Vec3(x, y0, z1), Vec3(x, y0, z0), Vec3(x, y1, z0), Vec3(x, y1, z1));
@@ -477,6 +488,114 @@ static void cargoBox(MeshBuilder& b) {
     for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd * 1.12f - 0.03f, 0.55f, 0.4f), Vec3(sd * 1.12f + 0.03f, 0.8f, 1.05f));
 }
 
+// Light modules: red (MAT_LIGHT_RED) and white flashing on the other phase (MAT_LIGHT_BLUE slot).
+static void flasher(MeshBuilder& b, const Vec3& mn, const Vec3& mx, bool red) {
+    if (red) b.color(255, 30, 30, MAT_LIGHT_RED);
+    else b.color(255, 255, 255, MAT_LIGHT_BLUE);
+    b.roundedBox(mn, mx, 0.5f, 8);
+}
+
+// Box ambulance: white box with a red stripe, star of life, corner flashers, rear doors.
+static void ambulanceBox(MeshBuilder& b) {
+    float z0 = -1.50f, z1 = 3.05f, hw = 1.18f, y0 = 0.95f, y1 = 3.0f;
+    b.color(238, 238, 236);
+    for (int sd = -1; sd <= 1; sd += 2) sidePanel(b, sd, hw, z0, z1, y0, y1);
+    endPanel(b, -1, z0, -hw, hw, y0, y1);
+    b.quad(Vec3(-hw, y1, z1), Vec3(hw, y1, z1), Vec3(hw, y1, z0), Vec3(-hw, y1, z0));
+    b.color(40, 40, 42);
+    b.quad(Vec3(-hw, y0, z0), Vec3(hw, y0, z0), Vec3(hw, y0, z1), Vec3(-hw, y0, z1));
+    // Red stripe and lettering block, the star of life in blue
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(200, 25, 30);
+        sidePanel(b, sd, hw + 0.004f, z0, z1, 1.45f, 1.75f);
+        b.color(200, 25, 30);
+        sidePanel(b, sd, hw + 0.004f, z0 + 0.4f, z0 + 2.4f, 2.25f, 2.45f);   // "AMBULANCE" band
+        b.color(30, 70, 170);
+        float zc = z1 - 0.9f;
+        sidePanel(b, sd, hw + 0.006f, zc - 0.07f, zc + 0.07f, 2.05f, 2.65f);
+        sidePanel(b, sd, hw + 0.007f, zc - 0.3f, zc + 0.3f, 2.28f, 2.42f);
+    }
+    // Rear doors with windows, step bumper, lights
+    b.color(228, 228, 226);
+    endPanel(b, 1, z1, -hw, hw, y0, y1);
+    b.color(25, 30, 36, MAT_GLASS);
+    for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd > 0 ? 0.15f : -0.85f, 2.0f, z1), Vec3(sd > 0 ? 0.85f : -0.15f, 2.6f, z1 + 0.01f));
+    b.color(150, 150, 150);
+    b.box(Vec3(-0.01f, y0 + 0.05f, z1), Vec3(0.01f, y1 - 0.05f, z1 + 0.015f));
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.roundedBox(Vec3(sd * 1.0f - 0.12f, 1.05f, z1 - 0.02f), Vec3(sd * 1.0f + 0.12f, 1.25f, z1 + 0.05f), 0.5f, 8);
+    }
+    b.color(20, 20, 22);
+    b.box(Vec3(-1.05f, 0.5f, z1 - 0.1f), Vec3(1.05f, 0.65f, z1 + 0.25f));
+    // Flashers on all four top corners and the front of the box
+    for (int sd = -1; sd <= 1; sd += 2)
+        for (int e = 0; e < 2; ++e) {
+            float z = e ? z1 - 0.12f : z0 + 0.06f;
+            flasher(b, Vec3(sd * hw - (sd > 0 ? 0.2f : 0.0f), y1 - 0.3f, z - 0.08f), Vec3(sd * hw + (sd > 0 ? 0.0f : 0.2f), y1 - 0.05f, z + 0.08f), (sd > 0) == (e == 0));
+        }
+    flasher(b, Vec3(-0.5f, y1 - 0.25f, z0 - 0.06f), Vec3(-0.1f, y1 - 0.08f, z0 + 0.02f), true);
+    flasher(b, Vec3(0.1f, y1 - 0.25f, z0 - 0.06f), Vec3(0.5f, y1 - 0.08f, z0 + 0.02f), false);
+    // Chassis
+    b.color(18, 18, 20);
+    b.box(Vec3(-0.55f, 0.55f, -3.4f), Vec3(0.55f, 0.95f, z1 - 0.1f), false, true);
+}
+
+// Fire engine body: red compartments with chrome roll-up doors, hose bed, a ladder on top.
+static void fireBody(MeshBuilder& b) {
+    float z0 = -2.55f, z1 = 5.2f, hw = 1.25f, y0 = 0.9f, y1 = 2.65f;
+    b.color(255, 255, 255, MAT_PAINT);
+    for (int sd = -1; sd <= 1; sd += 2) sidePanel(b, sd, hw, z0, z1, y0, y1);
+    endPanel(b, -1, z0, -hw, hw, y0, y1 + 0.35f);
+    endPanel(b, 1, z1, -hw, hw, y0, y1);
+    b.quad(Vec3(-hw, y1, z1), Vec3(hw, y1, z1), Vec3(hw, y1, z0), Vec3(-hw, y1, z0));
+    b.color(40, 40, 42);
+    b.quad(Vec3(-hw, y0, z0), Vec3(hw, y0, z0), Vec3(hw, y0, z1), Vec3(-hw, y0, z1));
+    // Compartment doors (brushed metal) and a white stripe
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(190, 192, 196, MAT_CHROME);
+        for (int k = 0; k < 4; ++k) {
+            float za = z0 + 0.3f + k * 1.85f;
+            sidePanel(b, sd, hw + 0.005f, za, za + 1.6f, 1.15f, 2.45f);
+        }
+        b.color(240, 240, 236);
+        sidePanel(b, sd, hw + 0.008f, z0, z1, 0.98f, 1.08f);
+        b.color(30, 30, 32);   // pump panel
+        sidePanel(b, sd, hw + 0.009f, z0 + 0.05f, z0 + 0.28f, 1.1f, 2.5f);
+    }
+    // Ladder: two rails with rungs, on brackets above the body
+    b.color(205, 207, 212, MAT_CHROME);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.beam(Vec3(sd * 0.55f, y1 + 0.45f, -4.2f), Vec3(sd * 0.55f, y1 + 0.45f, z1 + 0.4f), 0.07f);
+        b.beam(Vec3(sd * 0.55f, y1, z0 + 0.5f), Vec3(sd * 0.55f, y1 + 0.45f, z0 + 0.5f), 0.06f);
+        b.beam(Vec3(sd * 0.55f, y1, z1 - 0.6f), Vec3(sd * 0.55f, y1 + 0.45f, z1 - 0.6f), 0.06f);
+    }
+    for (float z = -4.0f; z < z1 + 0.3f; z += 0.35f) b.beam(Vec3(-0.55f, y1 + 0.45f, z), Vec3(0.55f, y1 + 0.45f, z), 0.035f);
+    // Hose bed and rear step
+    b.color(150, 30, 30);
+    b.box(Vec3(-0.9f, y1, z1 - 2.2f), Vec3(0.9f, y1 + 0.2f, z1 - 0.1f));
+    b.color(185, 188, 194, MAT_CHROME);
+    b.box(Vec3(-1.1f, 0.6f, z1), Vec3(1.1f, 0.68f, z1 + 0.45f));
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.roundedBox(Vec3(sd * 1.0f - 0.12f, 1.0f, z1 - 0.02f), Vec3(sd * 1.0f + 0.12f, 1.2f, z1 + 0.05f), 0.5f, 8);
+        flasher(b, Vec3(sd * 1.0f - 0.12f, 2.3f, z1 - 0.02f), Vec3(sd * 1.0f + 0.12f, 2.5f, z1 + 0.06f), sd > 0);
+    }
+    // Lightbar on the cab roof and flashers on the front corners
+    b.color(30, 30, 33);
+    b.roundedBox(Vec3(-1.0f, 2.74f, -4.9f), Vec3(1.0f, 2.8f, -4.55f), 0.7f, 10);
+    for (int i = 0; i < 6; ++i) {
+        float x0 = -0.98f + i * 0.33f;
+        flasher(b, Vec3(x0, 2.8f, -4.88f), Vec3(x0 + 0.3f, 2.95f, -4.57f), i % 2 == 0);
+    }
+    for (int sd = -1; sd <= 1; sd += 2) flasher(b, Vec3(sd * 1.1f - 0.1f, 1.1f, -5.25f), Vec3(sd * 1.1f + 0.1f, 1.3f, -5.15f), sd > 0);
+    // Chrome front bumper and the chassis
+    b.color(205, 207, 212, MAT_CHROME);
+    b.roundedBox(Vec3(-1.2f, 0.45f, -5.55f), Vec3(1.2f, 0.75f, -5.2f), 0.6f, 8);
+    b.color(18, 18, 20);
+    b.box(Vec3(-0.6f, 0.5f, -5.1f), Vec3(0.6f, 0.9f, z1 - 0.1f), false, true);
+}
+
 // City bus: rounded body, a band of windows, two doors on the curb side, LED destination sign.
 static void buildBus(MeshBuilder& b) {
     const float hw = 1.27f, z0 = -6.0f, z1 = 6.0f;
@@ -568,7 +687,8 @@ void buildCarModel(MeshData* m, int model) {
         case MODEL_COMPACT: USE(COMPACT); break;
         case MODEL_COUPE: USE(COUPE); break;
         case MODEL_PICKUP: USE(PICKUP_CAB); break;
-        case MODEL_BOX_TRUCK: USE(TRUCK_CAB); break;
+        case MODEL_BOX_TRUCK: case MODEL_AMBULANCE: USE(TRUCK_CAB); break;
+        case MODEL_FIRETRUCK: USE(FIRE_CAB); break;
         default: USE(FULLSIZE); break;
     }
 #undef USE
@@ -577,7 +697,8 @@ void buildCarModel(MeshData* m, int model) {
     const Station& F = st[0];
     const Station& R = st[n - 1];
     bool police = isPoliceModel(model);
-    bool truck = model == MODEL_BOX_TRUCK, pickup = model == MODEL_PICKUP;
+    bool ambulance = model == MODEL_AMBULANCE, fire = model == MODEL_FIRETRUCK;
+    bool truck = model == MODEL_BOX_TRUCK || ambulance || fire, pickup = model == MODEL_PICKUP;
     bool suvLike = model == MODEL_SUV || model == MODEL_POLICE_SUV;
 
     // Wheel arches
@@ -595,12 +716,14 @@ void buildCarModel(MeshData* m, int model) {
     bumper(b, F.hw + 0.08f, F.yb - 0.06f, F.yb + 0.16f, F.z - 0.08f, F.z + 0.22f, !police && !suvLike && !truck && !pickup);
     // Rear: tail lights, bumper, plate, exhaust
     if (pickup) pickupBed(b);
+    else if (ambulance) ambulanceBox(b);
+    else if (fire) fireBody(b);
     else if (truck) cargoBox(b);
     else {
         taillightCluster(b, minf(0.40f, R.hw * 0.48f), minf(0.84f, R.hw * 0.97f), R.belt - 0.22f, R.belt - 0.06f, R.z - 0.02f);
         bumper(b, R.hw + 0.08f, R.yb - 0.06f, R.yb + 0.16f, R.z - 0.22f, R.z + 0.08f, !police && !suvLike && model != MODEL_VAN);
     }
-    float rearZ = pickup ? 2.80f : (truck ? 3.80f : R.z);
+    float rearZ = pickup ? 2.80f : (ambulance ? 3.05f : (fire ? 5.2f : (truck ? 3.80f : R.z)));
     plates(b, F.z - 0.08f, F.yb - 0.02f, rearZ + 0.06f, pickup || truck ? 0.6f : R.yb + 0.2f, police);
     exhaust(b, -0.55f, F.yb - 0.02f, rearZ + 0.02f);
     if (model == MODEL_COUPE) exhaust(b, 0.55f, F.yb - 0.02f, rearZ + 0.02f);
@@ -613,6 +736,12 @@ void buildCarModel(MeshData* m, int model) {
         doorSeam(b, 1.10f, 1.1f, seamY0, 2.1f);
         doorHandle(b, 1.10f, -1.15f, 1.0f);
         doorHandle(b, 1.10f, -0.05f, 1.1f);
+    } else if (fire) {
+        doorSeam(b, 1.24f, -4.6f, seamY0, 2.5f);
+        doorSeam(b, 1.24f, -3.6f, seamY0, 2.5f);
+        doorSeam(b, 1.24f, -2.7f, seamY0, 2.5f);
+        doorHandle(b, 1.24f, -3.8f, 1.6f);
+        doorHandle(b, 1.24f, -2.9f, 1.6f);
     } else if (truck) {
         doorSeam(b, 1.15f, -2.85f, seamY0, 2.3f);
         doorSeam(b, 1.15f, -1.75f, seamY0, 2.3f);
@@ -683,10 +812,16 @@ void buildCarModel(MeshData* m, int model) {
         b.color(255, 255, 255, MAT_PAINT);
         b.roundedBox(Vec3(-0.85f, 0.97f, 2.05f), Vec3(0.85f, 1.03f, 2.3f), 0.7f, 8);
     }
-    if (truck) {
+    if (truck && !fire) {
         // Amber cab marker lights and a sun visor
         b.color(255, 150, 30, MAT_TAILLIGHT);
         for (int i = -2; i <= 2; ++i) b.roundedBox(Vec3(i * 0.2f - 0.05f, 2.57f, -2.4f), Vec3(i * 0.2f + 0.05f, 2.62f, -2.3f), 0.5f, 6);
+    }
+    if (ambulance) {
+        // Short lightbar on the cab roof
+        b.color(30, 30, 33);
+        b.roundedBox(Vec3(-0.8f, 2.55f, -2.7f), Vec3(0.8f, 2.6f, -2.4f), 0.7f, 10);
+        for (int i = 0; i < 4; ++i) flasher(b, Vec3(-0.78f + i * 0.4f, 2.6f, -2.68f), Vec3(-0.42f + i * 0.4f, 2.74f, -2.42f), i % 2 == 0);
     }
     if (police) policeKit(b, st, n);
     else if (model == MODEL_TAXI) {

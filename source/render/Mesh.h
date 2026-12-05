@@ -97,6 +97,7 @@ private:
 enum MeshId {
     MESH_CAR_POLICE = 0, MESH_CAR_SEDAN, MESH_CAR_TAXI, MESH_CAR_SUV, MESH_CAR_VAN,
     MESH_CAR_COMPACT, MESH_CAR_PICKUP, MESH_CAR_COUPE, MESH_CAR_POLICE_SUV, MESH_CAR_BOX_TRUCK, MESH_CAR_BUS,
+    MESH_CAR_AMBULANCE, MESH_CAR_FIRETRUCK,
     MESH_WHEEL,         // alloy wheel (civilian)
     MESH_WHEEL_STEEL,   // black steel wheel with chrome cap (police, taxi)
     MESH_INTERIOR,      // police car cabin seen from the driver's seat

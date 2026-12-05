@@ -16,11 +16,15 @@ enum VehicleModel {
     MODEL_POLICE_SUV,   // police utility vehicle (patrol units)
     MODEL_BOX_TRUCK,    // delivery box truck
     MODEL_BUS,          // city bus
+    MODEL_AMBULANCE,    // box ambulance (EMS)
+    MODEL_FIRETRUCK,    // fire engine with a ladder
     MODEL_COUNT
 };
 
 inline bool isPoliceModel(int m) { return m == MODEL_POLICE || m == MODEL_POLICE_SUV; }
-inline bool isHeavyModel(int m) { return m == MODEL_BOX_TRUCK || m == MODEL_BUS; }
+// Anything with lights and a siren that traffic must yield to
+inline bool isEmergencyModel(int m) { return isPoliceModel(m) || m == MODEL_AMBULANCE || m == MODEL_FIRETRUCK; }
+inline bool isHeavyModel(int m) { return m == MODEL_BOX_TRUCK || m == MODEL_BUS || m == MODEL_AMBULANCE || m == MODEL_FIRETRUCK; }
 
 struct VehicleSpec {
     const char* name;

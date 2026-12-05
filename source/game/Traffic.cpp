@@ -40,16 +40,17 @@ Node Game::pickNextNode(int v, const Node& from, const Node& to) {
     }
     if (count == 0) return from;  // dead end: U-turn
 
-    if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) {
-        // Flee: go where the police are not. Chase: go toward the target.
+    if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE || d.mode == DRIVE_RESPOND) {
+        // Flee: go where the police are not. Chase / respond: go toward the target.
         Vec2 ref = d.mode == DRIVE_FLEE ? playerPos()
-                                        : (d.chaseTarget >= 0 ? vehicles[d.chaseTarget].pos : playerPos());
+                 : d.mode == DRIVE_RESPOND ? d.respondPos
+                 : (d.chaseTarget >= 0 ? vehicles[d.chaseTarget].pos : playerPos());
         int best = 0;
         float bestScore = -1e9f;
         for (int i = 0; i < count; ++i) {
             float dist = (world.nodePos(options[i]) - ref).len();
             float s = d.mode == DRIVE_FLEE ? dist : -dist;
-            s += rng.range(0.0f, d.mode == DRIVE_FLEE ? 60.0f : 10.0f);  // a little unpredictability
+            s += rng.range(0.0f, d.mode == DRIVE_FLEE ? 60.0f : (d.mode == DRIVE_RESPOND ? 1.0f : 10.0f));  // a little unpredictability
             if (s > bestScore) { bestScore = s; best = i; }
         }
         return options[best];
@@ -134,7 +135,7 @@ float Game::signalLimit(int v, const Vec2& dir, float remaining, float speed) {
     AiDriver& d = ai[v];
     Vehicle& car = vehicles[v];
     if (d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE) return 1e9f;
-    if (isPoliceModel(car.model) && car.siren != SIREN_OFF) return 1e9f;
+    if (isEmergencyModel(car.model) && car.siren != SIREN_OFF) return 1e9f;
     bool avenue = absf(dir.z) > 0.5f;
     int state = avenue ? signals.avenue : signals.street;
     float stopLine = World::ROAD_HALF + 3.4f;
@@ -203,13 +204,13 @@ void Game::updateAi(int v, float dt) {
     float speed = d.cruiseSpeed;
     d.targetOffset = World::LANE_OFFSET;
     Vec2 fwd = car.forward(), rgt = car.right();
-    bool emergency = d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE;
+    bool emergency = d.mode == DRIVE_FLEE || d.mode == DRIVE_CHASE || d.mode == DRIVE_RESPOND;
 
     if (d.mode == DRIVE_CRUISE || d.mode == DRIVE_YIELD) {
         // Yield to ANY police car coming up behind with its siren on.
         for (int o = 0; o < MAX_VEHICLES && d.mode != DRIVE_YIELD; ++o) {
             const Vehicle& cop = vehicles[o];
-            if (o == v || !cop.active || !isPoliceModel(cop.model) || cop.siren == SIREN_OFF) continue;
+            if (o == v || !cop.active || !isEmergencyModel(cop.model) || cop.siren == SIREN_OFF) continue;
             if (o == playerCar && !playerInCar()) continue;
             Vec2 rel = cop.pos - car.pos;
             float along = rel.dot(fwd), lat = rel.dot(rgt);
@@ -263,6 +264,11 @@ void Game::updateAi(int v, float dt) {
     } else if (d.mode == DRIVE_CHASE) {
         speed = 42.0f;
         d.targetOffset = 0.0f;
+    } else if (d.mode == DRIVE_RESPOND) {
+        // Code 3, but heavy: quick, not reckless, slowing at red lights to clear the junction
+        speed = 19.0f;
+        d.targetOffset = 0.0f;
+        if (signalLimit(v, dir, remaining, car.speed()) < 1e8f && remaining < World::ROAD_HALF + 25.0f) speed = minf(speed, 8.0f);
     }
 
     if (turning) {
@@ -318,7 +324,7 @@ void Game::updateAi(int v, float dt) {
             if (clear) d.overtaking = true;
             else {
                 const Vehicle& bv = vehicles[blocker];
-                bool copScene = isPoliceModel(bv.model) && bv.lightsOn;
+                bool copScene = isEmergencyModel(bv.model) && bv.lightsOn;
                 if (!copScene && d.blockedTimer > 2.5f) honk(v);
             }
         }

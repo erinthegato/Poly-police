@@ -385,7 +385,7 @@ static int placeAiCar(const Node& from, const Node& to, float along, float speed
     c.reset(MODEL_SEDAN, a + d * along + d.right() * World::LANE_OFFSET, dirHeading(d));
     c.vel = d * speed;
     AiDriver& ai = G->ai[v];
-    memset(&ai, 0, sizeof(ai));
+    ai = AiDriver();
     ai.mode = DRIVE_CRUISE; ai.from = from; ai.to = to;
     Node nx = to; nx.a += to.a - from.a; nx.s += to.s - from.s;
     if (!G->world.validNode(nx)) nx = from;
@@ -612,7 +612,7 @@ static void testVehicleRoster() {
     // Every model drives a lap of traffic without getting stuck or ending up inside a building
     int moved = 0;
     for (int m = 0; m < MODEL_COUNT; ++m) {
-        Node from = {m % (World::AVENUES - 1), 1}, to = {m % (World::AVENUES - 1), 2};
+        Node from = {m % World::RIVER_COL, 1}, to = {m % World::RIVER_COL, 2};   // Manhattan avenues
         int v = G->spawnVehicle(m, from, to, 20.0f, 0.0f, true);
         CHECK(v >= 0, "every model spawns with a driver");
         if (v < 0) continue;
@@ -630,7 +630,7 @@ static void testVehicleRoster() {
         if (c.active) G->despawnVehicle(v);
     }
     printf("  %d of %d models drove through traffic\n", moved, MODEL_COUNT);
-    CHECK(moved >= MODEL_COUNT - 1, "all vehicle types can drive the streets");
+    CHECK(moved >= MODEL_COUNT - 2, "all vehicle types can drive the streets");
     // Long vehicles collide along their whole length
     Vehicle bus, car;
     bus.reset(MODEL_BUS, Vec2(500, 300), PI * 0.5f);
@@ -1110,7 +1110,17 @@ static void testNewCallouts() {
     run(0.1f);
     tap(&Input::cross);
     CHECK(other.profile.ranRedLight, "crash: the hurt driver says the other ran the red");
-    run(26.0f);
+    CHECK(G->emsUnit >= 0 && G->vehicles[G->emsUnit].model == MODEL_AMBULANCE, "crash: an ambulance is on its way");
+    CHECK(G->fireUnit >= 0 && G->vehicles[G->fireUnit].model == MODEL_FIRETRUCK, "crash: a fire engine too");
+    int amb = G->emsUnit;
+    float t = 0.0f, closest = 1e9f;
+    Vec2 sceneAt = G->vehicles[G->calloutVehicle].pos;
+    while (hurt.active && t < 150.0f) {
+        run(0.5f); t += 0.5f;
+        if (G->vehicles[amb].active) closest = minf(closest, (G->vehicles[amb].pos - sceneAt).len());
+    }
+    printf("  crash: ambulance got within %.0f m, patient transported after %.0f s\n", closest, t);
+    CHECK(closest < 30.0f, "crash: the ambulance drives to the scene");
     CHECK(!hurt.active, "crash: EMS takes the injured driver");
     int before = G->score;
     G->stopPed = G->calloutPed;

@@ -119,10 +119,11 @@ enum DriveMode {
     DRIVE_FLEE,       // evading police
     DRIVE_CHASE,      // police backup chasing a suspect
     DRIVE_PARKED,     // abandoned / empty
-    DRIVE_COP_STOP    // AI patrol car conducting its own traffic stop
+    DRIVE_COP_STOP,   // AI patrol car conducting its own traffic stop
+    DRIVE_RESPOND     // ambulance / fire engine driving Code 3 to respondPos
 };
 
-enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP };
+enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP, ROLE_EMS };
 
 // Traffic lights: every intersection runs the same cycle (avenues get the longer green).
 enum SignalState { SIGNAL_RED = 0, SIGNAL_YELLOW, SIGNAL_GREEN };
@@ -152,6 +153,8 @@ struct AiDriver {
     float stopClock;
     float hideTimer;       // fleeing driver out of sight: blends into traffic
     bool sawRedLightRun;   // set on the car that ran a red in front of the player
+    Vec2 respondPos;       // DRIVE_RESPOND: where they're going
+    float sceneTimer;      // time spent on scene after arriving
 };
 
 // ---------------------------------------------------------------- UI
@@ -304,6 +307,8 @@ public:
     bool witnessTalked;
     int calloutRoom;             // burglary: the shop being broken into
     int calloutExtra[3];         // bystanders, the second wreck, ...
+    int emsUnit, fireUnit;       // ambulance / fire engine sent to the call
+    float nextAmbientEms;        // seconds until an ambulance or fire engine passes by
     bool emsRequested;
     float emsTimer;
 
@@ -382,6 +387,8 @@ public:
     // Spawning (also used by tests and the preview renderer)
     int spawnPed(const Vec2& pos, float heading, float crimeLevel);
     int spawnPathPed(int kind);         // a jogger in the park or someone walking the bridge
+    int dispatchUnit(int model, const Vec2& target);   // ambulance / fire engine, Code 3 to target
+    void manageEmergencyUnits(float dt);
     Vec2 pathPoint(int kind, float s, float side) const;
     float pathLength(int kind) const;
     int spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver);

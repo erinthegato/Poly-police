@@ -469,6 +469,13 @@ int main(int argc, char** argv) {
         shot(dir, "8_vehicles_a");
         look(Vec3(row.x + 19.0f, 2.0f, row.z - 11.0f), Vec3(row.x + 36.0f, 1.3f, row.z));
         shot(dir, "8_vehicles_b");
+        // Ambulance and fire engine, lights on
+        clearArea(row, 80.0f);
+        int a = placeCar(MODEL_AMBULANCE, row + Vec2(4.0f, 0), PI * 0.5f, 235, 235, 235);
+        int f = placeCar(MODEL_FIRETRUCK, row + Vec2(17.0f, 0), PI * 0.5f, 185, 18, 22);
+        game.vehicles[a].lightsOn = game.vehicles[f].lightsOn = true;
+        look(Vec3(row.x - 6.0f, 1.8f, row.z - 10.0f), Vec3(row.x + 12.0f, 1.6f, row.z));
+        shot(dir, "29_ambulance_fire");
     }
 
     // Rooms: walk in through the door of each kind

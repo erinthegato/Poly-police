@@ -286,6 +286,8 @@ static const CarShape SHAPES[MODEL_COUNT] = {
     {0.40f, 0.26f, 0.88f, -1.52f, 1.48f},  // police utility
     {0.48f, 0.34f, 0.98f, -2.95f, 1.65f},  // box truck (dual rear wheels drawn as one wide wheel)
     {0.50f, 0.36f, 1.02f, -4.00f, 2.60f},  // city bus
+    {0.46f, 0.32f, 0.98f, -2.95f, 1.30f},  // ambulance
+    {0.52f, 0.38f, 1.04f, -3.90f, 2.70f},  // fire engine
 };
 const CarShape& carShape(int model) {
     if (model < 0 || model >= MODEL_COUNT) model = MODEL_SEDAN;
