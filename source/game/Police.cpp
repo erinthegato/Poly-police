@@ -62,6 +62,7 @@ void Game::beginTrafficStop(int v) {
         score += 50;
         notice(2, "Dispatch: 27, that's the BOLO vehicle! Driver is wanted for %s. Use caution. +50", boloReason);
         addCadLog(2, "BOLO vehicle stopped, plate %s", car.plate);
+        shiftBolos++;
     }
     if (pr.clocked > SPEED_LIMIT + 1.0f)
         notice(0, "Radar: %d mph in a 25 zone.", (int)(pr.clocked * MPH + 0.5f));
@@ -536,6 +537,7 @@ void Game::bookOne(int idx, bool* closesCallout, bool walkIn) {
         score += pts;
         arrests++;
         notice(2, "%s booked into the 27th Precinct. +%d", name, pts);
+        if (idx == casePed && caseStage == 2) closeCase();
         addCadLog(1, "%s booked, 27th Pct", name);
     } else {
         score -= 150;
@@ -730,6 +732,19 @@ void Game::handleMenu() {
 
 void Game::doAction(int action) {
     if (action >= ACT_IV_CHARGE && action <= ACT_IV_END) { interviewAction(action); return; }
+    if (action == ACT_REPORT_INFO) return;
+    if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
+    if (action == ACT_REPORT_SIGN_OFF) {
+        // Sign off and come back for the next tour (day after night, night after day)
+        int m = (int)fmodf(gameMinutesF(), 1440.0f);
+        bool day = m >= 5 * 60 && m < 20 * 60;
+        menu.id = MENU_NONE;
+        startShift(day ? 22 * 60 : 8 * 60);
+        shiftsWorked++;
+        saveRequested = true;
+        notice(2, "Signed off. Back on for the %s tour.", day ? "night" : "day");
+        return;
+    }
     int stopMenu = menu.id == MENU_STOP;
     Ped* s = stopPed >= 0 ? &peds[stopPed] : 0;
     switch (action) {

@@ -458,7 +458,11 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
         lot.heading = 0.0f;   // facing north, toward the gate
         lot.bay[0] = Vec2(lot.x0 + 4.5f, lot.z1 - 6.0f);
         lot.bay[1] = Vec2(lot.x0 + 9.0f, lot.z1 - 6.0f);
+        lot.bay[2] = Vec2(lot.x0 + 13.5f, lot.z1 - 6.0f);
         lot.paint = Vec2(lot.x1 - 6.0f, lot.z1 - 7.0f);
+        // The street in front: the eastbound lane runs along this side
+        lot.laneFrom = Node{a, s}; lot.laneTo = Node{a + 1, s};
+        lot.laneZ = streetZ(s) + LANE_OFFSET;
         lot.valid = true;
         addBuilding(px1 + 1.0f, bz0, bx1, midZ, 34.0f, STYLE_CONCRETE, rng.next());
         addBuilding(bx0, midZ + 1.0f, bx1, bz1, 45.0f, STYLE_OFFICE, rng.next());

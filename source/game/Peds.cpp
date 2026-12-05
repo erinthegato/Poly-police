@@ -171,6 +171,7 @@ void Game::updatePeds(float dt) {
 
         case PED_STAFF: {
             // Stays at their spot (behind the counter, on a stool); turns toward the officer when close.
+            if (p.waveTimer > 0.0f) p.waveTimer -= dt;   // pointing at something (the lieutenant at roll call)
             p.pos = p.target;
             p.vel = Vec2(0, 0);
             float want = p.homeHeading;

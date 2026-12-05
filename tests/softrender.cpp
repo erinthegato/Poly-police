@@ -517,7 +517,9 @@ int main(int argc, char** argv) {
                 shot(dir, "50_interview_room");
                 me.pos = r.toWorld(w.podiumU, w.podiumD + 5.0f);
                 for (int f = 0; f < 60; ++f) game.update(in, 1.0f / 60.0f);
-                Vec2 m0 = r.toWorld(w.podiumU + 4.5f, w.podiumD + 4.4f), m1 = r.toWorld(w.podiumU - 0.5f, w.podiumD);
+                game.briefingStage = 1; game.briefingTimer = 0.0f;   // the lieutenant points at the sector map
+                for (int f = 0; f < 50; ++f) game.update(in, 1.0f / 60.0f);
+                Vec2 m0 = r.toWorld(w.podiumU + 0.3f, w.podiumD + 4.6f), m1 = r.toWorld(w.podiumU - 0.6f, w.podiumD - 0.6f);
                 look(Vec3(m0.x, 1.7f, m0.z), Vec3(m1.x, 1.5f, m1.z));
                 shot(dir, "51_roll_call");
                 // Outside: the front with its lobby windows, and the lot next door
@@ -531,6 +533,9 @@ int main(int argc, char** argv) {
                 Vec3 g0(L.gate1 + 2.0f, 2.2f, L.z0 - 6.0f), g1((L.x0 + L.x1) * 0.5f - 2.0f, 1.0f, L.z1 - 6.0f);
                 look(g0, g1);
                 shot(dir, "53_precinct_lot");
+                Vec3 v0((L.gate0 + L.gate1) * 0.5f - 9.0f, 1.5f, L.laneZ - 9.0f), v1((L.gate0 + L.gate1) * 0.5f, 0.3f, L.z0 + 2.0f);
+                look(v0, v1);
+                shot(dir, "54_lot_driveway");
             }
             if (r.type == INT_DELI) {
                 Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);

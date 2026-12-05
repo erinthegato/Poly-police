@@ -188,6 +188,20 @@ void Game::updateAi(int v, float dt) {
         return;
     }
     if (d.mode == DRIVE_COP_STOP) { updatePatrol(v, dt); return; }
+    if (d.mode == DRIVE_LOT) {
+        // Walking pace through the gate; then off into traffic, or parked in the bay
+        Vec2 target = d.lotPath[d.lotStep];
+        bool last = d.lotStep == d.lotCount - 1;
+        float dist = (target - car.pos).len();
+        if (dist < (last ? 0.8f : 2.2f)) {
+            if (!last) { d.lotStep++; return; }
+            if (d.lotExit) initAiOnLane(v, d.exitFrom, d.exitTo);
+            else { d.mode = DRIVE_PARKED; car.controls = VehicleControls(); car.controls.handbrake = true; }
+            return;
+        }
+        steerToward(v, target, last ? minf(3.0f, dist) : 3.5f, dt);
+        return;
+    }
 
     // --- Lane geometry
     Vec2 A = world.nodePos(d.from), B = world.nodePos(d.to);

@@ -104,18 +104,24 @@ corridor with a booking station, and two holding cells. To book on foot, walk yo
 suspect up to the **sergeant's desk**; then walk them through the back to the cell the sergeant
 names (they follow your footsteps) and the door slams shut behind them (+10). Leave the building
 first and the desk puts them away for you. The **rank board** in the lobby (Cross) shows your
-rank with a gold star and what the next one takes; your **locker** (Cross) saves the career.
+rank with a gold star and what the next one takes.
 
 More of the station house:
 - **Interview room** (back corridor): sit at the table with Cross to bring a prisoner from the
   cells. Ask about the arrest, offer a good word, or lean on them. Prisoners caught with guns,
-  drugs or stolen goods often know something; a lead is worth +25 and becomes a callout.
-  Hard cases ask for a lawyer.
+  drugs or stolen goods often know something. A lead (+25) opens a **case**: search the address
+  on the GPS (Cross at the door), find the second suspect it points to (the GPS shows the area),
+  and book them to close the case (+150). Hard cases ask for a lawyer.
 - **Roll call**: once per shift, walk up to the lieutenant's podium in the back room. You get
   your sector and a **BOLO** (car, colour, plate, why). The car shows up in traffic a while later;
-  the radar flags its plate, and stopping it pays +50.
+  the radar flags its plate, and stopping it pays +50. The BOLO also sits on the CAD's Call tab.
+- **Your locker** gives the **end-of-tour report**: arrests, citations, warnings, court results,
+  BOLO stops, leads, cases, points and the lieutenant's verdict. File it (save) or sign off and
+  start the next tour.
+- **The station is busy**: officers walk out to the lot and drive cruisers out through the gate,
+  others pull back in, park and head inside, and the desk phone rings.
 - **The lot** (fenced, left of the station house): a cruiser and a police utility wait in their
-  bays. Get in one to sign it out as your patrol car (the utility needs Senior Officer). Park in
+  bays (the gate has a proper curb cut). Get in one to sign it out as your patrol car (the utility needs Senior Officer). Park in
   the **paint bay** and press Cross on foot to cycle through the paint schemes you've unlocked.
 - Prisoners and your partner follow your footsteps around desks, counters and walls.
 
@@ -296,5 +302,7 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Air support with a searchlight, K-9 unit, subway stations with trains
 - [x] Voiced radio support (voice bank + walkie-talkie filter), bigger precinct with holding
       cells, locker room, rank board and the sergeant's desk
-- [x] Interview room (leads become callouts), roll call with a BOLO, the precinct lot with a
-      paint bay, smarter prisoner and partner pathing
+- [x] Interview room, roll call with a BOLO, the precinct lot with a paint bay, smarter prisoner
+      and partner pathing
+- [x] Detective cases from interview leads, end-of-tour report, a busy precinct (cruisers and
+      officers coming and going, the desk phone)

@@ -109,6 +109,12 @@ void Game::init(uint32_t seed) {
     boloActive = false; boloCar = -1; boloModel = 0; boloTimer = 0.0f; boloRadarSeen = false;
     boloPlate[0] = boloReason[0] = 0;
     lotCar[0] = lotCar[1] = -1;
+    shiftCases = shiftBolos = shiftLeads = 0;
+    shiftStartScore = shiftStartArrests = shiftStartCitations = shiftStartWarnings = shiftStartMistakes = shiftStartEscapes = 0;
+    shiftStartMinutes = 0.0f;
+    caseStage = 0; caseType = 0; casePed = -1; caseAddr = Vec2(0, 0); caseWhere[0] = 0;
+    lifeState = 0; lifeTimer = 20.0f; lifeCar = lifePed = -1; lifeStep = 0;
+    phoneRing = 0.0f; phoneTimer = 30.0f; phonePos = Vec2(0, 0);
     playerInterior = -1;
     frontOnRoad = rearOnRoad = true;
     haptics.reset();
@@ -257,6 +263,7 @@ void Game::startShift(int minutesOfDay) {
     voiceRadio(VO_DSP_SHIFT);
     briefingStage = 0;          // a new roll call (and a new BOLO) every shift
     boloActive = false;
+    beginShiftStats();
     notice(1, "Dispatch: Unit 27, %s shift, %02d:00. Stay safe out there.", minutesOfDay >= 20 * 60 || minutesOfDay < 5 * 60 ? "night" : "day",
            minutesOfDay / 60);
 }
@@ -341,6 +348,7 @@ bool Game::readSave(const uint8_t* in, int size) {
     if (wantPartner != partnerOn) { partnerOn = wantPartner; if (partnerOn) spawnPartner(); else removePartner(); }
     savedHash = statsHash();
     saveRequested = true;   // record the new shift
+    beginShiftStats();      // the report counts from here
     return true;
 }
 
@@ -417,6 +425,8 @@ void Game::step(float dt) {
     manageInteriors(dt);
     manageBolo(dt);
     manageLot(dt);
+    manageLife(dt);
+    manageCase(dt);
     if (pendingLead && calloutState == CO_IDLE) {
         int t = pendingLead;
         pendingLead = 0;
@@ -1110,7 +1120,7 @@ bool Game::isInvolved(int v) const {
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
-           (boloActive && v == boloCar);
+           (boloActive && v == boloCar) || (v == lifeCar && lifeState != 0 && lifeState != 3);
 }
 
 void Game::manageTraffic(float dt) {

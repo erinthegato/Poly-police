@@ -765,7 +765,8 @@ static void testInteriors() {
     G->saveRequested = false;
     CHECK(strstr(G->prompt, "locker") != 0, "the locker room can be reached");
     tap(&Input::cross);
-    CHECK(G->saveRequested, "opening your locker saves the career");
+    selectAction(ACT_REPORT_SAVE);
+    CHECK(G->saveRequested && G->menu.id == MENU_NONE, "your locker's report files and saves the career");
     // Leaving with a booked prisoner: the desk puts them away
     int p2 = G->spawnPed(pr.toWorld(w.deskU, w.deskD - 1.0f), 0.0f, 0.0f);
     G->peds[p2].state = PED_CUFFED; G->peds[p2].arrestJustified = true;
@@ -824,11 +825,42 @@ static void testPrecinctExtras() {
     printf("  %s\n", G->subtitle);
     for (int k = 0; k < 6 && G->interviewPed >= 0; ++k) G->interviewAction(ACT_IV_DEAL);
     printf("  %s\n", G->subtitle);
-    CHECK(G->score == score + 25 && G->calloutState == CO_OFFERED, "a deal gets a lead that turns into a call");
-    printf("  call type %d (%s)\n", G->calloutType, G->callNarrative[0]);
+    CHECK(G->score == score + 25 && G->caseStage == 1 && G->hasWaypoint && (G->waypoint - G->caseAddr).len() < 0.1f,
+          "a deal gets a lead: a case opens with an address on the GPS");
+    printf("  %s\n", G->objective);
     CHECK(G->interviewPed < 0 && (z.interview & 2) && (z.pos - pr.toWorld(w.cells[0].benchU, w.cells[0].benchD)).len() < 0.8f,
           "afterwards they go back to the cell, and can't be interviewed twice");
     G->calloutState = CO_IDLE;
+
+    // The case: search the address, find the second suspect, book them
+    me.pos = G->caseAddr + Vec2(0.5f, 0.0f);
+    run(0.2f);
+    printf("  prompt: %s\n", G->prompt);
+    tap(&Input::cross);
+    printf("  %s\n", G->subtitle);
+    int cp = G->casePed;
+    CHECK(G->caseStage == 2 && cp >= 0 && G->peds[cp].profile.warrant == WARRANT_FELONY && (G->waypoint - G->peds[cp].pos).len() < 40.0f,
+          "the address points to a second suspect (GPS shows the area)");
+    G->peds[cp].state = PED_CUFFED; G->peds[cp].arrestJustified = true; G->custodyPed = cp;
+    me.pos = pr.toWorld(w.deskU, w.deskD);
+    G->peds[cp].pos = pr.toWorld(w.deskU, w.deskD - 1.0f);
+    score = G->score;
+    run(0.5f);
+    CHECK(G->caseStage == 0 && G->shiftCases == 1 && G->score >= score + 250, "booking the second suspect closes the case (+150)");
+    G->lodgePrisoner(cp, false);
+
+    // Your locker: the end-of-tour report, and signing off
+    walkToward(pr.toWorld(w.deskU - 5.6f, 6.0f), 4.0f);
+    walkToward(pr.toWorld(w.deskU - 4.2f, 10.5f), 4.0f);
+    walkToward(pr.toWorld(w.lockerU + 3.0f, w.lockerD - 3.2f), 6.0f);
+    walkToward(pr.toWorld(w.lockerU + 0.3f, w.lockerD), 6.0f);
+    tap(&Input::cross);
+    CHECK(G->menu.id == MENU_REPORT && G->menu.count >= 6, "the locker opens the end-of-tour report");
+    for (int k = 0; k < G->menu.count; ++k) printf("    %s\n", G->menu.items[k].text);
+    CHECK(strstr(G->menu.items[2].text, "Cases closed 1") != 0, "the report counts the closed case");
+    int worked = G->shiftsWorked;
+    selectAction(ACT_REPORT_SIGN_OFF);
+    CHECK(G->shiftsWorked == worked + 1 && G->shiftCases == 0 && G->shiftStartScore == G->score, "signing off starts a fresh tour");
 
     // Roll call: the lieutenant gives the sector and a BOLO; the car turns up; stopping it pays
     G->briefingStage = 0;
@@ -874,6 +906,34 @@ static void testPrecinctExtras() {
     tap(&Input::cross);
     CHECK(G->livery != liv && car.color[0] != 0, "the paint bay repaints your car");
     printf("  repainted: %s\n", Game::liveryName(G->livery));
+
+    // Precinct life: an officer walks out and drives a cruiser out of the lot; later one comes back
+    tap(&Input::triangle);   // (stay on foot by the lot)
+    me.pos = Vec2(L.x1 + 20.0f, L.z0 - 6.0f);
+    if (G->playerInCar()) { tap(&Input::triangle); me.pos = Vec2(L.x1 + 20.0f, L.z0 - 6.0f); }
+    G->lifeState = 0; G->lifeTimer = 0.0f;
+    int maxState = 0, carOut = -1;
+    for (int t = 0; t < 90 * 4 && maxState < 3; ++t) {
+        run(0.25f);
+        if (G->lifeState > maxState) maxState = G->lifeState;
+        if (G->lifeState == 2) carOut = G->lifeCar;
+    }
+    printf("  life state reached %d, car %d\n", maxState, carOut);
+    CHECK(maxState >= 3 && carOut >= 0 && G->vehicles[carOut].pos.z < L.z0, "an officer drives a cruiser out through the gate");
+    G->lifeTimer = 0.0f;
+    bool parked = false;
+    for (int t = 0; t < 120 * 4 && !parked; ++t) {
+        run(0.25f);
+        if (G->lifeState == 5 || (G->lifeState == 0 && G->lifeCar >= 0)) parked = G->lifeCar >= 0 && (G->vehicles[G->lifeCar].pos - L.bay[2]).len() < 3.0f;
+    }
+    printf("  returning car %s\n", parked ? "parked in its bay" : "did not park");
+    CHECK(parked, "a cruiser comes back, turns in and parks");
+    // The desk phone rings while you're in the building
+    me.pos = pr.toWorld(w.deskU, 3.0f);
+    run(0.3f);
+    G->phoneTimer = 0.0f;
+    run(0.2f);
+    CHECK(G->phoneRing > 0.0f, "the desk phone rings");
 }
 
 static void testHaptics() {

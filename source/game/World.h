@@ -242,7 +242,7 @@ public:
     float podiumU, podiumD;         // roll call: the lieutenant at the podium faces +d
     // The precinct lot beside the station house: fenced, gate on the street, two cruiser bays
     // and a paint bay. Cars face the gate (north, -z).
-    struct Lot { float x0, z0, x1, z1, gate0, gate1; Vec2 bay[2]; Vec2 paint; float heading; bool valid; } lot;
+    struct Lot { float x0, z0, x1, z1, gate0, gate1; Vec2 bay[3]; Vec2 paint; float heading; float laneZ; Node laneFrom, laneTo; bool valid; } lot;   // bay[2]: the cars that come and go
     Solid solids[MAX_SOLIDS];    // everything that blocks movement and sight
     int solidCount;
     int buildingInterior[MAX_BUILDINGS];   // room inside each building, or -1

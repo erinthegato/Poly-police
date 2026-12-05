@@ -882,6 +882,13 @@ void Scene::drawCad(const Game& g, float w, float h) {
                          Game::rankPoints(g.rank + 1), Game::rankArrests(g.rank + 1));
             else snprintf(buf, sizeof(buf), "%s", Game::rankName(g.rank));
             FIELD("RANK", buf, white);
+            if (g.boloActive) {
+                char col[16];
+                colorName(g.boloColor, col, sizeof(col));
+                snprintf(buf, sizeof(buf), "%s %s  %s  (%s)", col, modelName(g.boloModel), g.boloPlate, g.boloReason);
+                FIELD("BOLO", buf, red);
+            }
+            if (g.caseStage > 0) FIELD("CASE", g.caseStage == 1 ? "Search the address (GPS)" : "Find the suspect (GPS area)", amber);
         } else {
             const char* type = g.pursuit ? "PURSUIT" : g.custodyPed >= 0 ? "PRISONER TRANSPORT" : g.calloutState != CO_IDLE ?
                 calloutTitle(g.calloutType)
@@ -912,6 +919,13 @@ void Scene::drawCad(const Game& g, float w, float h) {
             rect(cx, cy, w - pad * 2, 1, line);
             cy += 10;
             for (int i = 0; i < 2; ++i) if (g.callNarrative[i][0]) { text(cx, cy, g.callNarrative[i], 0.46f, RGBA(200, 206, 216)); cy += 22; }
+            if (g.boloActive) {
+                char col[16];
+                colorName(g.boloColor, col, sizeof(col));
+                snprintf(buf, sizeof(buf), "BOLO: %s %s %s (%s)", col, modelName(g.boloModel), g.boloPlate, g.boloReason);
+                text(cx, cy, buf, 0.46f, red);
+                cy += 22;
+            }
             if (g.calloutState == CO_OFFERED) hint = "X  Accept call";
         }
     } else if (g.cadTab == CAD_PERSON) {

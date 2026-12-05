@@ -102,11 +102,10 @@ void Game::manageInteriors(float dt) {
                     if (pressed(&Input::cross)) { inputEaten = true; openInterview(who); }
                 } else snprintf(prompt, sizeof(prompt), "Nobody in the cells to interview");
             } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f) {
-                snprintf(prompt, sizeof(prompt), "Cross: Open your locker");
+                snprintf(prompt, sizeof(prompt), "Cross: Your locker (end of tour report)");
                 if (pressed(&Input::cross)) {
                     inputEaten = true;
-                    saveRequested = true;
-                    notice(1, "Locker: gear checked, career saved.");
+                    openReport();
                 }
             }
         }
@@ -261,6 +260,10 @@ void Game::checkCurbs() {
     float half = car.spec().wheelbase * 0.5f;
     bool f = world.onRoad(car.pos + car.forward() * half);
     bool r = world.onRoad(car.pos - car.forward() * half);
+    // The precinct lot's driveway has a curb cut: rolling in and out is smooth
+    const World::Lot& L = world.lot;
+    if (L.valid && car.pos.x > L.gate0 - 1.5f && car.pos.x < L.gate1 + 1.5f &&
+        car.pos.z > L.laneZ - World::LANE_OFFSET && car.pos.z < L.z0 + 4.0f) { frontOnRoad = f; rearOnRoad = r; return; }
     float spd = car.speed();
     if ((f != frontOnRoad || r != rearOnRoad) && spd > 1.5f) {
         float strength = clampf(spd / 18.0f, 0.15f, 1.0f);

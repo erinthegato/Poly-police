@@ -132,7 +132,8 @@ enum DriveMode {
     DRIVE_CHASE,      // police backup chasing a suspect
     DRIVE_PARKED,     // abandoned / empty
     DRIVE_COP_STOP,   // AI patrol car conducting its own traffic stop
-    DRIVE_RESPOND     // ambulance / fire engine driving Code 3 to respondPos
+    DRIVE_RESPOND,    // ambulance / fire engine driving Code 3 to respondPos
+    DRIVE_LOT         // precinct lot: crawling along lotPath (out to the street, or in to a bay)
 };
 
 enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP, ROLE_EMS, ROLE_K9 };
@@ -171,10 +172,14 @@ struct AiDriver {
     Vec2 respondPos;       // DRIVE_RESPOND: where they're going
     float sceneTimer;      // time spent on scene after arriving
     int stuckCount;        // back-out attempts in a row (a wedged car gives up after a few)
+    Vec2 lotPath[4];       // DRIVE_LOT: waypoints, then into traffic (lotExit) or parked
+    int lotStep, lotCount;
+    bool lotExit;
+    Node exitFrom, exitTo;
 };
 
 // ---------------------------------------------------------------- UI
-enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW };
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT };
 
 enum MenuAction {
     ACT_NONE = 0,
@@ -184,7 +189,7 @@ enum MenuAction {
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
-    ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END
+    ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -404,6 +409,21 @@ public:
     void interviewAction(int action);
     void endInterview();
     void giveLead(int calloutType, const char* tip);
+    // A lead becomes a short case: search an address, find the second suspect, book them
+    int caseStage;                          // 0 none, 1 search the address, 2 find the suspect
+    int caseType, casePed;
+    Vec2 caseAddr;
+    char caseWhere[64];
+    void startCase(int type);
+    void searchCaseAddress();
+    void closeCase();
+    void manageCase(float dt);
+    // ---- The end-of-tour report (your locker): this shift's numbers and the lieutenant's word
+    int shiftStartScore, shiftStartArrests, shiftStartCitations, shiftStartWarnings, shiftStartMistakes, shiftStartEscapes;
+    float shiftStartMinutes;
+    int shiftCases, shiftBolos, shiftLeads;
+    void beginShiftStats();
+    void openReport();
     int briefingStage;                      // 0 not yet this shift, 1..3 talking, 4 done
     float briefingTimer;
     int briefingPed;                        // the lieutenant at the podium
@@ -420,6 +440,14 @@ public:
     int spawnParkedCruiser(int model, const Vec2& pos, float heading);
     void manageLot(float dt);
     void beginTrafficStop(int v);
+    // Precinct life: a cruiser leaving or coming back, its officer walking to or from the door; the desk phone
+    int lifeState;                          // 0 waiting, 1 officer to the car, 2 driving out, 3 waiting, 4 driving in, 5 officer to the door
+    float lifeTimer;
+    int lifeCar, lifePed, lifeStep;
+    float phoneRing;                        // seconds of ringing left (the mixer plays it at the desk)
+    float phoneTimer;
+    Vec2 phonePos;
+    void manageLife(float dt);
     bool isLotCar(int v) const { return v >= 0 && (v == lotCar[0] || v == lotCar[1]); }
     int playerInterior;                     // room the officer is standing in (-1 outdoors)
     bool frontOnRoad, rearOnRoad;           // for curb bumps under the player's car

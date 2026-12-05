@@ -94,6 +94,7 @@ private:
     float vHP, vLPa, vLPb, vPrev;   // radio band-pass state
     bool startVoice(VoiceChan& c, int line, float vol, float pan, float delay);   // subway: rumble, brake squeal
     float otherSirenVol, otherSirenTarget, otherSirenPan;
+    float phoneVol, phoneTarget, phonePan, phoneT;   // the precinct desk phone: a two-tone trill
     float ambienceVol;
     bool inCar;
     // Phases / filters

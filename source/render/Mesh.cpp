@@ -1894,6 +1894,19 @@ static void buildPrecinctLot(MeshBuilder& b, const World& w) {
         b.quad(Vec3(x, y + 0.004f, L.z0 + 3.0f), Vec3(x + 0.25f, y + 0.004f, L.z0 + 3.0f),
                Vec3(x + 0.85f, y + 0.004f, L.z0 + 0.3f), Vec3(x + 0.6f, y + 0.004f, L.z0 + 0.3f));
     }
+    // Driveway: the curb drops to the road in a ramped apron, and a concrete strip crosses the sidewalk
+    {
+        float edge = L.laneZ - World::LANE_OFFSET + World::ROAD_HALF;   // where the road meets the curb
+        float a0 = L.gate0 - 0.6f, a1 = L.gate1 + 0.6f;
+        b.color(168, 166, 160, MAT_SIDEWALK);
+        b.quad(Vec3(a0, 0.157f, L.z0), Vec3(a1, 0.157f, L.z0), Vec3(a1, 0.157f, edge), Vec3(a0, 0.157f, edge));
+        b.quad(Vec3(a0, 0.157f, edge), Vec3(a1, 0.157f, edge), Vec3(a1, 0.006f, edge - 0.9f), Vec3(a0, 0.006f, edge - 0.9f));
+        // Flared sides where the curb dips
+        b.tri(Vec3(a0 - 1.2f, 0.157f, edge), Vec3(a0, 0.157f, edge), Vec3(a0, 0.006f, edge - 0.9f));
+        b.tri(Vec3(a1, 0.157f, edge), Vec3(a1 + 1.2f, 0.157f, edge), Vec3(a1, 0.006f, edge - 0.9f));
+        b.color(120, 118, 112);
+        b.quad(Vec3(a0 - 1.2f, 0.157f, edge), Vec3(a0, 0.006f, edge - 0.9f), Vec3(a0, 0.006f, edge - 0.9f), Vec3(a0 - 1.2f, 0.0f, edge - 0.01f));
+    }
     // Fence: posts every 2.5 m, top and bottom rails, wires; open at the gate
     struct Side { Vec2 a, c; } sides[5] = {
         {Vec2(L.x0, L.z0), Vec2(L.gate0, L.z0)}, {Vec2(L.gate1, L.z0), Vec2(L.x1, L.z0)},

@@ -78,6 +78,7 @@ AudioMixer::AudioMixer()
       trainVol(0), trainTarget(0), trainLP(0), squealVol(0), squealTarget(0), squealPhase(0), subT(0),
       ksNext(0), buskVol(0), buskTarget(0), buskPan(0), buskClock(0), buskStep(0),
       voices(0), radioQueued(0), vHP(0), vLPa(0), vLPb(0), vPrev(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
+      phoneVol(0), phoneTarget(0), phonePan(0), phoneT(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
@@ -245,6 +246,14 @@ void AudioMixer::update(const Game& g) {
         for (int i = 1; i < radioQueued; ++i) radioQueue[i - 1] = radioQueue[i];
         radioQueued--;
         startVoice(radioVoice, line, inCar ? 0.9f : 0.75f, 0.0f, 0.5f);
+    }
+    // The desk phone in the precinct
+    phoneTarget = 0.0f;
+    if (g.phoneRing > 0.0f && g.world.precinctInterior >= 0 && g.playerInterior == g.world.precinctInterior) {
+        Vec2 rel = g.phonePos - listener;
+        float d = rel.len();
+        phoneTarget = clampf(1.0f - d / 30.0f, 0.0f, 1.0f) * 0.12f;
+        phonePan = d > 0.5f ? clampf(rel.normalized().dot(headingDir(g.camYaw).right()), -1.0f, 1.0f) * 0.5f : 0.0f;
     }
     // The busker on the platform
     buskTarget = 0.0f;
@@ -470,6 +479,15 @@ void AudioMixer::render(float* out, int frames) {
                 L += v * (1.0f - c.pan); R += v * (1.0f + c.pan);
                 c.pos += c.step;
             }
+        }
+        // ---- Desk phone: 440 + 480 Hz chopped at 20 Hz, 1 s on, 0.6 s off
+        phoneVol += (phoneTarget - phoneVol) * 0.002f;
+        if (phoneVol > 0.0005f) {
+            phoneT += dt;
+            if (phoneT > 8.0f) phoneT -= 8.0f;   // whole cycles of every tone and the cadence
+            bool on = fmodf(phoneT, 1.6f) < 1.0f && fmodf(phoneT * 20.0f, 1.0f) < 0.5f;
+            float v = on ? (sinf(phoneT * 440.0f * TWO_PI) + sinf(phoneT * 480.0f * TWO_PI)) * 0.5f * phoneVol : 0.0f;
+            L += v * (1.0f - phonePan); R += v * (1.0f + phonePan);
         }
         // ---- Busker: pluck the next note of the arpeggio every 0.21 s; three strings ring together
         buskVol += (buskTarget - buskVol) * 0.0004f;
