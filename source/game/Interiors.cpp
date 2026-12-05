@@ -108,6 +108,15 @@ void Game::staffTalk(int pi) {
             say("%s", L[v]);
         } else say("Regular: \"Hey, officer. Busy night out there?\"");
         break;
+    case INT_PIZZA:
+        if (k == 0) {
+            static const char* L[4] = {"Pizza man: \"Plain slice, officer? On me. Don't argue.\"",
+                                       "Pizza man: \"Bridge traffic was murder today. Nobody's coming over.\"",
+                                       "Pizza man: \"My cousin's a cop in the Bronx. Real Bronx.\"",
+                                       "Pizza man: \"Somebody's been tagging my gate again. Keep an eye out?\""};
+            say("%s", L[v]);
+        } else say("Customer: \"Best slice in Brookfield, I swear.\"");
+        break;
     case INT_LOBBY:
         say("%s", v < 2 ? "Guard: \"Help you, officer? Building's quiet tonight.\""
                         : "Guard: \"Elevators are key-card only after nine.\"");

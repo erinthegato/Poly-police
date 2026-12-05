@@ -247,7 +247,7 @@ void AudioMixer::update(const Game& g) {
     for (int r = 0; r < g.world.interiorCount && r < 32; ++r) {
         float o = g.doorOpen[r];
         if (o > 0.05f && doorWasOpen[r] <= 0.05f && (g.world.interiors[r].doorPos() - listener).len() < 12.0f)
-            play(SND_SHOP_DOOR, g.world.interiors[r].type == INT_DELI || g.world.interiors[r].type == INT_DINER ? 0.6f : 0.25f);
+            play(SND_SHOP_DOOR, g.world.interiors[r].type == INT_DELI || g.world.interiors[r].type == INT_DINER || g.world.interiors[r].type == INT_PIZZA ? 0.6f : 0.25f);
         doorWasOpen[r] = o;
     }
     // Indoors the street goes quiet

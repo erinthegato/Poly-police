@@ -463,8 +463,8 @@ int main(int argc, char** argv) {
 
     // Rooms: walk in through the door of each kind
     {
-        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct"};
-        bool done[INT_TYPE_COUNT] = {false, false, false, false};
+        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct", "24_pizzeria"};
+        bool done[INT_TYPE_COUNT] = {false, false, false, false, false};
         for (int i = 0; i < w.interiorCount; ++i) {
             const Interior& r = w.interiors[i];
             if (done[r.type]) continue;
@@ -537,6 +537,21 @@ int main(int argc, char** argv) {
         Vec2 lk = w.lakeCenter + Vec2(-w.lakeRx - 8.0f, 0.0f);
         look(Vec3(lk.x, 2.0f, lk.z), Vec3(w.lakeCenter.x + 60.0f, 3.0f, w.lakeCenter.z - 20.0f));
         shot(dir, "16_lake");
+        // Joggers on the drive (spawned by the game as you come near)
+        me.pos = w.parkDrive[8] + Vec2(0.0f, 10.0f);
+        for (int f = 0; f < 60 * 12; ++f) { me.pos = w.parkDrive[8] + Vec2(0.0f, 10.0f); game.update(in, 1.0f / 60.0f); }
+        {
+            Vec2 aim = w.parkDrive[10]; float best = 1e9f;
+            for (int i = 0; i < Game::MAX_PEDS; ++i) {
+                const Ped& p = game.peds[i];
+                if (!p.active || p.state != PED_PATH) continue;
+                float d = (p.pos - me.pos).len();
+                if (d > 6.0f && d < best) { best = d; aim = p.pos; }
+            }
+            Vec2 from = aim - (aim - me.pos).normalized() * 9.0f;
+            look(Vec3(from.x, 1.7f, from.z), Vec3(aim.x, 1.2f, aim.z));
+            shot(dir, "25_joggers");
+        }
         float bz = w.streetZ(World::BRIDGE_S);
         float bx = w.avenueX(World::RIVER_COL) + 30.0f;
         me.pos = Vec2(bx, bz);

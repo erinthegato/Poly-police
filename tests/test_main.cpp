@@ -1146,6 +1146,48 @@ static void testNewCallouts() {
     CHECK(G->calloutSpotted && (G->pursuit || G->stopPed == G->calloutPed), "shots fired: the suspect runs or is stopped");
 }
 
+static void testParkAndBridgeLife() {
+    printf("[park joggers, bridge walkers, Brookfield rooms]\n");
+    startFresh(31);
+    const World& w = G->world;
+    // Rooms reach Brookfield, and some are pizzerias
+    int boro = 0, pizza = 0;
+    for (int r = 0; r < w.interiorCount; ++r) {
+        if (w.interiors[r].type == INT_PIZZA) pizza++;
+        if (w.interiors[r].doorPos().x > w.avenueX(World::RIVER_COL + 1) - 20.0f) boro++;
+    }
+    printf("  %d rooms, %d in Brookfield, %d pizzerias\n", w.interiorCount, boro, pizza);
+    CHECK(boro >= 3 && pizza >= 3, "Brookfield has shops you can walk into");
+    // Joggers in the park
+    G->peds[G->playerPed].pos = w.parkDrive[5] + Vec2(0.0f, 8.0f);
+    run(20.0f);
+    int joggers = 0;
+    float fastest = 0.0f;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) {
+        const Ped& p = G->peds[i];
+        if (!p.active || p.state != PED_PATH || p.pathKind != 1) continue;
+        joggers++;
+        fastest = maxf(fastest, p.vel.len());
+        CHECK(w.inPark(p.pos) || w.onRoad(p.pos), "joggers stay on the drive");
+    }
+    printf("  %d joggers, fastest %.1f m/s\n", joggers, fastest);
+    CHECK(joggers >= 3 && fastest > 2.4f, "people jog around Central Park");
+    // Walkers on the bridge, up on the deck
+    float bz = w.streetZ(World::BRIDGE_S);
+    G->peds[G->playerPed].pos = Vec2((w.avenueX(World::RIVER_COL) + w.avenueX(World::RIVER_COL + 1)) * 0.5f, bz + World::ROAD_HALF + 1.6f);
+    run(20.0f);
+    int walkers = 0, onDeck = 0;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) {
+        const Ped& p = G->peds[i];
+        if (!p.active || p.state != PED_PATH || p.pathKind != 2) continue;
+        walkers++;
+        if (w.groundHeight(p.pos) > 2.0f) onDeck++;
+        CHECK(!w.inWater(p.pos), "bridge walkers stay out of the river");
+    }
+    printf("  %d people on the bridge walkway, %d up on the span\n", walkers, onDeck);
+    CHECK(walkers >= 2 && onDeck >= 1, "people walk over Kingsbridge");
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1171,6 +1213,7 @@ int main() {
     testOpenWorld();
     testWeatherAndShifts();
     testNewCallouts();
+    testParkAndBridgeLife();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

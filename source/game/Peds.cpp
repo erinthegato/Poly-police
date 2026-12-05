@@ -282,6 +282,63 @@ int Game::spawnAmbientPed(int a, int s) {
     return i;
 }
 
+// ---- People on paths: joggers going round the park drive, walkers crossing the bridge
+float Game::pathLength(int kind) const {
+    if (kind == 1) {
+        float L = 0.0f;
+        for (int i = 0; i < World::DRIVE_POINTS; ++i) L += (world.parkDrive[(i + 1) % World::DRIVE_POINTS] - world.parkDrive[i]).len();
+        return L;
+    }
+    float edge = World::ROAD_HALF + World::SIDEWALK + 2.0f;
+    return (world.avenueX(World::RIVER_COL + 1) - edge) - (world.avenueX(World::RIVER_COL) + edge) + 2.0f * edge;
+}
+
+Vec2 Game::pathPoint(int kind, float s, float side) const {
+    if (kind == 1) {
+        float L = pathLength(1);
+        s = fmodf(s, L);
+        if (s < 0.0f) s += L;
+        for (int i = 0; i < World::DRIVE_POINTS; ++i) {
+            Vec2 a = world.parkDrive[i], b = world.parkDrive[(i + 1) % World::DRIVE_POINTS];
+            float l = (b - a).len();
+            if (s <= l) return a + (b - a) * (s / l) + (b - a).normalized().right() * side;
+            s -= l;
+        }
+        return world.parkDrive[0];
+    }
+    // Bridge walkway from 1st Ave's sidewalk to Front St's, on the north or south side
+    float x0 = world.avenueX(World::RIVER_COL) + World::ROAD_HALF + 1.5f;
+    float L = pathLength(2);
+    s = clampf(s, 0.0f, L);
+    return Vec2(x0 + s, world.streetZ(World::BRIDGE_S) + side);
+}
+
+int Game::spawnPathPed(int kind) {
+    float L = pathLength(kind);
+    float s0 = rng.range(0.0f, L);
+    float side = kind == 1 ? rng.range(-3.0f, 3.0f) : (rng.chance(0.5f) ? 1.0f : -1.0f) * (World::ROAD_HALF + 1.6f);
+    int i = spawnPed(pathPoint(kind, s0, side), 0.0f, 0.03f);
+    if (i < 0) return -1;
+    Ped& p = peds[i];
+    p.ambient = true;
+    attachToSidewalk(p);   // somewhere to go if they get scared off the path
+    p.state = PED_PATH;
+    p.pathKind = (uint8_t)kind;
+    p.pathPos = s0;
+    p.pathSide = side;
+    p.loopDir = rng.chance(0.5f) ? 1.0f : -1.0f;
+    p.pos = pathPoint(kind, s0, side);
+    p.walkSpeed = kind == 1 ? rng.range(2.6f, 3.3f) : rng.range(1.2f, 1.6f);   // joggers / walkers
+    if (kind == 1) {
+        // Running clothes: a tee or a hoodie and sneakers
+        p.outfit = rng.chance(0.5f) ? OUTFIT_TEE : OUTFIT_HOODIE;
+        if (p.female) p.outfit = OUTFIT_F_TOP;
+        p.shoes = SHOES_SNEAKER;
+    }
+    p.heading = dirHeading(pathPoint(kind, s0 + p.loopDir, side) - p.pos);
+    return i;
+}
+
 void Game::manageAmbientPeds() {
     Vec2 me = playerPos();
     int count = 0;
@@ -291,6 +348,19 @@ void Game::manageAmbientPeds() {
         bool involved = i == stopPed || i == pursuitPed || i == custodyPed || i == calloutPed;
         if (!involved && (p.pos - me).len() > 175.0f) { p.active = false; continue; }
         count++;
+    }
+    // Joggers in Central Park and walkers on the bridge when the player is near them
+    {
+        int joggers = 0, walkers = 0;
+        for (int i = 0; i < MAX_PEDS; ++i)
+            if (peds[i].active && peds[i].state == PED_PATH) { if (peds[i].pathKind == 1) joggers++; else walkers++; }
+        float parkD = (world.parkDrive[0] - me).len();
+        for (int k = 0; k < World::DRIVE_POINTS; k += 4) parkD = minf(parkD, (world.parkDrive[k] - me).len());
+        Vec2 bridgeMid((world.avenueX(World::RIVER_COL) + world.avenueX(World::RIVER_COL + 1)) * 0.5f, world.streetZ(World::BRIDGE_S));
+        float bridgeD = maxf(0.0f, absf(me.x - bridgeMid.x) - 240.0f) + absf(me.z - bridgeMid.z);
+        float fewer = (lateNight() ? 0.3f : 1.0f) * (1.0f - 0.7f * weather.rain);
+        if (parkD < 160.0f && joggers < (int)(7 * fewer)) { int j = spawnPathPed(1); if (j >= 0 && (peds[j].pos - me).len() > 175.0f) peds[j].active = false; }
+        if (bridgeD < 160.0f && walkers < (int)(4 * fewer)) { int j = spawnPathPed(2); if (j >= 0 && (peds[j].pos - me).len() > 175.0f) peds[j].active = false; }
     }
     // Fewer people out late at night or in the rain
     float crowd = (lateNight() ? 0.45f : 1.0f) * (1.0f - 0.5f * weather.rain);
@@ -343,7 +413,7 @@ void Game::panicNear(const Vec2& where, float radius) {
     for (int i = 0; i < MAX_PEDS; ++i) {
         Ped& p = peds[i];
         if (!p.active || !p.ambient) continue;
-        if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_CROSSING) continue;
+        if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_CROSSING && p.state != PED_PATH) continue;
         float d = (p.pos - where).len();
         if (d > radius) continue;
         p.state = PED_PANIC;
@@ -372,7 +442,10 @@ void Game::updateAmbientPed(int i, float dt) {
         Vec2 fwd = car.vel.normalized();
         float along = rel.dot(fwd), lat = rel.dot(fwd.right());
         if (along > 0.0f && along < 3.0f + car.speed() * 0.6f && absf(lat) < 1.9f) {
-            p.dodgeDir = fwd.right() * (lat >= 0.0f ? 1.0f : -1.0f);
+            // Jump to the side away from the car's path, unless there's a wall there
+            Vec2 side = fwd.right() * (lat >= 0.0f ? 1.0f : -1.0f);
+            if (world.lineBlocked(p.pos, p.pos + side * 2.6f)) side = side * -1.0f;
+            p.dodgeDir = side;
             p.dodgeTimer = 0.6f;
             p.state = PED_PANIC;
             p.danger = car.pos;
@@ -401,6 +474,18 @@ void Game::updateAmbientPed(int i, float dt) {
     }
 
     switch (p.state) {
+    case PED_PATH: {
+        // Follow the path; bridge walkers turn around at the ends
+        p.pathPos += p.loopDir * p.walkSpeed * dt;
+        if (p.pathKind == 2) {
+            float L = pathLength(2);
+            if (p.pathPos < 0.0f || p.pathPos > L) { p.loopDir = -p.loopDir; p.pathPos = clampf(p.pathPos, 0.0f, L); }
+        }
+        Vec2 ahead = pathPoint(p.pathKind, p.pathPos + p.loopDir * 2.0f, p.pathSide);
+        Vec2 d = ahead - p.pos;
+        if (d.len() > 0.05f) movePed(p, d.normalized(), p.walkSpeed, dt);
+        break;
+    }
     case PED_WALK: {
         // Gawk at police scenes nearby (the player's, or an AI unit's)
         if (p.stateTimer > 3.0f && fmodf(p.stateTimer, 2.0f) < dt) {

@@ -10,7 +10,8 @@ Everything you see is generated in code: cars, people, buildings, rooms, the cit
 files). The sound effects and the soundtrack were made with ElevenLabs (`assets/`).
 
 > **Status:** core gameplay, AI, enterable buildings, 11 vehicle types, high-poly people,
-> rumble, sound effects, a soundtrack and the open world are done (see Roadmap).
+> rumble, sound effects, a soundtrack, the open world, weather, day and night shifts, seven
+> kinds of callouts and a PS Vita edition are done (see Roadmap).
 
 ## The city
 
@@ -101,6 +102,27 @@ lobby to book them on foot. The pause menu (Start) has **Vibration** and **Music
 6. Arrested? Walk them to your rear door (**Triangle**), then drive to the precinct
    (blue **P** on the GPS) and stop in front of it.
 
+## Weather and shifts
+
+The sky changes every few minutes (clear, overcast, rain, fog) and dispatch warns you. Rain
+soaks the streets: they get darker and glossy with puddles that mirror the street lights at
+night, cars lose grip and take longer to stop, and fewer people are out. The roads dry slowly
+afterwards. In the pause menu you can hold one kind of weather, or start a day shift (08:00)
+or a night shift (22:00). Late at night there are more drunk drivers, more red-light runners
+and burglaries.
+
+## Callouts
+
+Dispatch offers calls (accept with Select / the CAD):
+- **Drunk driver, stolen car, wanted felon** as before.
+- **Shots fired:** an armed man on a corner; people run as you arrive. He may run.
+- **Burglary in progress:** a shop is closed for the night and someone is inside. They run, or
+  hide and you go in after them.
+- **Crash with injuries:** request EMS on the radio, take the hurt driver's statement, deal
+  with the other driver (they may be drunk). Forgetting EMS costs points.
+- **Domestic disturbance:** take the caller's statement first. It only gives you cause to
+  arrest if there really was an assault; otherwise a warning is the right call.
+
 ## The in-car screens
 
 The UI lives inside the car:
@@ -183,4 +205,9 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] DualShock 3 rumble, recorded sound effects, a soundtrack that follows the action
 - [x] Open world: 41st-70th St across 11 avenues, Central Park, the Kingsbridge over the East River,
       Brookfield; detailed blocks stream in on a worker thread, far blocks use a light version
-- [ ] Night shifts, weather, more callout types, partner officer
+- [x] Weather (clear, overcast, rain with wet streets and puddles, fog) and day / night shifts
+- [x] Callouts: drunk driver, stolen car, wanted felon, shots fired, burglary in progress,
+      crash with injuries (call EMS), domestic disturbance (take statements)
+- [x] 48 rooms across the map incl. Brookfield pizzerias; joggers in Central Park, people on the bridge
+- [x] PS Vita edition: PS1-style people, front touchscreen controls
+- [ ] Partner officer, more boroughs and bridges

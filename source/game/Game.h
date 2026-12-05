@@ -49,7 +49,8 @@ enum PedState {
     PED_IDLE,           // stopped: window shopping, on the phone
     PED_PANIC,          // running away from danger (crash, pursuit)
     PED_WATCH,          // gawking at a police scene
-    PED_GOTO            // walking to a point (patrol officers at a stop)
+    PED_GOTO,           // walking to a point (patrol officers at a stop)
+    PED_PATH            // jogging the park drive / walking the bridge (pathKind, pathPos)
 };
 
 struct Ped {
@@ -83,6 +84,9 @@ struct Ped {
     Vec2 danger;          // what they are running from
     float dodgeTimer;
     Vec2 dodgeDir;
+    uint8_t pathKind;     // PED_PATH: 1 = Central Park loop drive, 2 = Kingsbridge walkway
+    float pathPos;        // distance along it
+    float pathSide;       // which walkway / how far off the drive's center line
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
     uint8_t pose;         // 0 standing, 1 seated
@@ -362,6 +366,9 @@ public:
 
     // Spawning (also used by tests and the preview renderer)
     int spawnPed(const Vec2& pos, float heading, float crimeLevel);
+    int spawnPathPed(int kind);         // a jogger in the park or someone walking the bridge
+    Vec2 pathPoint(int kind, float s, float side) const;
+    float pathLength(int kind) const;
     int spawnVehicle(int model, const Node& from, const Node& to, float along, float crimeLevel, bool withDriver);
     void despawnVehicle(int v);
 

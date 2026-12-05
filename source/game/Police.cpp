@@ -305,7 +305,7 @@ void Game::updatePolice(float dt) {
         for (int i = 0; i < MAX_PEDS; ++i) {
             const Ped& p = peds[i];
             if (!p.active || !p.ambient) continue;
-            if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH) continue;
+            if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_PATH) continue;
             float d = (p.pos - me.pos).len();
             // Must be roughly in front of the officer
             if (d < bestD && headingDir(camYaw).dot((p.pos - me.pos).normalized()) > 0.5f) { bestD = d; best = i; }

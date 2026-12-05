@@ -26,7 +26,7 @@ inline bool isBrownstone(const Building& b) {
 struct Tree { Vec2 pos; float size; };
 
 // ---- Enterable ground-floor rooms (a deli, a diner, an office lobby, the precinct lobby)
-enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_TYPE_COUNT };
+enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_PIZZA, INT_TYPE_COUNT };
 
 // Furniture inside a room, in room coordinates: u across the room (0 = left as you walk in),
 // d inward from the facade wall, h = height. Solid pieces also block movement.
@@ -45,6 +45,8 @@ enum PropKind {
     PROP_PLANTER,       // planter with a small tree
     PROP_FLAGS,         // flag poles
     PROP_BOARD,         // notice board / directory on a wall (flat)
+    PROP_OVEN,          // pizzeria: stainless deck ovens against the back wall
+    PROP_TABLE,         // pizzeria: small table with two chairs
     PROP_KIND_COUNT
 };
 struct Prop { uint8_t kind; bool solid; float u0, u1, d0, d1, h; };
@@ -102,7 +104,7 @@ public:
     static const int MAX_TREES = 3800;
     static const int MAX_VENTS = 64;
     static const int MAX_LAMPS = 4400;
-    static const int MAX_INTERIORS = 32;
+    static const int MAX_INTERIORS = 48;
     static const int MAX_ROCKS = 48;
     static const int MAX_SOLIDS = MAX_BUILDINGS + MAX_INTERIORS * (8 + Interior::MAX_PROPS) + 600;
 

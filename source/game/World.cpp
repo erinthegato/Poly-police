@@ -165,6 +165,7 @@ int World::interiorAt(const Vec2& p) const {
 static const char* DELI_NAMES[] = {"Lucky Star Deli", "Kim's Deli & Grocery", "Sunrise Bodega", "Hudson Market",
                                    "Ramirez Grocery", "Midtown Deli", "Golden Apple Deli", "24 Hr Deli & Grill"};
 static const char* DINER_NAMES[] = {"Empire Diner", "Starlite Diner", "Lexy's Coffee Shop", "Hudson Diner", "Olympia Diner"};
+static const char* PIZZA_NAMES[] = {"Brookfield Pizza", "Sal's Slice", "Kent Ave Pizzeria", "Joe & Vinny's", "Famous Original Ray's"};
 static const char* LOBBY_NAMES[] = {"Calloway Building", "Hudson Trust Tower", "Meridian Plaza", "Atlas Building",
                                     "One Penn West", "Sterling Tower"};
 
@@ -178,6 +179,7 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_DELI: W = rng.range(8.0f, 10.5f); D = rng.range(8.0f, 10.0f); H = 3.6f; break;
     case INT_DINER: W = rng.range(10.0f, 13.0f); D = rng.range(9.5f, 11.5f); H = 3.6f; break;
     case INT_LOBBY: W = rng.range(11.0f, 15.0f); D = rng.range(10.0f, 12.5f); H = 5.2f; break;
+    case INT_PIZZA: W = rng.range(7.5f, 9.5f); D = rng.range(8.5f, 10.5f); H = 3.4f; break;
     default: W = 16.0f; D = 11.0f; H = 4.0f; break;
     }
     W = minf(W, bw - 1.0f);
@@ -199,12 +201,14 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     switch (type) {
     case INT_DELI: r.doorU = 1.8f; r.doorHalf = 0.7f; break;
     case INT_DINER: r.doorU = W - 2.2f; r.doorHalf = 0.75f; break;
+    case INT_PIZZA: r.doorU = 1.6f; r.doorHalf = 0.7f; break;
     default: r.doorU = W * 0.5f; r.doorHalf = type == INT_PRECINCT ? 1.0f : 0.9f; break;
     }
     const char* nm = "Hudson City";
     if (type == INT_DELI) nm = DELI_NAMES[rng.next() % 8];
     else if (type == INT_DINER) nm = DINER_NAMES[rng.next() % 5];
     else if (type == INT_LOBBY) nm = LOBBY_NAMES[rng.next() % 6];
+    else if (type == INT_PIZZA) nm = PIZZA_NAMES[rng.next() % 5];
     else nm = "27th Precinct";
     strncpy(r.name, nm, sizeof(r.name) - 1);
     r.name[sizeof(r.name) - 1] = 0;
@@ -265,6 +269,16 @@ void World::furnish(Interior& r, Rng& rng) {
         addProp(r, PROP_BENCH, true, 0.2f, 0.75f, D * 0.5f, D * 0.5f + 2.0f, 0.5f);
         addProp(r, PROP_BOARD, false, W - 0.06f, W, D * 0.3f, D * 0.3f + 1.4f, 2.0f);
         addStaff(r, W * 0.5f, dd + 1.35f, 0, -1, 0);                     // security guard
+        break;
+    }
+    case INT_PIZZA: {
+        addProp(r, PROP_COUNTER, true, W - 3.2f, W - 2.6f, 0.9f, D - 3.2f, 1.1f);   // slice counter with the glass case
+        addProp(r, PROP_OVEN, true, W - 1.9f, W - 0.1f, 1.0f, D - 3.6f, 1.6f);
+        int tables = 0;
+        for (float d = 2.6f; d + 1.4f < D - 1.0f && tables < 3; d += 2.2f, ++tables)
+            addProp(r, PROP_TABLE, true, 0.4f, 1.6f, d, d + 1.2f, 0.75f);
+        addStaff(r, W - 2.05f, D * 0.45f, -1, 0, 0);                    // pizza man behind the counter
+        if (tables > 0 && rng.chance(0.8f)) addStaff(r, 1.0f, 2.6f + 0.6f, 0, 1, 1);   // customer at a table
         break;
     }
     default: {   // precinct lobby
@@ -547,23 +561,34 @@ void World::generate(uint32_t seed) {
     for (int i = 0; i < MAX_BUILDINGS; ++i) buildingInterior[i] = -1;
     for (int i = 0; i < buildingCount; ++i)
         if (buildings[i].style == STYLE_PRECINCT && makeInterior(i, INT_PRECINCT, rng)) { precinctInterior = interiorCount - 1; break; }
+    // Visit the blocks in a shuffled order so the rooms spread over the whole map
+    static int order[(AVENUES - 1) * (STREETS - 1)];
+    int blocks = 0;
     for (int a = 0; a < AVENUES - 1; ++a)
-        for (int s = 0; s < STREETS - 1; ++s) {
-            if (!walkableBlock(a, s) || !rng.chance(0.5f)) continue;
-            float bx0 = avenueX(a), bx1 = avenueX(a + 1), bz0 = streetZ(s), bz1 = streetZ(s + 1);
-            int cand[32], n = 0;
-            for (int i = 0; i < buildingCount && n < 32; ++i) {
-                const Building& b = buildings[i];
-                if (b.minX < bx0 || b.maxX > bx1 || b.minZ < bz0 || b.maxZ > bz1) continue;
-                if (b.style == STYLE_PRECINCT || isBrownstone(b) || buildingInterior[i] >= 0) continue;
-                if (b.maxX - b.minX < 12.0f || b.maxZ - b.minZ < 11.0f) continue;
-                cand[n++] = i;
-            }
-            if (n == 0) continue;
-            int bi = cand[rng.next() % n];
-            int type = buildings[bi].style == STYLE_OFFICE ? INT_LOBBY : (rng.chance(0.6f) ? INT_DELI : INT_DINER);
-            makeInterior(bi, type, rng);
+        for (int s = 0; s < STREETS - 1; ++s)
+            if (walkableBlock(a, s)) order[blocks++] = a * STREETS + s;
+    for (int i = blocks - 1; i > 0; --i) { int j = (int)(rng.next() % (uint32_t)(i + 1)); int t = order[i]; order[i] = order[j]; order[j] = t; }
+    for (int k = 0; k < blocks && interiorCount < MAX_INTERIORS; ++k) {
+        int a = order[k] / STREETS, s = order[k] % STREETS;
+        bool borough = blockType(a, s) == BLOCK_BOROUGH;
+        if (!rng.chance(borough ? 0.8f : 0.45f)) continue;
+        float bx0 = avenueX(a), bx1 = avenueX(a + 1), bz0 = streetZ(s), bz1 = streetZ(s + 1);
+        int cand[32], n = 0;
+        for (int i = 0; i < buildingCount && n < 32; ++i) {
+            const Building& b = buildings[i];
+            if (b.minX < bx0 || b.maxX > bx1 || b.minZ < bz0 || b.maxZ > bz1) continue;
+            if (b.style == STYLE_PRECINCT || isBrownstone(b) || buildingInterior[i] >= 0) continue;
+            if (b.maxX - b.minX < (borough ? 9.0f : 12.0f) || b.maxZ - b.minZ < 11.0f) continue;
+            cand[n++] = i;
         }
+        if (n == 0) continue;
+        int bi = cand[rng.next() % n];
+        int type;
+        if (borough) type = rng.chance(0.6f) ? INT_PIZZA : INT_DELI;
+        else if (buildings[bi].style == STYLE_OFFICE) type = INT_LOBBY;
+        else { float r = rng.unit(); type = r < 0.5f ? INT_DELI : (r < 0.8f ? INT_DINER : INT_PIZZA); }
+        makeInterior(bi, type, rng);
+    }
 
     // ---- Collision: plain buildings are one box; buildings with a room are split around it.
     const float wall = 0.3f;

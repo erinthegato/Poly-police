@@ -314,6 +314,49 @@ static void elevators(RoomBuilder& R, const Prop& p) {
     }
 }
 
+// Two stacked stainless deck ovens with dials and a glowing slot
+static void oven(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(170, 172, 176, MAT_CHROME);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, 0.25f);                       // legs / base
+    for (int k = 0; k < 2; ++k) {
+        float y0 = 0.3f + k * 0.62f;
+        b.color(185, 187, 190, MAT_CHROME);
+        R.box(p.u0, p.u1, p.d0, p.d1, y0, y0 + 0.55f);
+        b.color(255, 140, 60, MAT_GLOW);                               // hot slot of the deck door
+        R.box(p.u0 - 0.01f, p.u0 + 0.005f, p.d0 + 0.3f, p.d1 - 0.3f, y0 + 0.22f, y0 + 0.27f, false);
+        b.color(30, 30, 32, MAT_INDOOR);                               // door handle
+        R.box(p.u0 - 0.06f, p.u0, p.d0 + 0.4f, p.d1 - 0.4f, y0 + 0.4f, y0 + 0.43f);
+    }
+    b.color(120, 122, 126, MAT_INDOOR);                                // hood above
+    R.box(p.u0 - 0.2f, p.u1, p.d0 - 0.1f, p.d1 + 0.1f, 2.3f, 2.7f);
+}
+
+// Small table with a red-checked cloth and two chairs
+static void cafeTable(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float um = (p.u0 + p.u1) * 0.5f, dm = (p.d0 + p.d1) * 0.5f;
+    b.color(30, 30, 32, MAT_INDOOR);
+    b.cylinder(R.P(um, dm, 0.0f), 0.04f, p.h, 6);
+    b.color(200, 40, 40, MAT_INDOOR);
+    R.box(um - 0.4f, um + 0.4f, dm - 0.4f, dm + 0.4f, p.h - 0.03f, p.h);
+    b.color(240, 236, 228, MAT_INDOOR);                                // checks
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            if ((i + j) % 2 == 0) R.box(um - 0.4f + i * 0.2f, um - 0.2f + i * 0.2f, dm - 0.4f + j * 0.2f, dm - 0.2f + j * 0.2f, p.h, p.h + 0.003f);
+    b.color(120, 80, 48, MAT_INDOOR);
+    for (int s = -1; s <= 1; s += 2) {
+        float cd = dm + s * 0.62f;
+        R.box(um - 0.2f, um + 0.2f, cd - 0.2f, cd + 0.2f, 0.42f, 0.46f);
+        float bk = cd + s * 0.18f;
+        R.box(um - 0.2f, um + 0.2f, bk - 0.02f, bk + 0.02f, 0.46f, 0.9f);
+        b.color(30, 30, 32, MAT_INDOOR);
+        R.box(um - 0.18f, um - 0.15f, cd - 0.18f, cd + 0.18f, 0.0f, 0.42f);
+        R.box(um + 0.15f, um + 0.18f, cd - 0.18f, cd + 0.18f, 0.0f, 0.42f);
+        b.color(120, 80, 48, MAT_INDOOR);
+    }
+}
+
 static void bench(RoomBuilder& R, const Prop& p) {
     MeshBuilder& b = R.b;
     b.color(120, 80, 48, MAT_INDOOR);
@@ -397,7 +440,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     bool precinct = r.type == INT_PRECINCT, lobby = r.type == INT_LOBBY;
 
     // Floor, ceiling, walls
-    if (r.type == INT_DELI || r.type == INT_DINER) b.color(235, 232, 225, MAT_INDOOR_TILE);
+    if (r.type == INT_DELI || r.type == INT_DINER || r.type == INT_PIZZA) b.color(235, 232, 225, MAT_INDOOR_TILE);
     else if (precinct) b.color(150, 110, 75, MAT_INDOOR_WOOD);
     else b.color(205, 200, 190, MAT_INDOOR);   // polished stone
     R.panel(R.P(0, 0, 0), R.P(W, 0, 0), R.P(W, D, 0), R.P(0, D, 0), R.P(W * 0.5f, D * 0.5f, 1.0f));
@@ -405,6 +448,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     R.panel(R.P(0, 0, H), R.P(W, 0, H), R.P(W, D, H), R.P(0, D, H), R.P(W * 0.5f, D * 0.5f, 0.0f));
     uint8_t wr = 200, wg = 195, wb = 180;
     if (r.type == INT_DINER) { wr = 215; wg = 200; wb = 160; }
+    if (r.type == INT_PIZZA) { wr = 225; wg = 205; wb = 170; }
     if (lobby) { wr = 185; wg = 175; wb = 160; }
     if (precinct) { wr = 190; wg = 196; wb = 184; }
     b.color(wr, wg, wb, MAT_INDOOR);
@@ -461,6 +505,18 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             R.wallU(0.006f, d0, d0 + 0.8f, 1.7f, 2.4f);
         }
     }
+    if (r.type == INT_PIZZA) {
+        // Menu board over the counter and green-white-red stripe around the room
+        b.color(25, 25, 28, MAT_INDOOR);
+        R.wallD(D - 0.005f, W - 3.4f, W - 0.2f, 2.0f, 2.9f);
+        b.color(235, 230, 215, MAT_GLOW);
+        for (int k = 0; k < 5; ++k) R.wallD(D - 0.01f, W - 3.2f, W - 1.6f + (k % 2) * 0.8f, 2.2f + k * 0.13f, 2.24f + k * 0.13f);
+        static const uint8_t st[3][3] = {{40, 140, 70}, {240, 240, 235}, {200, 40, 40}};
+        for (int k = 0; k < 3; ++k) {
+            b.color(st[k][0], st[k][1], st[k][2], MAT_INDOOR);
+            R.wallU(0.006f, 0.0f, D, 1.3f + k * 0.08f, 1.38f + k * 0.08f);
+        }
+    }
     if (r.type == INT_DINER) {
         b.color(190, 192, 198, MAT_CHROME);   // chrome trim band around the room
         R.box(0.0f, 0.035f, 0.0f, D, 1.05f, 1.1f, true);
@@ -491,6 +547,8 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_PLANTER: planter(R, p); break;
             case PROP_FLAGS: flags(R, p); break;
             case PROP_BOARD: board(R, p, precinct); break;
+            case PROP_OVEN: oven(R, p); break;
+            case PROP_TABLE: cafeTable(R, p); break;
             default: break;
         }
     }
