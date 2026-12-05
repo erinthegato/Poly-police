@@ -15,7 +15,7 @@ files). The sound effects and the soundtrack were made with ElevenLabs (`assets/
 ## The city
 
 - **Manhattan**: 11 avenues (12th Ave to 1st Ave) and 30 streets (41st to 70th). Midtown towers
-  around 6th Ave, pre-war apartment houses facing the park, warehouses along the Hudson.
+  around 7th Ave, pre-war apartment houses facing the park, warehouses along the Hudson.
 - **Central Park**: 8th Ave turns into Central Park W. Stone walls with gates, a loop drive,
   the lake, rock outcrops, the Great Lawn and about a thousand trees. 65th St cuts across it.
 - **Kingsbridge**: the only way over the East River. The deck climbs to 18 m between two
