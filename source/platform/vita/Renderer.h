@@ -11,6 +11,7 @@ public:
     void retireMesh(int id);              // vitaGL frees it once the GPU is done with it
     void draw(const Scene& scene, bool cullFlip);
     void flip();
+    void setPerformance(bool fast);       // fast: 720 x 408, scaled up by the display
     float aspect() const { return 960.0f / 544.0f; }
     int width() const { return 960; }
     int height() const { return 544; }

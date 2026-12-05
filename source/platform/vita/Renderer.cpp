@@ -12,7 +12,7 @@ GpuMesh gpu[MeshLibrary::MESH_COUNT];
 
 GLuint worldProg, hudProg, fontTex;
 GLint uMvp, uModel, uTint, uFlash;
-GLint uSunDir, uSunColor, uSky, uHorizon, uGround, uFogColor, uFogParams, uEye;
+GLint uSunDir, uSunColor, uSky, uHorizon, uGround, uFogColor, uFogParams, uEye, uWeather;
 GLint uHudMvp, uFontTex;
 
 char* readFile(const char* path) {
@@ -56,6 +56,7 @@ GLuint link(const char* vs, const char* fs, bool world) {
 }
 
 int boundMesh = -1;
+int viewW = 960, viewH = 544;
 
 void drawItem(const DrawItem& it, const Mat4& viewProj) {
     const GpuMesh& g = gpu[it.mesh];
@@ -135,6 +136,7 @@ bool Renderer::init() {
     uFogColor = glGetUniformLocation(worldProg, "fogColor");
     uFogParams = glGetUniformLocation(worldProg, "fogParams");
     uEye = glGetUniformLocation(worldProg, "eyePos");
+    uWeather = glGetUniformLocation(worldProg, "weather");
     uHudMvp = glGetUniformLocation(hudProg, "mvp");
     uFontTex = glGetUniformLocation(hudProg, "fontTex");
 
@@ -196,6 +198,7 @@ void Renderer::upload(const MeshLibrary& lib) {
 
 void Renderer::draw(const Scene& s, bool cullFlip) {
     const Lighting& L = s.light;
+    glViewport(0, 0, viewW, viewH);
     glClearColor(clampf(L.fogColor.x, 0, 1), clampf(L.fogColor.y, 0, 1), clampf(L.fogColor.z, 0, 1), 1.0f);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -209,6 +212,7 @@ void Renderer::draw(const Scene& s, bool cullFlip) {
     glUniform3f(uFogColor, L.fogColor.x, L.fogColor.y, L.fogColor.z);
     glUniform4f(uFogParams, L.fogStart, 1.0f / L.fogRange, L.fogMax, L.night);
     glUniform3f(uEye, s.eye.x, s.eye.y, s.eye.z);
+    glUniform4f(uWeather, L.wetness, L.puddles, L.rain, 0.0f);
     boundMesh = -1;
 
     glFrontFace(cullFlip ? GL_CW : GL_CCW);
@@ -242,4 +246,10 @@ void Renderer::draw(const Scene& s, bool cullFlip) {
 
 void Renderer::flip() {
     vglSwapBuffers(GL_FALSE);
+}
+
+void Renderer::setPerformance(bool fast) {
+    viewW = fast ? 720 : 960;
+    viewH = fast ? 408 : 544;
+    vglSwapResolution(viewW, viewH);
 }

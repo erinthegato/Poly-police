@@ -44,7 +44,7 @@ static void* worldVpUcode;
 static void* hudVpUcode;
 static u32 worldFpOffset, hudFpOffset;
 static rsxProgramConst *cMvp, *cModel, *cTint, *cFlash;
-static rsxProgramConst *cSunDir, *cSunColor, *cSkyColor, *cHorizon, *cGround, *cFogColor, *cFogParams, *cEye;
+static rsxProgramConst *cSunDir, *cSunColor, *cSkyColor, *cHorizon, *cGround, *cFogColor, *cFogParams, *cEye, *cWeather;
 static rsxProgramConst* cHudMvp;
 static rsxProgramAttrib* fontTexUnit;
 
@@ -190,6 +190,7 @@ bool Renderer::init() {
     cFogColor = rsxFragmentProgramGetConst(worldFp, "fogColor");
     cFogParams = rsxFragmentProgramGetConst(worldFp, "fogParams");
     cEye = rsxFragmentProgramGetConst(worldFp, "eyePos");
+    cWeather = rsxFragmentProgramGetConst(worldFp, "weather");
     cHudMvp = rsxVertexProgramGetConst(hudVp, "mvp");
     fontTexUnit = rsxFragmentProgramGetAttrib(hudFp, "fontTex");
 
@@ -286,6 +287,7 @@ static void setWorldPrograms(const Scene& s) {
     float fog[3] = {L.fogColor.x, L.fogColor.y, L.fogColor.z};
     float fogP[4] = {L.fogStart, 1.0f / L.fogRange, L.fogMax, L.night};
     float eye[3] = {s.eye.x, s.eye.y, s.eye.z};
+    float wet[4] = {L.wetness, L.puddles, L.rain, 0.0f};
     rsxSetFragmentProgramParameter(context, worldFp, cSunDir, sunDir, worldFpOffset, GCM_LOCATION_RSX);
     rsxSetFragmentProgramParameter(context, worldFp, cSunColor, sunColor, worldFpOffset, GCM_LOCATION_RSX);
     rsxSetFragmentProgramParameter(context, worldFp, cSkyColor, sky, worldFpOffset, GCM_LOCATION_RSX);
@@ -294,6 +296,7 @@ static void setWorldPrograms(const Scene& s) {
     rsxSetFragmentProgramParameter(context, worldFp, cFogColor, fog, worldFpOffset, GCM_LOCATION_RSX);
     rsxSetFragmentProgramParameter(context, worldFp, cFogParams, fogP, worldFpOffset, GCM_LOCATION_RSX);
     rsxSetFragmentProgramParameter(context, worldFp, cEye, eye, worldFpOffset, GCM_LOCATION_RSX);
+    if (cWeather) rsxSetFragmentProgramParameter(context, worldFp, cWeather, wet, worldFpOffset, GCM_LOCATION_RSX);
     rsxLoadFragmentProgramLocation(context, worldFp, worldFpOffset, GCM_LOCATION_RSX);
 }
 

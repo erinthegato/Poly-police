@@ -155,7 +155,8 @@ enum MenuAction {
     ACT_ASK_ID, ACT_RUN_ID, ACT_RUN_PLATE, ACT_BREATH, ACT_ORDER_OUT, ACT_SEARCH,
     ACT_CITE, ACT_ARREST, ACT_WARN, ACT_CLOSE,
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
-    ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC
+    ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
+    ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -284,6 +285,8 @@ public:
     bool cullFlip;               // graphics option: flip which triangle side is culled
     Haptics haptics;             // controller rumble, updated once per frame
     bool musicOn;                // pause menu option
+    bool hasPerfOption;          // the platform offers a frame-rate mode (Vita)
+    bool perfMode;               // Vita: smoother frame rate (lower resolution, shorter view)
     // Enterable rooms
     float doorOpen[World::MAX_INTERIORS];   // 0 closed .. 1 swung open
     int staffPed[World::MAX_INTERIORS][3];  // people spawned in each room (-1 = none)
@@ -386,6 +389,7 @@ private:
     void openStopMenu();
     void openRadioMenu();
     void openPauseMenu();
+    void selectMenuAction(int action);   // highlight the menu line with this action
     void rebuildStopMenu();
     void handleMenu();
     void doAction(int action);

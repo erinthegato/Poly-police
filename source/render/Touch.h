@@ -15,6 +15,7 @@ public:
     TouchControls();
     // Call once per frame before game.update, with the scene of the previous frame.
     void update(const TouchPoint* points, int count, const Scene& scene, const Game& game, Input& in);
+    int taps() const { return tapCount; }   // how many times the player has tapped a control
 
 private:
     enum Target { T_NONE = 0, T_MENU, T_CONSOLE, T_LAPTOP, T_GPS, T_VIEW };
@@ -27,6 +28,7 @@ private:
     int targetIndex;      // menu line / console button
     float targetU, targetV;
     float glanceTime;     // seconds left looking down at the controls
+    int tapCount;
     Target hitTest(const Scene& s, const Game& g, float x, float y, int* index, float* u, float* v) const;
     void tap(const Scene& s, const Game& g, Input& in);
 };

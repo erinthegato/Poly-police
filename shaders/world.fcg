@@ -9,6 +9,8 @@ void main
     float4 base     : TEXCOORD3,
     float4 emissive : TEXCOORD4,
     float4 params   : TEXCOORD5,
+    float  dissolve : TEXCOORD6,
+    float4 wpos     : WPOS,
 
     uniform float3 sunDir,
     uniform float3 sunColor,
@@ -18,10 +20,18 @@ void main
     uniform float3 fogColor,
     uniform float4 fogParams,   // x = start, y = 1/range, z = max amount, w = night (0..1)
     uniform float3 eyePos,
+    uniform float4 weather,     // x = wet roads (0..1), y = puddles (0..1)
 
     out float4 oColor : COLOR
 )
 {
+    // Cross-fade between a block's far and detailed versions: each covers complementary
+    // pixels of a fixed pattern (-1-v: detailed, keeps h < v; -3-v: far, keeps h >= v).
+    if (dissolve < -0.5f) {
+        float h = frac(dot(floor(wpos.xy), float2(0.7548777f, 0.5698403f)));
+        float v = dissolve < -2.5f ? -dissolve - 3.0f : -dissolve - 1.0f;
+        if ((dissolve < -2.5f) ? (h < v) : (h >= v)) discard;
+    }
     float kind = params.w;
     float3 V = normalize(eyePos - world);
 
@@ -130,6 +140,19 @@ void main
     }
 
     float3 N = normalize(normal);
+    // Rain: darker, glossier ground and puddles on the asphalt
+    float wetK = weather.x * saturate(N.y * 4.0f - 3.0f) * (surface < 3.5f ? 1.0f : 0.0f);
+    if (wetK > 0.0f) {
+        float ground = (surface > 1.5f) ? 1.0f : 0.45f;
+        wetK *= ground;
+        albedo *= (half)(1.0f - 0.42f * wetK);
+        spec = lerp(spec, 0.9f, wetK); shininess = lerp(shininess, 70.0f, wetK);
+        reflectAmt = max(reflectAmt, 0.5f * wetK);
+        if (surface > 1.5f && surface < 2.5f) {
+            float n = sin(world.x * 0.21f + sin(world.z * 0.13f) * 2.0f) * sin(world.z * 0.17f + sin(world.x * 0.11f) * 2.0f);
+            if (n > 1.0f - weather.y * 0.85f) { albedo *= 0.4h; reflectAmt = 0.92f; shininess = 200.0f; spec = 1.2f; }
+        }
+    }
     float ndl = saturate(dot(N, sunDir));
     float3 H = normalize(sunDir + V);
     float s = pow(saturate(dot(N, H)), shininess) * spec;

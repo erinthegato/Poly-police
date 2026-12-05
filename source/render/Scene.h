@@ -38,6 +38,9 @@ struct Lighting {
     Vec3 sunColor, skyColor, horizonColor, groundColor, fogColor;
     float fogStart, fogRange, fogMax;
     float night;      // 0 = day, 1 = full night
+    float wetness;    // 0 dry .. 1 soaked roads (rain)
+    float puddles;    // 0 .. 1 how much standing water
+    float rain;       // 0 .. 1 how hard it is raining (streaks)
 };
 
 class Scene {
@@ -47,6 +50,9 @@ public:
     static const int MAX_CANVASES = 8;
     static constexpr float HUD_W = 1280.0f, HUD_H = 720.0f;
     static float fogScale;   // < 1 brings the haze closer (Vita edition)
+    static bool instantFade; // previews: swap far / detailed blocks without the cross-fade
+    static float touchHint;  // Vita: 0..1, outlines the screens you can tap (the first few times)
+    float chunkFade[MeshLibrary::CHUNK_COUNT];   // 0 = far version .. 1 = detailed version
 
     Scene();
     void build(const Game& game, const MeshLibrary& lib, float aspect);
@@ -101,6 +107,7 @@ private:
     // Flat overlay (kept to the minimum)
     void drawOverlay(const Game& g);
     void drawMenu(const Game& g);
+    void hintOutline(const Game& g, float x, float y, float w, float h);
 
     float planes[6][4];
     Mat4 carBody;   // the player's car body transform (for the cabin)

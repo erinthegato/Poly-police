@@ -30,7 +30,7 @@ void colorName(const uint8_t c[3], char* out, int size) {
     snprintf(out, size, "%s", n);
 }
 
-Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), inputEaten(false), accumulator(0) {}
+Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPerfOption(false), perfMode(false), inputEaten(false), accumulator(0) {}
 
 void Game::init(uint32_t seed) {
     rng = Rng(seed);

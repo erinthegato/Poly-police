@@ -131,6 +131,18 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
         if (jx < 0.025f || jz < 0.025f) base = base * lerpf(1, 0.72f, detail);
     }
     if (unlit) return emissive;
+    // Rain: darker ground that reflects the sky, puddles on the asphalt (as in world.fcg)
+    float wetK = L.wetness * clampf(N.y * 4.0f - 3.0f, 0, 1) * ((mat > 35 && mat < 52) ? 1.0f : 0.45f);
+    float wetRefl = 0.0f;
+    if (wetK > 0.0f) {
+        base = base * (1.0f - 0.42f * wetK);
+        spec = lerpf(spec, 0.9f, wetK); shin = lerpf(shin, 70.0f, wetK);
+        wetRefl = 0.5f * wetK;
+        if (mat > 35 && mat < 45) {
+            float n = sinf(v.wp.x * 0.21f + sinf(v.wp.z * 0.13f) * 2.0f) * sinf(v.wp.z * 0.17f + sinf(v.wp.x * 0.11f) * 2.0f);
+            if (n > 1.0f - L.puddles * 0.85f) { base = base * 0.4f; wetRefl = 0.92f; shin = 200.0f; spec = 1.2f; }
+        }
+    }
     float ndl = maxf(N.dot(L.sunDir), 0.0f);
     Vec3 amb = lerp3(L.groundColor, L.skyColor, N.y * 0.5f + 0.5f);
     Vec3 Hh = (L.sunDir + V).normalized();
@@ -142,6 +154,12 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
         Vec3 R = (V * -1.0f) + N * (2.0f * N.dot(V));
         Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1));
         c = lerp3(c, env, fres * (mat >= 238 ? 0.45f : (mat >= 216 && mat <= 224 ? 0.85f : (mat >= 195 && mat <= 215 ? 0.8f : 0.5f))));
+    }
+    if (wetRefl > 0.0f) {
+        float fres = 0.04f + 0.96f * powf(1.0f - maxf(N.dot(V), 0.0f), 5.0f);
+        Vec3 R = (V * -1.0f) + N * (2.0f * N.dot(V));
+        Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1));
+        c = lerp3(c, env, fres * wetRefl);
     }
     if (it.pass != PASS_INTERIOR) {
         float dist = (v.wp - sc.eye).len();
@@ -176,6 +194,11 @@ static void rasterTri(const Scene& sc, const DrawItem* it, CV v[3], bool blend, 
             float z = w0 * sz[0] + w1 * sz[1] + w2 * sz[2];
             int idx = py * W + px;
             if (depthWrite || blend) { if (z > depth[idx] + (hudTex ? 1e-4f : 0)) continue; }
+            if (it && it->flash[3] < -0.5f) {   // block cross-fade (same pattern as world.fcg)
+                float h = fractf(px * 0.7548777f + py * 0.5698403f);
+                float vv = it->flash[3] < -2.5f ? -it->flash[3] - 3.0f : -it->flash[3] - 1.0f;
+                if ((it->flash[3] < -2.5f) ? (h < vv) : (h >= vv)) continue;
+            }
             // Perspective-correct interpolation
             float p0 = w0 * iw[0], p1 = w1 * iw[1], p2 = w2 * iw[2], ps = 1.0f / (p0 + p1 + p2);
             CV o;
@@ -365,6 +388,7 @@ static void placePed(const Vec2& pos, float heading, bool cop, int state, uint8_
 int main(int argc, char** argv) {
     const char* dir = argc > 1 ? argv[1] : ".";
     game.init(1);
+    Scene::instantFade = true;
     lib.build(game.world);
     const World& w = game.world;
     Input in;

@@ -944,6 +944,9 @@ static void testOpenWorld() {
     printf("  Brookfield corner: %s\n", loc);
     CHECK(strstr(loc, "Kent Ave") != 0, "Brookfield has its own street names");
     CHECK(w.inWater(Vec2(w.avenueX(World::RIVER_COL) + 200.0f, w.streetZ(5))), "the East River is water");
+    bool aligned = true;   // the road-wear shader assumes avenues every 160 m
+    for (int a = 0; a < World::AVENUES; ++a) if (fmodf(w.avenueX(a), World::AVENUE_SPACING) != 0.0f) aligned = false;
+    CHECK(aligned, "Brookfield's avenues line up with the tire-track pattern");
     Rng r(5);
     int missed = 0, lineMiss = 0;
     for (int i = 0; i < 3000; ++i) {

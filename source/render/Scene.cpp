@@ -6,9 +6,23 @@
 
 static const float MPH = 2.23694f;
 float Scene::fogScale = 1.0f;
+bool Scene::instantFade = false;
+float Scene::touchHint = 0.0f;
+
+// Pulsing amber frame around something you can tap (Vita, until you've used it a few times).
+void Scene::hintOutline(const Game& g, float x, float y, float w, float h) {
+    if (touchHint <= 0.0f) return;
+    int a = (int)((0.45f + 0.35f * sinf(g.clock * 5.0f)) * 255.0f * touchHint);
+    uint32_t c = RGBA(250, 190, 50, a);
+    float t = 3.0f;
+    rect(x, y, w, t, c); rect(x, y + h - t, w, t, c);
+    rect(x, y, t, h, c); rect(x + w - t, y, t, h, c);
+}
 
 Scene::Scene() : itemCount(0), hudQuadCount(0), canvasCount(0), interiorVisible(false),
-                 culledChunks(0), drawnChunks(0), clipOn(false), clipX(0), clipY(0), clipW(0), clipH(0) {}
+                 culledChunks(0), drawnChunks(0), clipOn(false), clipX(0), clipY(0), clipW(0), clipH(0) {
+    for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) chunkFade[c] = 0.0f;
+}
 
 DrawItem* Scene::add(int mesh, int pass, const Mat4& m) {
     if (itemCount >= MAX_ITEMS) return 0;
@@ -51,6 +65,7 @@ void Scene::computeLighting(const Game& g) {
     light.fogStart = 70.0f;
     light.fogRange = lerpf(450.0f, 650.0f, day) * fogScale;
     light.fogMax = 0.92f;
+    light.wetness = light.puddles = light.rain = 0.0f;
 }
 
 // ------------------------------------------------------------------ build
@@ -91,21 +106,33 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
 
     culledChunks = drawnChunks = 0;
     Vec2 eye2(eye.x, eye.z);
+    const float fadeStep = instantFade ? 1.0f : 1.0f / 30.0f;   // half a second at 60 fps
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) {
-        // Detail close by (once it has streamed in), the far version everywhere else.
-        bool detail = lib.detailDrawable(c) && MeshLibrary::chunkDistance(g.world, c, eye2) < MeshLibrary::DETAIL_DRAW;
-        int id = detail ? MeshLibrary::MESH_CHUNK0 + c : MeshLibrary::MESH_LOD0 + c;
-        const MeshData& m = lib.get(id);
-        if (m.indexCount == 0) continue;
-        float dist = (m.center - eye).len() - m.radius;
-        if (dist > MeshLibrary::FAR_DRAW || !visible(m.center, m.radius)) { culledChunks++; continue; }
-        DrawItem* it = add(id, PASS_OPAQUE, Mat4());
-        if (it) {
-            it->flash[0] = (float)g.signals.avenue;   // traffic lights show the live phase
-            it->flash[1] = (float)g.signals.street;
-            it->flash[2] = light.night;              // street lamps glow at night
+        // Detail close by (once it has streamed in), the far version everywhere else, and a
+        // short dithered cross-fade when a block switches between them.
+        float& fade = chunkFade[c];
+        if (!lib.detailDrawable(c)) fade = 0.0f;
+        else {
+            bool want = MeshLibrary::chunkDistance(g.world, c, eye2) < MeshLibrary::DETAIL_DRAW;
+            fade = want ? minf(1.0f, fade + fadeStep) : maxf(0.0f, fade - fadeStep);
         }
-        if (detail) drawnChunks++;
+        for (int k = 0; k < 2; ++k) {
+            bool detail = k == 0;
+            if (detail ? fade <= 0.0f : fade >= 1.0f) continue;
+            int id = detail ? MeshLibrary::MESH_CHUNK0 + c : MeshLibrary::MESH_LOD0 + c;
+            const MeshData& m = lib.get(id);
+            if (m.indexCount == 0) continue;
+            float dist = (m.center - eye).len() - m.radius;
+            if (dist > MeshLibrary::FAR_DRAW || !visible(m.center, m.radius)) { culledChunks++; continue; }
+            DrawItem* it = add(id, PASS_OPAQUE, Mat4());
+            if (it) {
+                it->flash[0] = (float)g.signals.avenue;   // traffic lights show the live phase
+                it->flash[1] = (float)g.signals.street;
+                it->flash[2] = light.night;              // street lamps glow at night
+                if (fade > 0.0f && fade < 1.0f) it->flash[3] = detail ? -(1.0f + fade) : -(3.0f + fade);
+            }
+            if (detail) drawnChunks++;
+        }
     }
     // Rooms behind the open shop doors, and the doors themselves (they swing in as people walk up)
     for (int i = 0; i < g.world.interiorCount; ++i) {
@@ -408,6 +435,7 @@ void Scene::addInterior(const Game& g) {
             case cabin::GPS: drawGps(g, w, h); break;
             case cabin::CONSOLE: drawConsole(g, w, h); break;
         }
+        if (sIdx == cabin::LAPTOP || sIdx == cabin::GPS) hintOutline(g, 0, 0, w, h);
         endCanvas();
     }
 }
@@ -836,6 +864,7 @@ void Scene::drawConsole(const Game& g, float w, float h) {
         float x = 4 + (i % 3) * (bw + 4), y = 4 + (i / 3) * (bh + 6);
         bool flashLit = btns[i].on && (i != 0 || fmodf(g.clock * 3.2f, 1.0f) < 0.6f);
         rect(x, y, bw, bh, flashLit ? btns[i].color : RGBA(34, 34, 38));
+        hintOutline(g, x, y, bw, bh);
         text(x + (bw - textWidth(btns[i].label, 0.42f)) * 0.5f, y + bh * 0.5f - 7, btns[i].label, 0.42f,
              flashLit ? RGBA(20, 20, 20) : RGBA(150, 150, 155));
     }
@@ -912,6 +941,11 @@ void Scene::drawOverlay(const Game& g) {
         textShadow((HUD_W - tw) * 0.5f, 392, g.prompt, 0.52f, RGBA(255, 255, 255, 230));
     }
     if (!g.playerInCar() && g.menu.id == MENU_NONE) rect(HUD_W * 0.5f - 2, HUD_H * 0.5f - 2, 4, 4, RGBA(255, 255, 255, 150));
+    if (touchHint > 0.0f && g.playerInCar() && !g.cadOpen && g.menu.id == MENU_NONE) {
+        const char* tip = "Tap low on the screen to glance at the controls. Tap the screens to use them.";
+        float tw = textWidth(tip, 0.42f);
+        textShadow((HUD_W - tw) * 0.5f, 676, tip, 0.42f, RGBA(250, 205, 110, (int)(220 * touchHint)));
+    }
     if (g.menu.id != MENU_NONE) drawMenu(g);
     endCanvas();
 }

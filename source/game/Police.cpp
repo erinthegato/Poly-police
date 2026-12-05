@@ -553,10 +553,15 @@ void Game::openPauseMenu() {
     addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
     addMenuItem(haptics.enabled ? "Vibration: ON" : "Vibration: off", ACT_TOGGLE_VIBRATION, true);
     addMenuItem(musicOn ? "Music: ON" : "Music: off", ACT_TOGGLE_MUSIC, true);
+    if (hasPerfOption) addMenuItem(perfMode ? "Display: smoother frame rate" : "Display: best detail", ACT_TOGGLE_PERF, true);
     addMenuItem("Car: R2 gas  L2 brake/reverse  Square handbrake", ACT_NONE, false);
     addMenuItem("Circle lights  L3 siren  R3 horn  L1 pull over  R1 CAD", ACT_NONE, false);
     addMenuItem("Triangle get in/out  Cross talk  Select radio", ACT_NONE, false);
     addMenuItem("On foot: right stick look  R2 sprint  Square tackle/cuff", ACT_NONE, false);
+}
+
+void Game::selectMenuAction(int action) {
+    for (int i = 0; i < menu.count; ++i) if (menu.items[i].action == action) { menu.selected = i; return; }
 }
 
 void Game::handleMenu() {
@@ -710,17 +715,22 @@ void Game::doAction(int action) {
     case ACT_TOGGLE_CULL:
         cullFlip = !cullFlip;
         openPauseMenu();
-        menu.selected = 2;
+        selectMenuAction(ACT_TOGGLE_CULL);
         return;
     case ACT_TOGGLE_VIBRATION:
         haptics.enabled = !haptics.enabled;
         openPauseMenu();
-        menu.selected = 3;
+        selectMenuAction(ACT_TOGGLE_VIBRATION);
         return;
     case ACT_TOGGLE_MUSIC:
         musicOn = !musicOn;
         openPauseMenu();
-        menu.selected = 4;
+        selectMenuAction(ACT_TOGGLE_MUSIC);
+        return;
+    case ACT_TOGGLE_PERF:
+        perfMode = !perfMode;
+        openPauseMenu();
+        selectMenuAction(ACT_TOGGLE_PERF);
         return;
     case ACT_RESPAWN: {
         // Reset the officer at the precinct (useful if stuck).

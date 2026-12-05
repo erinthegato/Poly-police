@@ -192,6 +192,17 @@ static void readInput(Input& in) {
     touch.update(pts, n, scene, game, in);
 }
 
+// Vita budgets: closer streaming and haze than the PS3; the "smoother" mode goes further
+// and renders at 720 x 408 (the display scales it up).
+static void applyBudgets(bool fast) {
+    MeshLibrary::BUILD_RADIUS = fast ? 250.0f : 320.0f;
+    MeshLibrary::EVICT_RADIUS = fast ? 380.0f : 460.0f;
+    MeshLibrary::DETAIL_DRAW = fast ? 220.0f : 290.0f;
+    MeshLibrary::FAR_DRAW = fast ? 650.0f : 900.0f;
+    Scene::fogScale = fast ? 0.48f : 0.62f;
+    renderer.setPerformance(fast);
+}
+
 // ------------------------------------------------------------------ main
 int main() {
     scePowerSetArmClockFrequency(444);
@@ -202,13 +213,9 @@ int main() {
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 
     if (!renderer.init()) printf("renderer: shaders missing (is libshacccg.suprx installed?)\n");
-    // Vita budgets: closer streaming, closer haze, PS1-style people
-    MeshLibrary::BUILD_RADIUS = 320.0f;
-    MeshLibrary::EVICT_RADIUS = 460.0f;
-    MeshLibrary::DETAIL_DRAW = 290.0f;
-    MeshLibrary::FAR_DRAW = 900.0f;
-    Scene::fogScale = 0.62f;
+    applyBudgets(false);
     meshes.ps1People = true;
+    game.hasPerfOption = true;
 
     loadSounds();
     initAudio();
@@ -235,6 +242,9 @@ int main() {
 
         readInput(input);
         game.update(input, dt);
+        static bool lastPerf = false;
+        if (game.perfMode != lastPerf) { applyBudgets(game.perfMode); lastPerf = game.perfMode; }
+        Scene::touchHint = touch.taps() < 8 ? 1.0f : 0.0f;
         // PS TV with a DualShock: rumble like the PS3 edition
         if (tvController) {
             static uint8_t lastLarge = 0, lastSmall = 0;

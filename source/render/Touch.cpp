@@ -3,7 +3,7 @@
 
 TouchControls::TouchControls()
     : down(false), finger(-1), startX(0), startY(0), lastX(0), lastY(0), frames(0), dragged(false),
-      target(T_NONE), targetIndex(-1), targetU(0), targetV(0), glanceTime(0) {}
+      target(T_NONE), targetIndex(-1), targetU(0), targetV(0), glanceTime(0), tapCount(0) {}
 
 TouchControls::Target TouchControls::hitTest(const Scene& s, const Game& g, float x, float y, int* index, float* u, float* v) const {
     *index = -1;
@@ -38,6 +38,7 @@ TouchControls::Target TouchControls::hitTest(const Scene& s, const Game& g, floa
 }
 
 void TouchControls::tap(const Scene& s, const Game& g, Input& in) {
+    if (target != T_VIEW && target != T_NONE) tapCount++;
     switch (target) {
     case T_MENU:
         in.menuPick = targetIndex;

@@ -19,7 +19,8 @@ void main
     out float2 oUv       : TEXCOORD2,
     out float4 oBase     : TEXCOORD3,
     out float4 oEmissive : TEXCOORD4,
-    out float4 oParams   : TEXCOORD5
+    out float4 oParams   : TEXCOORD5,
+    out float  oDissolve : TEXCOORD6
 )
 {
     float4 p = float4(position, 1.0f);
@@ -27,6 +28,7 @@ void main
     oWorld = mul(model, p).xyz;
     oNormal = mul((float3x3)model, normal);
     oUv = texcoord;
+    oDissolve = flash.w;
 
     float mat = color.a * 255.0f;
     float3 base = color.rgb;
