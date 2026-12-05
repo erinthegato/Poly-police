@@ -86,18 +86,22 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     if (out) out->flash[2] = light.night;
 
     culledChunks = drawnChunks = 0;
+    Vec2 eye2(eye.x, eye.z);
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) {
-        const MeshData& m = lib.get(MeshLibrary::MESH_CHUNK0 + c);
+        // Detail close by (once it has streamed in), the far version everywhere else.
+        bool detail = lib.detailDrawable(c) && MeshLibrary::chunkDistance(g.world, c, eye2) < MeshLibrary::DETAIL_DRAW;
+        int id = detail ? MeshLibrary::MESH_CHUNK0 + c : MeshLibrary::MESH_LOD0 + c;
+        const MeshData& m = lib.get(id);
         if (m.indexCount == 0) continue;
         float dist = (m.center - eye).len() - m.radius;
-        if (dist > 750.0f || !visible(m.center, m.radius)) { culledChunks++; continue; }
-        DrawItem* it = add(MeshLibrary::MESH_CHUNK0 + c, PASS_OPAQUE, Mat4());
+        if (dist > 1400.0f || !visible(m.center, m.radius)) { culledChunks++; continue; }
+        DrawItem* it = add(id, PASS_OPAQUE, Mat4());
         if (it) {
             it->flash[0] = (float)g.signals.avenue;   // traffic lights show the live phase
             it->flash[1] = (float)g.signals.street;
             it->flash[2] = light.night;              // street lamps glow at night
         }
-        drawnChunks++;
+        if (detail) drawnChunks++;
     }
     // Rooms behind the open shop doors, and the doors themselves (they swing in as people walk up)
     for (int i = 0; i < g.world.interiorCount; ++i) {
@@ -141,7 +145,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
 
 // ------------------------------------------------------------------ vehicles
 static Mat4 vehicleBody(const Vehicle& car) {
-    return Mat4::trs(Vec3(car.pos, 0.05f + car.bounce), car.heading) * Mat4::rotationX(car.bodyPitch) *
+    return Mat4::trs(Vec3(car.pos, car.groundY + 0.05f + car.bounce), car.heading, car.slopePitch) * Mat4::rotationX(car.bodyPitch) *
            Mat4::rotationZ(car.bodyRoll);
 }
 
@@ -151,7 +155,7 @@ void Scene::addVehicles(const Game& g) {
         if (!car.active) continue;
         Vec3 c(car.pos, 1.0f);
         if ((c - eye).len() > 420.0f || !visible(c, car.spec().length)) continue;
-        Mat4 base = Mat4::trs(Vec3(car.pos, 0.0f), car.heading);
+        Mat4 base = Mat4::trs(Vec3(car.pos, car.groundY), car.heading, car.slopePitch);
         Mat4 body = vehicleBody(car);
         DrawItem* it = add(MESH_CAR_POLICE + car.model, PASS_OPAQUE, body);
         if (!it) return;
@@ -208,7 +212,7 @@ void Scene::addPeds(const Game& g) {
         if (!p.active || p.vehicle >= 0 || p.isPlayer) continue;   // first person: never draw yourself
         Vec3 c(p.pos, 1.0f);
         if ((c - eye).len() > 160.0f || !visible(c, 1.2f)) continue;
-        float ground = g.world.onRoad(p.pos) ? 0.0f : 0.15f;
+        float ground = g.world.groundHeight(p.pos) + (g.world.onRoad(p.pos) ? 0.0f : 0.15f);
         float spd = p.vel.len();
         float walk = clampf(spd / 1.4f, 0.0f, 1.0f);             // 0 standing .. 1 walking
         float run = clampf((spd - 2.2f) / 3.2f, 0.0f, 1.0f);     // 0 walking .. 1 sprinting
@@ -276,6 +280,8 @@ void Scene::addPeds(const Game& g) {
         Mat4 armScale = fem ? Mat4::scale(Vec3(0.88f, 1.0f, 0.88f)) : Mat4::scale(Vec3(1, 1, 1));
         Mat4 legScale = fem ? Mat4::scale(Vec3(0.95f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         Mat4 torsoScale = (fem && outfit == OUTFIT_COP) ? Mat4::scale(Vec3(0.9f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
+        // Inside a room, people are lit by its ceiling lights instead of the sun (flash.w = 2 tells the shader)
+        skin[3] = g.world.interiorAt(p.pos) >= 0 ? 2.0f : 1.0f;
         DrawItem* it;
 #define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
         PART(torsoPart, torso * torsoScale, shirt);
@@ -742,18 +748,39 @@ void Scene::drawGps(const Game& g, float w, float h) {
     float cx = w * 0.5f, cy = mapTop + mapH * 0.5f;
 #define GX(X) (cx + ((X) - center.x) * scale)
 #define GY(Z) (cy + ((Z) - center.z) * scale)
-    // River and park
-    rect(GX(wd.minX() - 900), GY(wd.minZ() - 900), (900 - 6) * scale, (wd.maxZ() - wd.minZ() + 1800) * scale, RGBA(36, 70, 100));
+    // Water, parks and the roads that exist
     {
+        float shore = wd.avenueX(World::RIVER_COL) + World::ROAD_HALF + World::SIDEWALK + 2.0f;
+        uint32_t water = RGBA(36, 70, 100), grass = RGBA(52, 96, 56);
+        rect(GX(wd.minX() - 900), GY(wd.minZ() - 900), (900 - 6) * scale, (wd.maxZ() - wd.minZ() + 1800) * scale, water);
+        rect(GX(shore), GY(wd.minZ() - 900), 3000 * scale, (wd.maxZ() - wd.minZ() + 1800) * scale, water);
+        float bw = wd.avenueX(World::RIVER_COL + 1) - World::ROAD_HALF - World::SIDEWALK - 2.0f;
+        float bs = wd.streetZ(World::BORO_S0) - World::ROAD_HALF - World::SIDEWALK - 2.0f;
+        float bn = wd.streetZ(World::BORO_S1) + World::ROAD_HALF + World::SIDEWALK + 2.0f;
+        rect(GX(bw), GY(bs), 3000 * scale, (bn - bs) * scale, RGBA(60, 62, 66));
         float i = World::ROAD_HALF + World::SIDEWALK;
         float px = wd.avenueX(wd.parkBlockA) + i, pz = wd.streetZ(wd.parkBlockS) + i;
-        rect(GX(px), GY(pz), (World::AVENUE_SPACING - 2 * i) * scale, (World::STREET_SPACING - 2 * i) * scale, RGBA(52, 96, 56));
+        rect(GX(px), GY(pz), (World::AVENUE_SPACING - 2 * i) * scale, (World::STREET_SPACING - 2 * i) * scale, grass);
+        float cpx = wd.avenueX(World::PARK_A0) + World::ROAD_HALF, cpz = wd.streetZ(World::PARK_S0) + World::ROAD_HALF;
+        rect(GX(cpx), GY(cpz), (wd.avenueX(World::PARK_A1) - wd.avenueX(World::PARK_A0) - 2 * World::ROAD_HALF) * scale,
+             (wd.streetZ(World::PARK_S1) - wd.streetZ(World::PARK_S0) - 2 * World::ROAD_HALF) * scale, grass);
+        rect(GX(wd.lakeCenter.x - wd.lakeRx * 0.8f), GY(wd.lakeCenter.z - wd.lakeRz * 0.8f), wd.lakeRx * 1.6f * scale, wd.lakeRz * 1.6f * scale, water);
     }
     uint32_t road = RGBA(170, 175, 185);
     for (int a = 0; a < World::AVENUES; ++a)
-        rect(GX(wd.avenueX(a) - World::ROAD_HALF), GY(wd.minZ()), World::ROAD_HALF * 2 * scale, (wd.maxZ() - wd.minZ()) * scale, road);
+        for (int s = 0; s + 1 < World::STREETS; ++s) {
+            Node n0 = {a, s}, n1 = {a, s + 1};
+            if (!wd.linkExists(n0, n1)) continue;
+            rect(GX(wd.avenueX(a) - World::ROAD_HALF), GY(wd.streetZ(s) - World::ROAD_HALF), World::ROAD_HALF * 2 * scale,
+                 (World::STREET_SPACING + World::ROAD_HALF * 2) * scale, road);
+        }
     for (int s = 0; s < World::STREETS; ++s)
-        rect(GX(wd.minX()), GY(wd.streetZ(s) - World::ROAD_HALF), (wd.maxX() - wd.minX()) * scale, World::ROAD_HALF * 2 * scale, road);
+        for (int a = 0; a + 1 < World::AVENUES; ++a) {
+            Node n0 = {a, s}, n1 = {a + 1, s};
+            if (!wd.linkExists(n0, n1)) continue;
+            rect(GX(wd.avenueX(a) - World::ROAD_HALF), GY(wd.streetZ(s) - World::ROAD_HALF),
+                 (wd.avenueX(a + 1) - wd.avenueX(a) + World::ROAD_HALF * 2) * scale, World::ROAD_HALF * 2 * scale, road);
+        }
     // Precinct
     Vec2 pc = wd.precinctDropoff();
     rect(GX(pc.x) - 5, GY(pc.z) - 5, 10, 10, RGBA(40, 90, 220));

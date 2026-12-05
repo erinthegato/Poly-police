@@ -796,54 +796,100 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
     }
 }
 
+// Chunks are centered on intersections: chunk (a, s) reaches halfway to the neighbouring
+// avenues and streets (the river column's chunks reach to the middle of the water).
 static int chunkIndexFor(const World& w, const Vec2& p) {
-    int cx = (int)floorf((p.x + World::AVENUE_SPACING * 0.5f) / World::AVENUE_SPACING);
+    int cx = w.avenueIndexAt(p.x);
     int cz = (int)floorf((p.z + World::STREET_SPACING * 0.5f) / World::STREET_SPACING);
-    if (cx < 0) cx = 0;
-    if (cx >= World::AVENUES) cx = World::AVENUES - 1;
     if (cz < 0) cz = 0;
     if (cz >= World::STREETS) cz = World::STREETS - 1;
-    (void)w;
     return cz * World::AVENUES + cx;
+}
+
+void chunkRect(const World& w, int a, int s, float* x0, float* z0, float* x1, float* z1) {
+    const float pad = 700.0f;   // the edge chunks reach out over the outskirts
+    *x0 = a == 0 ? w.minX() - pad : (w.avenueX(a - 1) + w.avenueX(a)) * 0.5f;
+    *x1 = a == World::AVENUES - 1 ? w.maxX() + pad : (w.avenueX(a) + w.avenueX(a + 1)) * 0.5f;
+    *z0 = s == 0 ? w.minZ() - pad : w.streetZ(s) - World::STREET_SPACING * 0.5f;
+    *z1 = s == World::STREETS - 1 ? w.maxZ() + pad : w.streetZ(s) + World::STREET_SPACING * 0.5f;
+}
+
+// Flat rectangle (x0,z0)-(x1,z1) at height y, clipped to the chunk rectangle c[4]. UVs are meters.
+static void clippedTop(MeshBuilder& b, float x0, float z0, float x1, float z1, float y, const float* c) {
+    x0 = maxf(x0, c[0]); z0 = maxf(z0, c[1]); x1 = minf(x1, c[2]); z1 = minf(z1, c[3]);
+    if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return;
+    b.quad(Vec3(x0, y, z1), Vec3(x1, y, z1), Vec3(x1, y, z0), Vec3(x0, y, z0), x0, z1, x1, z0);
+}
+
+// Road arms leaving intersection (a, s): 0 east, 1 west, 2 north (+z), 3 south.
+static bool armExists(const World& w, int a, int s, int dir) {
+    Node n = {a, s}, m = n;
+    if (dir == 0) m.a++; else if (dir == 1) m.a--; else if (dir == 2) m.s++; else m.s--;
+    return w.linkExists(n, m);
+}
+
+// How far the ground part of an arm reaches: the bridge's arms stop at the river's edge.
+static float armLength(const World& w, int a, int s, int dir, const float* c) {
+    float cx = w.avenueX(a), cz = w.streetZ(s);
+    float shore = World::ROAD_HALF + World::SIDEWALK + 2.0f;
+    if (dir == 0) return (a == World::RIVER_COL ? minf(c[2], cx + shore) : c[2]) - cx;
+    if (dir == 1) return cx - (a == World::RIVER_COL + 1 ? maxf(c[0], cx - shore) : c[0]);
+    if (dir == 2) return c[3] - cz;
+    return cz - c[1];
 }
 
 // Ground, roads and markings belonging to the chunk around intersection (a, s).
 static void buildChunkGround(MeshBuilder& b, const World& w, int a, int s) {
-    const float R = World::ROAD_HALF, S = World::SIDEWALK;
+    const float R = World::ROAD_HALF;
     float cx = w.avenueX(a), cz = w.streetZ(s);
-    float hx = World::AVENUE_SPACING * 0.5f, hz = World::STREET_SPACING * 0.5f;
-    // Asphalt under the whole chunk area (blocks sit on top of it).
-    float x0 = maxf(cx - hx, w.minX()), x1 = minf(cx + hx, w.maxX());
-    float z0 = maxf(cz - hz, w.minZ()), z1 = minf(cz + hz, w.maxZ());
+    float c[4];
+    chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
+    Node node = {a, s};
+    bool here = w.validNode(node);
     b.color(78, 78, 82, MAT_ASPHALT);
-    b.quad(Vec3(x0, 0, z1), Vec3(x1, 0, z1), Vec3(x1, 0, z0), Vec3(x0, 0, z0), x0, z1, x1, z0);
+    // Under city blocks the asphalt fills the whole quarter (the sidewalk slab sits on top).
+    for (int q = 0; q < 4; ++q) {
+        int ba = a - ((q & 1) ? 0 : 1), bs = s - ((q & 2) ? 0 : 1);
+        if (!w.walkableBlock(ba, bs) && !(ba == w.parkBlockA && bs == w.parkBlockS)) continue;
+        float qx0 = (q & 1) ? cx : c[0], qx1 = (q & 1) ? c[2] : cx;
+        float qz0 = (q & 2) ? cz : c[1], qz1 = (q & 2) ? c[3] : cz;
+        clippedTop(b, qx0, qz0, qx1, qz1, 0.0f, c);
+    }
+    // Everywhere else only the roads themselves
+    if (here) clippedTop(b, cx - R, cz - R, cx + R, cz + R, 0.0f, c);
+    bool arm[4];
+    float len[4];
+    for (int d = 0; d < 4; ++d) {
+        arm[d] = here && armExists(w, a, s, d);
+        len[d] = arm[d] ? armLength(w, a, s, d, c) : 0.0f;
+    }
+    if (arm[0]) clippedTop(b, cx + R, cz - R, cx + len[0], cz + R, 0.0f, c);
+    if (arm[1]) clippedTop(b, cx - len[1], cz - R, cx - R, cz + R, 0.0f, c);
+    if (arm[2]) clippedTop(b, cx - R, cz + R, cx + R, cz + len[2], 0.0f, c);
+    if (arm[3]) clippedTop(b, cx - R, cz - len[3], cx + R, cz - R, 0.0f, c);
+    if (!here) return;
 
     // Double yellow center lines, stopping before the crosswalks.
     b.color(225, 185, 40);
     float stop = R + 3.2f;
-    // Avenue (north-south) through this node
     for (int side = -1; side <= 1; side += 2) {
-        float lx = cx + side * 0.16f;
-        if (z0 < cz - stop) b.quad(Vec3(lx - 0.06f, 0.02f, cz - stop), Vec3(lx + 0.06f, 0.02f, cz - stop),
-                                   Vec3(lx + 0.06f, 0.02f, z0), Vec3(lx - 0.06f, 0.02f, z0));
-        if (z1 > cz + stop) b.quad(Vec3(lx - 0.06f, 0.02f, z1), Vec3(lx + 0.06f, 0.02f, z1),
-                                   Vec3(lx + 0.06f, 0.02f, cz + stop), Vec3(lx - 0.06f, 0.02f, cz + stop));
+        float lx = cx + side * 0.16f, lz = cz + side * 0.16f;
+        if (arm[3] && len[3] > stop) b.quad(Vec3(lx - 0.06f, 0.02f, cz - stop), Vec3(lx + 0.06f, 0.02f, cz - stop),
+                                            Vec3(lx + 0.06f, 0.02f, cz - len[3]), Vec3(lx - 0.06f, 0.02f, cz - len[3]));
+        if (arm[2] && len[2] > stop) b.quad(Vec3(lx - 0.06f, 0.02f, cz + len[2]), Vec3(lx + 0.06f, 0.02f, cz + len[2]),
+                                            Vec3(lx + 0.06f, 0.02f, cz + stop), Vec3(lx - 0.06f, 0.02f, cz + stop));
+        if (arm[1] && len[1] > stop) b.quad(Vec3(cx - len[1], 0.02f, lz + 0.06f), Vec3(cx - stop, 0.02f, lz + 0.06f),
+                                            Vec3(cx - stop, 0.02f, lz - 0.06f), Vec3(cx - len[1], 0.02f, lz - 0.06f));
+        if (arm[0] && len[0] > stop) b.quad(Vec3(cx + stop, 0.02f, lz + 0.06f), Vec3(cx + len[0], 0.02f, lz + 0.06f),
+                                            Vec3(cx + len[0], 0.02f, lz - 0.06f), Vec3(cx + stop, 0.02f, lz - 0.06f));
     }
-    // Street (east-west)
-    for (int side = -1; side <= 1; side += 2) {
-        float lz = cz + side * 0.16f;
-        if (x0 < cx - stop) b.quad(Vec3(x0, 0.02f, lz + 0.06f), Vec3(cx - stop, 0.02f, lz + 0.06f),
-                                   Vec3(cx - stop, 0.02f, lz - 0.06f), Vec3(x0, 0.02f, lz - 0.06f));
-        if (x1 > cx + stop) b.quad(Vec3(cx + stop, 0.02f, lz + 0.06f), Vec3(x1, 0.02f, lz + 0.06f),
-                                   Vec3(x1, 0.02f, lz - 0.06f), Vec3(cx + stop, 0.02f, lz - 0.06f));
-    }
-    // Crosswalk stripes on all four approaches, plus stop lines.
+    // Crosswalk stripes on every approach
     b.color(225, 225, 220);
     for (int dir = 0; dir < 4; ++dir) {
+        int armDir = dir == 0 ? 3 : dir == 1 ? 2 : dir == 2 ? 1 : 0;
+        if (!arm[armDir] || len[armDir] < R + 3.0f) continue;
         bool ns = dir < 2;
         float sgn = (dir % 2) ? 1.0f : -1.0f;
-        if (ns && (cz + sgn * R < w.minZ() || cz + sgn * R > w.maxZ())) continue;
-        if (!ns && (cx + sgn * R < w.minX() || cx + sgn * R > w.maxX())) continue;
         for (float t = -R + 0.6f; t < R - 0.4f; t += 1.1f) {
             if (ns) {
                 float zA = cz + sgn * (R + 0.5f), zB = cz + sgn * (R + 2.9f);
@@ -856,8 +902,263 @@ static void buildChunkGround(MeshBuilder& b, const World& w, int a, int s) {
             }
         }
     }
-    (void)S;
 }
+
+// ---- Central Park, inside one chunk: grass, the sidewalk around it, the stone wall,
+// the lake, the loop drive and the rocks.
+static void parkRects(const World& w, float r[2][4]) {
+    const float R = World::ROAD_HALF;
+    float x0 = w.avenueX(World::PARK_A0) + R, x1 = w.avenueX(World::PARK_A1) - R;
+    float tz = w.streetZ(World::TRANSVERSE_S);
+    r[0][0] = x0; r[0][1] = w.streetZ(World::PARK_S0) + R; r[0][2] = x1; r[0][3] = tz - R;
+    r[1][0] = x0; r[1][1] = tz + R; r[1][2] = x1; r[1][3] = w.streetZ(World::PARK_S1) - R;
+}
+
+static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lod) {
+    float c[4];
+    chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
+    float r[2][4];
+    parkRects(w, r);
+    const float S = World::SIDEWALK, top = 0.15f;
+    for (int k = 0; k < 2; ++k) {
+        const float* p = r[k];
+        if (p[2] < c[0] || p[0] > c[2] || p[3] < c[1] || p[1] > c[3]) continue;
+        b.color(150, 148, 142, MAT_SIDEWALK);
+        clippedTop(b, p[0], p[1], p[2], p[1] + S, top, c);
+        clippedTop(b, p[0], p[3] - S, p[2], p[3], top, c);
+        clippedTop(b, p[0], p[1] + S, p[0] + S, p[3] - S, top, c);
+        clippedTop(b, p[2] - S, p[1] + S, p[2], p[3] - S, top, c);
+        b.color(62, 96, 44);
+        clippedTop(b, p[0] + S, p[1] + S, p[2] - S, p[3] - S, top + 0.01f, c);
+        if (lod) continue;
+        // Curb faces
+        b.color(120, 118, 114);
+        if (p[1] >= c[1] && p[1] <= c[3]) { float xa = maxf(p[0], c[0]), xb = minf(p[2], c[2]);
+            if (xb > xa) b.quad(Vec3(xb, 0, p[1]), Vec3(xa, 0, p[1]), Vec3(xa, top, p[1]), Vec3(xb, top, p[1])); }
+        if (p[3] >= c[1] && p[3] <= c[3]) { float xa = maxf(p[0], c[0]), xb = minf(p[2], c[2]);
+            if (xb > xa) b.quad(Vec3(xa, 0, p[3]), Vec3(xb, 0, p[3]), Vec3(xb, top, p[3]), Vec3(xa, top, p[3])); }
+        if (p[0] >= c[0] && p[0] <= c[2]) { float za = maxf(p[1], c[1]), zb = minf(p[3], c[3]);
+            if (zb > za) b.quad(Vec3(p[0], 0, za), Vec3(p[0], 0, zb), Vec3(p[0], top, zb), Vec3(p[0], top, za)); }
+        if (p[2] >= c[0] && p[2] <= c[2]) { float za = maxf(p[1], c[1]), zb = minf(p[3], c[3]);
+            if (zb > za) b.quad(Vec3(p[2], 0, zb), Vec3(p[2], 0, za), Vec3(p[2], top, za), Vec3(p[2], top, zb)); }
+    }
+    // The lake (in the chunk holding its center)
+    Vec2 lc = w.lakeCenter;
+    if (lc.x >= c[0] && lc.x < c[2] && lc.z >= c[1] && lc.z < c[3]) {
+        const int N = lod ? 12 : 28;
+        Vec3 cen(lc.x, top + 0.02f, lc.z);
+        for (int i = 0; i < N; ++i) {
+            float t0 = TWO_PI * i / N, t1 = TWO_PI * (i + 1) / N;
+            float w0 = 1.0f + 0.08f * sinf(t0 * 3.0f), w1 = 1.0f + 0.08f * sinf(t1 * 3.0f);
+            Vec3 p0(lc.x + cosf(t0) * w.lakeRx * w0, top + 0.02f, lc.z + sinf(t0) * w.lakeRz * w0);
+            Vec3 p1(lc.x + cosf(t1) * w.lakeRx * w1, top + 0.02f, lc.z + sinf(t1) * w.lakeRz * w1);
+            b.color(36, 58, 62, MAT_WATER);
+            b.tri(cen, p1, p0);
+            if (lod) continue;
+            // Stone edging
+            Vec3 q0 = cen + (p0 - cen) * 1.015f, q1 = cen + (p1 - cen) * 1.015f;
+            q0.y = q1.y = top + 0.12f;
+            b.color(128, 122, 110);
+            b.quad(p0, p1, q1, q0);
+        }
+    }
+    if (lod) return;
+    // Loop drive and paths: asphalt ribbons, each segment in the chunk holding its midpoint
+    for (int i = 0; i < World::DRIVE_POINTS; ++i) {
+        Vec2 p0 = w.parkDrive[i], p1 = w.parkDrive[(i + 1) % World::DRIVE_POINTS];
+        Vec2 mid = (p0 + p1) * 0.5f;
+        if (mid.x < c[0] || mid.x >= c[2] || mid.z < c[1] || mid.z >= c[3]) continue;
+        Vec2 pm = w.parkDrive[(i + World::DRIVE_POINTS - 1) % World::DRIVE_POINTS], p2 = w.parkDrive[(i + 2) % World::DRIVE_POINTS];
+        Vec2 n0 = (p1 - pm).normalized().right(), n1 = (p2 - p0).normalized().right();
+        const float hw = 4.0f, y = top + 0.03f;
+        b.color(84, 84, 86, MAT_ASPHALT);
+        Vec2 a0 = p0 - n0 * hw, b0 = p0 + n0 * hw, a1 = p1 - n1 * hw, b1 = p1 + n1 * hw;
+        Vec3 A0(a0.x, y, a0.z), B0(b0.x, y, b0.z), A1(a1.x, y, a1.z), B1(b1.x, y, b1.z);
+        Vec3 nrm = (A1 - A0).cross(B0 - A0);
+        if (nrm.y > 0) b.quad(A0, A1, B1, B0); else b.quad(A0, B0, B1, A1);
+    }
+    // Stone wall pieces (the low solids along the park's edge)
+    b.color(118, 112, 100);
+    float rr[2][4];
+    parkRects(w, rr);
+    for (int i = 0; i < w.solidCount; ++i) {
+        const Solid& sd = w.solids[i];
+        if (!sd.low) continue;
+        float mx = (sd.minX + sd.maxX) * 0.5f, mz = (sd.minZ + sd.maxZ) * 0.5f;
+        if (mx < rr[0][0] - 1 || mx > rr[0][2] + 1 || mz < rr[0][1] - 1 || mz > rr[1][3] + 1) continue;
+        if (sd.maxX - sd.minX > 400.0f || sd.maxZ - sd.minZ > 900.0f) continue;   // the river
+        if (mx < c[0] || mx >= c[2] || mz < c[1] || mz >= c[3]) continue;
+        b.box(Vec3(sd.minX, top, sd.minZ), Vec3(sd.maxX, top + 0.85f, sd.maxZ), true);
+        b.color(140, 134, 122);
+        b.box(Vec3(sd.minX - 0.08f, top + 0.85f, sd.minZ - 0.08f), Vec3(sd.maxX + 0.08f, top + 0.95f, sd.maxZ + 0.08f), true);
+        b.color(118, 112, 100);
+    }
+    // Rock outcrops (Manhattan schist)
+    for (int i = 0; i < w.rockCount; ++i) {
+        const World::Rock& rk = w.rocks[i];
+        if (rk.pos.x < c[0] || rk.pos.x >= c[2] || rk.pos.z < c[1] || rk.pos.z >= c[3]) continue;
+        float g = 0.38f + hash01(rk.seed) * 0.12f;
+        b.colorf(g, g * 0.98f, g * 0.94f);
+        int start = b.mark();
+        b.sphere(Vec3(rk.pos.x, top - rk.height * 0.25f, rk.pos.z), rk.radius, 9, 5, rk.height / rk.radius);
+        b.sphere(Vec3(rk.pos.x + rk.radius * 0.5f, top - rk.height * 0.3f, rk.pos.z - rk.radius * 0.3f), rk.radius * 0.6f, 7, 4, rk.height * 0.8f / rk.radius);
+        b.smoothFrom(start, 70.0f);
+    }
+}
+
+// ---- The East River waterfront: promenades with railings on both shores.
+static void buildWaterfront(MeshBuilder& b, const World& w, int a, int s, bool lod) {
+    float c[4];
+    chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
+    const float R = World::ROAD_HALF, S = World::SIDEWALK, top = 0.15f;
+    const float edge = R + S + 2.0f;
+    float bz = w.streetZ(World::BRIDGE_S), bh = World::BRIDGE_HALF;
+    // Promenade strips: x0, z0, x1, z1 and which side the water is on (0 +x, 1 -x, 2 +z, 3 -z)
+    float mx = w.avenueX(World::RIVER_COL), bx = w.avenueX(World::RIVER_COL + 1);
+    float bzs0 = w.streetZ(World::BORO_S0), bzs1 = w.streetZ(World::BORO_S1);
+    struct Strip { float x0, z0, x1, z1; int water; } strips[6] = {
+        {mx + R, w.minZ() - 700.0f, mx + edge, w.maxZ() + 700.0f, 0},          // Manhattan east side
+        {bx - edge, bzs0 - edge, bx - R, bzs1 + edge, 1},                         // Brookfield west side
+        {bx - edge, bzs0 - edge, w.maxX() + 700.0f, bzs0 - R, 3},                 // Brookfield south shore
+        {bx - edge, bzs1 + R, w.maxX() + 700.0f, bzs1 + edge, 2},                 // Brookfield north shore
+        {0, 0, 0, 0, -1}, {0, 0, 0, 0, -1}};
+    for (int i = 0; i < 4; ++i) {
+        const Strip& st = strips[i];
+        b.color(150, 148, 142, MAT_SIDEWALK);
+        clippedTop(b, st.x0, st.z0, st.x1, st.z1, top, c);
+        if (lod) continue;
+        // Seawall face down to the water and an iron railing along the edge
+        float x0 = maxf(st.x0, c[0]), x1 = minf(st.x1, c[2]), z0 = maxf(st.z0, c[1]), z1 = minf(st.z1, c[3]);
+        if (x1 <= x0 || z1 <= z0) continue;
+        b.color(104, 100, 92);
+        if (st.water == 0) {
+            // leave the bridge's mouth open
+            float za[2] = {z0, bz + bh}, zb[2] = {bz - bh, z1};
+            for (int k = 0; k < 2; ++k) {
+                if (zb[k] <= za[k]) continue;
+                b.quad(Vec3(st.x1, -0.6f, zb[k]), Vec3(st.x1, -0.6f, za[k]), Vec3(st.x1, top, za[k]), Vec3(st.x1, top, zb[k]));
+                b.color(30, 34, 32);
+                b.box(Vec3(st.x1 - 0.35f, top, za[k]), Vec3(st.x1 - 0.25f, top + 1.05f, zb[k]), true);
+                for (float z = za[k] + 1.0f; z < zb[k]; z += 3.0f) b.box(Vec3(st.x1 - 0.38f, top, z), Vec3(st.x1 - 0.22f, top + 1.1f, z + 0.12f), true);
+                b.color(104, 100, 92);
+            }
+        } else if (st.water == 1) {
+            float za[2] = {z0, bz + bh}, zb[2] = {bz - bh, z1};
+            for (int k = 0; k < 2; ++k) {
+                if (zb[k] <= za[k]) continue;
+                b.quad(Vec3(st.x0, -0.6f, za[k]), Vec3(st.x0, -0.6f, zb[k]), Vec3(st.x0, top, zb[k]), Vec3(st.x0, top, za[k]));
+                b.color(30, 34, 32);
+                b.box(Vec3(st.x0 + 0.25f, top, za[k]), Vec3(st.x0 + 0.35f, top + 1.05f, zb[k]), true);
+                b.color(104, 100, 92);
+            }
+        } else if (st.water == 3) {
+            b.quad(Vec3(x0, -0.6f, st.z0), Vec3(x1, -0.6f, st.z0), Vec3(x1, top, st.z0), Vec3(x0, top, st.z0));
+            b.color(30, 34, 32);
+            b.box(Vec3(x0, top, st.z0 + 0.25f), Vec3(x1, top + 1.05f, st.z0 + 0.35f), true);
+        } else {
+            b.quad(Vec3(x1, -0.6f, st.z1), Vec3(x0, -0.6f, st.z1), Vec3(x0, top, st.z1), Vec3(x1, top, st.z1));
+            b.color(30, 34, 32);
+            b.box(Vec3(x0, top, st.z1 - 0.35f), Vec3(x1, top + 1.05f, st.z1 - 0.25f), true);
+        }
+    }
+}
+
+// ---- Kingsbridge: a steel deck on stone towers over the East River, ramps at both ends.
+static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) {
+    float c[4];
+    chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
+    const float R = World::ROAD_HALF, H = World::BRIDGE_HALF;
+    float bz = w.streetZ(World::BRIDGE_S);
+    if (bz < c[1] || bz >= c[3]) return;
+    float edge = R + World::SIDEWALK + 2.0f;
+    float xa = w.avenueX(World::RIVER_COL) + edge, xb = w.avenueX(World::RIVER_COL + 1) - edge;
+    const float step = lod ? 40.0f : 10.0f;
+    for (float x = xa; x < xb - 0.01f; x += step) {
+        float x1 = minf(x + step, xb);
+        float mid = (x + x1) * 0.5f;
+        if (mid < c[0] || mid >= c[2]) continue;
+        float y0 = w.groundHeight(Vec2(x, bz)), y1 = w.groundHeight(Vec2(x1, bz));
+        // Road deck
+        b.color(78, 78, 82, MAT_ASPHALT);
+        b.quad(Vec3(x, y0, bz + R), Vec3(x1, y1, bz + R), Vec3(x1, y1, bz - R), Vec3(x, y0, bz - R), x, bz + R, x1, bz - R);
+        // Walkways a step up on both sides
+        b.color(140, 138, 132, MAT_SIDEWALK);
+        b.quad(Vec3(x, y0 + 0.15f, bz + H), Vec3(x1, y1 + 0.15f, bz + H), Vec3(x1, y1 + 0.15f, bz + R), Vec3(x, y0 + 0.15f, bz + R), x, bz + H, x1, bz + R);
+        b.quad(Vec3(x, y0 + 0.15f, bz - R), Vec3(x1, y1 + 0.15f, bz - R), Vec3(x1, y1 + 0.15f, bz - H), Vec3(x, y0 + 0.15f, bz - H), x, bz - R, x1, bz - H);
+        // Steel girder underneath and on the sides
+        b.color(66, 74, 78);
+        b.quad(Vec3(x, y0 - 1.6f, bz - H), Vec3(x1, y1 - 1.6f, bz - H), Vec3(x1, y1 - 1.6f, bz + H), Vec3(x, y0 - 1.6f, bz + H));
+        b.quad(Vec3(x1, y1 - 1.6f, bz + H), Vec3(x, y0 - 1.6f, bz + H), Vec3(x, y0 + 0.15f, bz + H), Vec3(x1, y1 + 0.15f, bz + H));
+        b.quad(Vec3(x, y0 - 1.6f, bz - H), Vec3(x1, y1 - 1.6f, bz - H), Vec3(x1, y1 + 0.15f, bz - H), Vec3(x, y0 + 0.15f, bz - H));
+        if (lod) continue;
+        // Center line
+        b.color(225, 185, 40);
+        b.quad(Vec3(x, y0 + 0.02f, bz + 0.22f), Vec3(x1, y1 + 0.02f, bz + 0.22f), Vec3(x1, y1 + 0.02f, bz + 0.1f), Vec3(x, y0 + 0.02f, bz + 0.1f));
+        b.quad(Vec3(x, y0 + 0.02f, bz - 0.1f), Vec3(x1, y1 + 0.02f, bz - 0.1f), Vec3(x1, y1 + 0.02f, bz - 0.22f), Vec3(x, y0 + 0.02f, bz - 0.22f));
+        // Railings: posts and a top rail
+        b.color(48, 56, 60);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H - 0.2f);
+            b.beam(Vec3(x, y0 + 1.25f, z), Vec3(x1, y1 + 1.25f, z), 0.08f);
+            b.beam(Vec3(x, y0 + 0.15f, z), Vec3(x, y0 + 1.25f, z), 0.07f);
+        }
+        // Lamps every 40 m
+        if (fmodf(x - xa, 40.0f) < 0.5f) {
+            for (int side = -1; side <= 1; side += 2) {
+                float z = bz + side * (H - 0.4f);
+                b.color(40, 46, 44);
+                b.cylinder(Vec3(x, y0 + 0.15f, z), 0.09f, 6.5f, 6);
+                b.box(Vec3(x - 0.25f, y0 + 6.4f, z - side * 1.6f - 0.15f), Vec3(x + 0.25f, y0 + 6.6f, z + 0.1f));
+                b.color(255, 220, 160, MAT_HEADLIGHT);
+                float lz = z - side * 1.4f;
+                b.quad(Vec3(x - 0.2f, y0 + 6.39f, lz - 0.14f), Vec3(x + 0.2f, y0 + 6.39f, lz - 0.14f),
+                       Vec3(x + 0.2f, y0 + 6.39f, lz + 0.14f), Vec3(x - 0.2f, y0 + 6.39f, lz + 0.14f));
+            }
+        }
+    }
+    // Two stone towers with steel cables (the river's landmark)
+    float t[2] = {xa + (xb - xa) * 0.3f, xa + (xb - xa) * 0.7f};
+    for (int k = 0; k < 2; ++k) {
+        if (t[k] < c[0] || t[k] >= c[2]) continue;
+        float deck = w.groundHeight(Vec2(t[k], bz));
+        const float topY = deck + 46.0f;
+        b.color(150, 140, 122, MAT_WINDOWS);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H + 1.6f);
+            b.box(Vec3(t[k] - 3.0f, -0.6f, z - 1.6f), Vec3(t[k] + 3.0f, topY, z + 1.6f), true, false, !lod);
+        }
+        b.color(140, 130, 112);
+        b.box(Vec3(t[k] - 2.6f, topY - 5.0f, bz - H - 1.0f), Vec3(t[k] + 2.6f, topY - 2.0f, bz + H + 1.0f), true);
+        b.box(Vec3(t[k] - 2.6f, deck - 1.6f, bz - H - 1.0f), Vec3(t[k] + 2.6f, deck - 0.6f, bz + H + 1.0f), false, true);
+        // Pier in the water
+        b.color(110, 104, 92);
+        b.box(Vec3(t[k] - 6.0f, -0.6f, bz - H - 5.0f), Vec3(t[k] + 6.0f, 2.0f, bz + H + 5.0f), true);
+        if (lod) continue;
+        // Main cables sag from tower top toward the deck at mid-span and the shore
+        b.color(60, 66, 70);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H + 1.6f);
+            float toward[2] = {k == 0 ? xa : (t[0] + t[1]) * 0.5f, k == 0 ? (t[0] + t[1]) * 0.5f : xb};
+            for (int e = 0; e < 2; ++e) {
+                Vec3 prev(t[k], topY - 0.5f, z);
+                const int N = 8;
+                for (int i = 1; i <= N; ++i) {
+                    float u = (float)i / N;
+                    float x = lerpf(t[k], toward[e], u);
+                    float y = lerpf(topY - 0.5f, w.groundHeight(Vec2(x, bz)) + 2.5f, 1.0f - (1.0f - u) * (1.0f - u));
+                    Vec3 cur(x, y, z);
+                    b.beam(prev, cur, 0.35f);
+                    // vertical hangers
+                    if (i < N) b.beam(cur, Vec3(x, w.groundHeight(Vec2(x, bz)) + 0.15f, z), 0.06f);
+                    prev = cur;
+                }
+            }
+        }
+    }
+}
+
+// Is a building, tree or lamp at p inside chunk c?
+static bool inChunk(const World& w, const Vec2& p, int c) { return chunkIndexFor(w, p) == c; }
 
 // Sidewalk slab and curb around a block (a..a+1, s..s+1).
 static void buildBlockSidewalk(MeshBuilder& b, const World& w, int a, int s) {
@@ -866,6 +1167,7 @@ static void buildBlockSidewalk(MeshBuilder& b, const World& w, int a, int s) {
     float z0 = w.streetZ(s) + R, z1 = w.streetZ(s + 1) - R;
     const float top = 0.15f;
     bool park = a == w.parkBlockA && s == w.parkBlockS;
+    if (!park && !w.walkableBlock(a, s)) return;
     b.color(150, 148, 142, MAT_SIDEWALK);
     // Top surface
     b.quad(Vec3(x0, top, z1), Vec3(x1, top, z1), Vec3(x1, top, z0), Vec3(x0, top, z0), x0, z1, x1, z0);
@@ -922,43 +1224,167 @@ static void buildHydrant(MeshBuilder& b, const Vec2& p) {
 }
 
 static void buildOutskirts(MeshBuilder& b, const World& w) {
-    // Big ground plane under everything, a river on the west side, and a distant skyline.
-    const float far = 1600.0f;
-    b.color(88, 86, 80);
+    // Ground planes, the Hudson to the west, the East River, and a distant skyline.
+    const float far = 1900.0f;
+    const float R = World::ROAD_HALF, S = World::SIDEWALK;
     float cx = (w.minX() + w.maxX()) * 0.5f, cz = (w.minZ() + w.maxZ()) * 0.5f;
-    b.quad(Vec3(w.minX() - 30.0f, -0.05f, cz + far), Vec3(cx + far, -0.05f, cz + far),
-           Vec3(cx + far, -0.05f, cz - far), Vec3(w.minX() - 30.0f, -0.05f, cz - far));
-    // River (Hudson-like) to the west
+    float eastShore = w.avenueX(World::RIVER_COL) + R + S + 2.0f;            // Manhattan's east edge
+    float boroW = w.avenueX(World::RIVER_COL + 1) - R - S - 2.0f;           // Brookfield's west edge
+    float boroS = w.streetZ(World::BORO_S0) - R - S - 2.0f, boroN = w.streetZ(World::BORO_S1) + R + S + 2.0f;
+    b.color(88, 86, 80);
+    // Manhattan ground
+    b.quad(Vec3(w.minX() - 30.0f, -0.05f, cz + far), Vec3(eastShore, -0.05f, cz + far),
+           Vec3(eastShore, -0.05f, cz - far), Vec3(w.minX() - 30.0f, -0.05f, cz - far));
+    // Brookfield ground (a peninsula reaching out east)
+    b.quad(Vec3(boroW, -0.05f, boroN), Vec3(cx + far, -0.05f, boroN), Vec3(cx + far, -0.05f, boroS), Vec3(boroW, -0.05f, boroS));
+    // Water: the Hudson to the west, the East River and the bay around Brookfield
     b.color(40, 62, 72, MAT_WATER);
     b.quad(Vec3(cx - far, -0.6f, cz + far), Vec3(w.minX() - 6.0f, -0.6f, cz + far),
            Vec3(w.minX() - 6.0f, -0.6f, cz - far), Vec3(cx - far, -0.6f, cz - far));
-    // River wall and railing
+    b.quad(Vec3(eastShore, -0.6f, cz + far), Vec3(cx + far, -0.6f, cz + far), Vec3(cx + far, -0.6f, cz - far), Vec3(eastShore, -0.6f, cz - far));
+    // Hudson river wall and railing
     b.color(110, 108, 100);
     b.box(Vec3(w.minX() - 6.0f, -0.6f, w.minZ() - 300.0f), Vec3(w.minX() - 0.5f, 0.15f, w.maxZ() + 300.0f));
     b.color(30, 34, 32);
     b.box(Vec3(w.minX() - 1.2f, 0.15f, w.minZ() - 300.0f), Vec3(w.minX() - 1.0f, 1.1f, w.maxZ() + 300.0f), true);
-    // Jersey barriers along the north, south and east edges of the playable area
+    // Jersey barriers where the streets leave the playable area
     b.color(165, 162, 155);
-    b.box(Vec3(w.minX(), 0, w.minZ() - 1.0f), Vec3(w.maxX(), 0.85f, w.minZ() - 0.4f));
-    b.box(Vec3(w.minX(), 0, w.maxZ() + 0.4f), Vec3(w.maxX(), 0.85f, w.maxZ() + 1.0f));
-    b.box(Vec3(w.maxX() + 0.4f, 0, w.minZ()), Vec3(w.maxX() + 1.0f, 0.85f, w.maxZ()));
-    // Distant skyline blocks (fog hides their simplicity)
+    b.box(Vec3(w.minX(), 0, w.minZ() - 1.0f), Vec3(eastShore - S, 0.85f, w.minZ() - 0.4f));
+    b.box(Vec3(w.minX(), 0, w.maxZ() + 0.4f), Vec3(eastShore - S, 0.85f, w.maxZ() + 1.0f));
+    b.box(Vec3(w.maxX() + 0.4f, 0, boroS + 2.0f), Vec3(w.maxX() + 1.0f, 0.85f, boroN - 2.0f));
+    // Distant skyline blocks (fog hides their simplicity): uptown, downtown and further into Brookfield
     Rng rng(777);
-    for (int i = 0; i < 140 && !b.full(); ++i) {
-        float ang = rng.range(-PI * 0.45f, PI * 1.45f);   // everywhere except straight across the river
-        Vec2 dir(cosf(ang), sinf(ang));
-        if (dir.x < -0.3f) continue;
-        float dist = rng.range(150.0f, 700.0f);
-        Vec2 c = Vec2(cx, cz) + dir * (dist + 420.0f);
-        if (c.x > w.minX() - 20 && c.x < w.maxX() + 20 && c.z > w.minZ() - 20 && c.z < w.maxZ() + 20) continue;
-        float sz = rng.range(20.0f, 45.0f), h = rng.range(30.0f, 200.0f);
+    for (int i = 0; i < 260 && !b.full(); ++i) {
+        float x, z;
+        int zone = i % 3;
+        if (zone == 0) { x = rng.range(w.minX(), eastShore - 30.0f); z = w.maxZ() + rng.range(60.0f, 900.0f); }
+        else if (zone == 1) { x = rng.range(w.minX(), eastShore - 30.0f); z = w.minZ() - rng.range(60.0f, 900.0f); }
+        else { x = w.maxX() + rng.range(60.0f, 900.0f); z = rng.range(boroS + 30.0f, boroN - 30.0f); }
+        float sz = rng.range(14.0f, 40.0f);
+        float h = zone == 2 ? rng.range(10.0f, 40.0f) : rng.range(30.0f, 200.0f);
         float g = rng.range(0.35f, 0.6f);
         b.colorf(g * 0.9f, g * 0.95f, g, h > 90.0f ? MAT_CURTAIN : MAT_WINDOWS);
-        b.box(Vec3(c.x - sz, 0, c.z - sz), Vec3(c.x + sz, h, c.z + sz), true, false, true);
+        b.box(Vec3(x - sz, 0, z - sz), Vec3(x + sz, h, z + sz), true, false, true);
     }
-    // Far shore across the river (New Jersey-ish palisades)
+    // Far shores: the Jersey palisades and the Queens-ish skyline across the bay
     b.color(70, 78, 62);
     b.box(Vec3(w.minX() - 700.0f, -0.6f, cz - far), Vec3(w.minX() - 560.0f, 25.0f, cz + far));
+    b.color(78, 80, 74);
+    b.box(Vec3(boroW, -0.6f, boroN + 650.0f), Vec3(cx + far, 6.0f, boroN + 800.0f));
+    b.box(Vec3(boroW, -0.6f, boroS - 800.0f), Vec3(cx + far, 6.0f, boroS - 650.0f));
+}
+
+// Everything in one chunk at full detail.
+static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
+    int c = s * World::AVENUES + a;
+    buildChunkGround(b, world, a, s);
+    buildParkPiece(b, world, a, s, false);
+    buildWaterfront(b, world, a, s, false);
+    buildBridge(b, world, a, s, false);
+    Node node = {a, s};
+    if (world.validNode(node)) {
+        Vec2 n = world.nodePos(node);
+        float o = World::ROAD_HALF + 1.0f;
+        // Fire hydrants at two corners of each intersection
+        if (world.walkableBlock(a, s)) buildHydrant(b, n + Vec2(o, o));
+        if (world.walkableBlock(a - 1, s - 1)) buildHydrant(b, n + Vec2(-o, -o));
+        // Traffic signals on two opposite corners: avenues green, cross streets red.
+        float cc = World::ROAD_HALF + 0.9f;
+        bool cross = (armExists(world, a, s, 0) || armExists(world, a, s, 1)) && (armExists(world, a, s, 2) || armExists(world, a, s, 3));
+        if (cross && (world.walkableBlock(a, s - 1) || world.blockType(a, s - 1) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(cc, -cc), 3, true);
+        if (cross && (world.walkableBlock(a - 1, s) || world.blockType(a - 1, s) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(-cc, cc), 0, false);
+        // Corner furniture, varied by a hash of the intersection
+        uint32_t h = (uint32_t)(a * 73856093u) ^ (uint32_t)(s * 19349663u);
+        float side = World::ROAD_HALF + 2.0f;
+        if (world.walkableBlock(a, s)) {
+            buildTrashCan(b, n + Vec2(side + 1.5f, side));
+            if (h % 3 == 0) buildMailbox(b, n + Vec2(side + 3.0f, side + 0.5f), 0.0f);
+            if (h % 4 == 1) {
+                buildNewsBox(b, n + Vec2(side, side + 2.2f), PI * 1.5f, (int)(h >> 4));
+                buildNewsBox(b, n + Vec2(side, side + 3.0f), PI * 1.5f, (int)(h >> 6));
+            }
+        }
+        if (a <= World::RIVER_COL && world.walkableBlock(a - 1, s) && h % 5 == 2)
+            buildSubwayEntrance(b, n + Vec2(-(World::ROAD_HALF + 2.3f), World::ROAD_HALF + 9.0f), PI);
+        // Manholes along the avenue
+        if (armExists(world, a, s, 2)) buildManhole(b, n + Vec2(1.2f, 25.0f + (h % 20)));
+    }
+    for (int ba = a - 1; ba <= a; ++ba)
+        for (int bs = s - 1; bs <= s; ++bs) {
+            if (ba < 0 || bs < 0 || ba + 1 >= World::AVENUES || bs + 1 >= World::STREETS) continue;
+            Vec2 cen((world.avenueX(ba) + world.avenueX(ba + 1)) * 0.5f, (world.streetZ(bs) + world.streetZ(bs + 1)) * 0.5f);
+            if (inChunk(world, cen, c)) buildBlockSidewalk(b, world, ba, bs);
+        }
+    for (int i = 0; i < world.buildingCount; ++i) {
+        const Building& bd = world.buildings[i];
+        if (inChunk(world, Vec2((bd.minX + bd.maxX) * 0.5f, (bd.minZ + bd.maxZ) * 0.5f), c)) buildBuilding(b, world, bd);
+    }
+    for (int i = 0; i < world.lampCount; ++i)
+        if (inChunk(world, world.lamps[i].pos, c)) buildLamp(b, world.lamps[i]);
+    for (int i = 0; i < world.ventCount; ++i)
+        if (inChunk(world, world.steamVents[i], c)) buildSteamStack(b, world.steamVents[i]);
+    for (int i = 0; i < world.treeCount; ++i) {
+        if (!inChunk(world, world.trees[i].pos, c)) continue;
+        if (i < world.parkTreeCount) buildStreetTree(b, world.trees[i].pos, world.trees[i].size * 1.25f);
+        else buildStreetTree(b, world.trees[i].pos, world.trees[i].size);
+    }
+}
+
+// The same chunk as a few boxes and flat quads, for drawing far away.
+static void buildChunkLod(MeshBuilder& b, const World& world, int a, int s) {
+    int c = s * World::AVENUES + a;
+    float r[4];
+    chunkRect(world, a, s, &r[0], &r[1], &r[2], &r[3]);
+    const float R = World::ROAD_HALF;
+    // Ground: asphalt under city quarters and roads, sidewalk tops on the blocks
+    b.color(78, 78, 82, MAT_ASPHALT);
+    Node node = {a, s};
+    float cx = world.avenueX(a), cz = world.streetZ(s);
+    if (world.validNode(node)) {
+        clippedTop(b, cx - R, cz - R, cx + R, cz + R, 0.0f, r);
+        for (int d = 0; d < 4; ++d) {
+            if (!armExists(world, a, s, d)) continue;
+            float len = armLength(world, a, s, d, r);
+            if (d == 0) clippedTop(b, cx + R, cz - R, cx + len, cz + R, 0.0f, r);
+            if (d == 1) clippedTop(b, cx - len, cz - R, cx - R, cz + R, 0.0f, r);
+            if (d == 2) clippedTop(b, cx - R, cz + R, cx + R, cz + len, 0.0f, r);
+            if (d == 3) clippedTop(b, cx - R, cz - len, cx + R, cz - R, 0.0f, r);
+        }
+    }
+    for (int ba = a - 1; ba <= a; ++ba)
+        for (int bs = s - 1; bs <= s; ++bs) {
+            bool smallPark = ba == world.parkBlockA && bs == world.parkBlockS;
+            if (!world.walkableBlock(ba, bs) && !smallPark) continue;
+            float x0 = world.avenueX(ba) + R, x1 = world.avenueX(ba + 1) - R, z0 = world.streetZ(bs) + R, z1 = world.streetZ(bs + 1) - R;
+            if (smallPark) b.color(70, 110, 52); else b.color(150, 148, 142, MAT_SIDEWALK);
+            clippedTop(b, x0, z0, x1, z1, 0.15f, r);
+        }
+    buildParkPiece(b, world, a, s, true);
+    buildWaterfront(b, world, a, s, true);
+    buildBridge(b, world, a, s, true);
+    // Buildings as plain boxes with the same wall material (the shader still draws windows)
+    for (int i = 0; i < world.buildingCount; ++i) {
+        const Building& bd = world.buildings[i];
+        if (!inChunk(world, Vec2((bd.minX + bd.maxX) * 0.5f, (bd.minZ + bd.maxZ) * 0.5f), c)) continue;
+        float v = hash01(bd.seed) * 0.15f - 0.075f;
+        if (bd.style == STYLE_OFFICE) b.colorf(0.30f + v, 0.38f + v, 0.46f + v, MAT_CURTAIN);
+        else if (bd.style == STYLE_BRICK && !isBrownstone(bd)) {
+            static const float bricks[4][3] = {{0.55f, 0.27f, 0.20f}, {0.48f, 0.30f, 0.24f}, {0.62f, 0.40f, 0.30f}, {0.40f, 0.22f, 0.18f}};
+            const float* k = bricks[bd.seed % 4];
+            b.colorf(k[0] + v, k[1] + v, k[2] + v, MAT_BRICK);
+        } else if (bd.style == STYLE_BRICK) b.colorf(0.40f + v, 0.27f + v, 0.21f + v, MAT_WINDOWS);
+        else b.colorf(0.62f + v, 0.60f + v, 0.56f + v, MAT_WINDOWS);
+        b.box(Vec3(bd.minX, 0.15f, bd.minZ), Vec3(bd.maxX, bd.height, bd.maxZ), false, false, true);
+        b.colorf(0.30f, 0.29f, 0.28f);
+        b.quad(Vec3(bd.minX, bd.height, bd.maxZ), Vec3(bd.maxX, bd.height, bd.maxZ), Vec3(bd.maxX, bd.height, bd.minZ), Vec3(bd.minX, bd.height, bd.minZ));
+    }
+    // Park trees as simple cones (street trees are too small to matter far away)
+    for (int i = 0; i < world.parkTreeCount; ++i) {
+        if (!inChunk(world, world.trees[i].pos, c)) continue;
+        float sz = world.trees[i].size * 1.25f;
+        b.color(46, 70, 34);
+        b.cone(Vec3(world.trees[i].pos.x, 2.0f * sz, world.trees[i].pos.z), 3.2f * sz, 6.5f * sz, 4);
+    }
 }
 
 // ======================================================================== cabin
@@ -1149,8 +1575,9 @@ static void buildSteering(MeshData* m) {
 }
 
 // ======================================================================== library
-MeshLibrary::MeshLibrary() {
+MeshLibrary::MeshLibrary() : gpuManaged(false) {
     for (int i = 0; i < MESH_COUNT; ++i) meshes[i] = MeshData();
+    for (int c = 0; c < CHUNK_COUNT; ++c) chunkState[c] = CH_EMPTY;
 }
 
 MeshLibrary::~MeshLibrary() {
@@ -1190,80 +1617,27 @@ void MeshLibrary::build(const World& world) {
     }
     buildSteering(&meshes[MESH_STEERING]);
 
-    // Largest chunk is ~6k vertices; leave headroom. Buffers are shrunk to fit afterwards.
-    for (int c = 0; c < CHUNK_COUNT; ++c) alloc(MESH_CHUNK0 + c, 40000, 60000);
+    // Far versions of every chunk stay loaded; detailed chunks stream in around the player.
+    for (int c = 0; c < CHUNK_COUNT; ++c) {
+        alloc(MESH_LOD0 + c, 20000, 30000);
+        MeshBuilder b(&meshes[MESH_LOD0 + c]);
+        buildChunkLod(b, world, c % CHUNKS_X, c / CHUNKS_X);
+        b.finish();
+        weldAndTrim(meshes[MESH_LOD0 + c]);
+        chunkState[c] = CH_EMPTY;
+    }
     alloc(MESH_OUTSKIRTS, 12000, 18000);
-
-    for (int s = 0; s < World::STREETS; ++s)
-        for (int a = 0; a < World::AVENUES; ++a) {
-            MeshBuilder b(&meshes[chunkMesh(a, s)]);
-            buildChunkGround(b, world, a, s);
-            // Fire hydrants at two corners of each intersection
-            Vec2 n = world.nodePos(Node{a, s});
-            float o = World::ROAD_HALF + 1.0f;
-            if (a + 1 < World::AVENUES && s + 1 < World::STREETS) buildHydrant(b, n + Vec2(o, o));
-            if (a > 0 && s > 0) buildHydrant(b, n + Vec2(-o, -o));
-            // Traffic signals on two opposite corners: avenues green, cross streets red.
-            float c = World::ROAD_HALF + 0.9f;
-            if (a + 1 < World::AVENUES && s > 0) {
-                buildTrafficSignal(b, n + Vec2(c, -c), 3, true);    // arm reaches west over the avenue
-            }
-            if (a > 0 && s + 1 < World::STREETS) {
-                buildTrafficSignal(b, n + Vec2(-c, c), 0, false);   // arm reaches north over the street
-            }
-            // Corner furniture, varied by a hash of the intersection
-            uint32_t h = (uint32_t)(a * 73856093u) ^ (uint32_t)(s * 19349663u);
-            float side = World::ROAD_HALF + 2.0f;
-            if (a + 1 < World::AVENUES && s + 1 < World::STREETS) {
-                buildTrashCan(b, n + Vec2(side + 1.5f, side));
-                if (h % 3 == 0) buildMailbox(b, n + Vec2(side + 3.0f, side + 0.5f), 0.0f);
-                if (h % 4 == 1) {
-                    buildNewsBox(b, n + Vec2(side, side + 2.2f), PI * 1.5f, (int)(h >> 4));
-                    buildNewsBox(b, n + Vec2(side, side + 3.0f), PI * 1.5f, (int)(h >> 6));
-                }
-            }
-            if (a > 0 && s + 1 < World::STREETS && h % 5 == 2)
-                buildSubwayEntrance(b, n + Vec2(-(World::ROAD_HALF + 2.3f), World::ROAD_HALF + 9.0f), PI);
-            // Manholes along the avenue
-            if (s + 1 < World::STREETS) buildManhole(b, n + Vec2(1.2f, 25.0f + (h % 20)));
-        }
-    for (int a = 0; a + 1 < World::AVENUES; ++a)
-        for (int s = 0; s + 1 < World::STREETS; ++s) {
-            Vec2 c((world.avenueX(a) + world.avenueX(a + 1)) * 0.5f, (world.streetZ(s) + world.streetZ(s + 1)) * 0.5f);
-            MeshBuilder b(&meshes[MESH_CHUNK0 + chunkIndexFor(world, c)]);
-            buildBlockSidewalk(b, world, a, s);
-        }
-    for (int i = 0; i < world.buildingCount; ++i) {
-        const Building& bd = world.buildings[i];
-        Vec2 c((bd.minX + bd.maxX) * 0.5f, (bd.minZ + bd.maxZ) * 0.5f);
-        MeshBuilder b(&meshes[MESH_CHUNK0 + chunkIndexFor(world, c)]);
-        buildBuilding(b, world, bd);
-    }
-    for (int i = 0; i < world.lampCount; ++i) {
-        MeshBuilder b(&meshes[MESH_CHUNK0 + chunkIndexFor(world, world.lamps[i].pos)]);
-        buildLamp(b, world.lamps[i]);
-    }
-    for (int i = 0; i < world.ventCount; ++i) {
-        MeshBuilder b(&meshes[MESH_CHUNK0 + chunkIndexFor(world, world.steamVents[i])]);
-        buildSteamStack(b, world.steamVents[i]);
-    }
-    for (int i = 0; i < world.treeCount; ++i) {
-        MeshBuilder b(&meshes[MESH_CHUNK0 + chunkIndexFor(world, world.trees[i].pos)]);
-        if (i < world.parkTreeCount) buildStreetTree(b, world.trees[i].pos, world.trees[i].size * 1.25f);
-        else buildStreetTree(b, world.trees[i].pos, world.trees[i].size);
-    }
-    for (int c = 0; c < CHUNK_COUNT; ++c) { MeshBuilder b(&meshes[MESH_CHUNK0 + c]); b.finish(); }
     MeshBuilder ob(&meshes[MESH_OUTSKIRTS]);
     buildOutskirts(ob, world);
     ob.finish();
 
     // Share identical vertices (smooth surfaces repeat each corner up to 4 times).
-    for (int i = 0; i < MESH_COUNT; ++i) weld(meshes[i]);
+    for (int i = 0; i < MESH_COUNT; ++i) if (!isChunkMesh(i)) weld(meshes[i]);
 
     // Give back unused memory (the PS3 only has 256 MB of main RAM).
     for (int i = 0; i < MESH_COUNT; ++i) {
         MeshData& m = meshes[i];
-        if (m.vertexCount == 0) continue;
+        if (m.vertexCount == 0 || isChunkMesh(i)) continue;
         Vertex* v = (Vertex*)realloc(m.vertices, sizeof(Vertex) * m.vertexCount);
         uint16_t* ix = (uint16_t*)realloc(m.indices, sizeof(uint16_t) * m.indexCount);
         if (v) m.vertices = v;
@@ -1275,7 +1649,12 @@ void MeshLibrary::build(const World& world) {
 
 void MeshLibrary::weldAndTrim(MeshData& m) {
     weld(m);
-    if (m.vertexCount == 0) return;
+    if (m.vertexCount == 0 || m.indexCount == 0) {
+        free(m.vertices); free(m.indices);
+        m.vertices = 0; m.indices = 0;
+        m.vertexCount = m.indexCount = m.vertexCap = m.indexCap = 0;
+        return;
+    }
     Vertex* v = (Vertex*)realloc(m.vertices, sizeof(Vertex) * m.vertexCount);
     uint16_t* ix = (uint16_t*)realloc(m.indices, sizeof(uint16_t) * m.indexCount);
     if (v) m.vertices = v;
@@ -1284,9 +1663,95 @@ void MeshLibrary::weldAndTrim(MeshData& m) {
     m.indexCap = m.indexCount;
 }
 
+// ---- streaming of detailed chunks
+float MeshLibrary::chunkDistance(const World& w, int c, const Vec2& p) {
+    float x0, z0, x1, z1;
+    chunkRect(w, c % CHUNKS_X, c / CHUNKS_X, &x0, &z0, &x1, &z1);
+    float dx = maxf(maxf(x0 - p.x, 0.0f), p.x - x1), dz = maxf(maxf(z0 - p.z, 0.0f), p.z - z1);
+    return sqrtf(dx * dx + dz * dz);
+}
+
+void MeshLibrary::buildChunk(const World& world, int c) {
+    int id = MESH_CHUNK0 + c;
+    alloc(id, 60000, 96000);
+    MeshBuilder b(&meshes[id]);
+    buildChunkDetail(b, world, c % CHUNKS_X, c / CHUNKS_X);
+    b.finish();
+    weldAndTrim(meshes[id]);
+}
+
+int MeshLibrary::nextChunkToBuild(const World& world, const Vec2& p) const {
+    int best = -1;
+    float bestD = BUILD_RADIUS;
+    for (int c = 0; c < CHUNK_COUNT; ++c) {
+        if (chunkState[c] != CH_EMPTY) continue;
+        float d = chunkDistance(world, c, p);
+        if (d < bestD) { bestD = d; best = c; }
+    }
+    return best;
+}
+
+int MeshLibrary::chunksToEvict(const World& world, const Vec2& p, int* out, int maxOut) const {
+    int n = 0;
+    for (int c = 0; c < CHUNK_COUNT && n < maxOut; ++c) {
+        if (chunkState[c] != CH_READY && chunkState[c] != CH_ON_GPU) continue;
+        if (chunkDistance(world, c, p) > EVICT_RADIUS) out[n++] = c;
+    }
+    return n;
+}
+
+void MeshLibrary::dropChunk(int c) {
+    MeshData& m = meshes[MESH_CHUNK0 + c];
+    free(m.vertices);
+    free(m.indices);
+    m = MeshData();
+    chunkState[c] = CH_EMPTY;
+}
+
+void MeshLibrary::releaseChunkCpu(int c) {
+    MeshData& m = meshes[MESH_CHUNK0 + c];
+    free(m.vertices);
+    free(m.indices);
+    m.vertices = 0;
+    m.indices = 0;
+    m.vertexCap = m.indexCap = 0;
+}
+
+int MeshLibrary::streamSync(const World& world, const Vec2& p, int maxBuilds) {
+    int ev[CHUNK_COUNT];
+    int n = chunksToEvict(world, p, ev, CHUNK_COUNT);
+    for (int i = 0; i < n; ++i) dropChunk(ev[i]);
+    int built = 0;
+    while (built < maxBuilds) {
+        int c = nextChunkToBuild(world, p);
+        if (c < 0) break;
+        buildChunk(world, c);
+        chunkState[c] = CH_READY;
+        built++;
+    }
+    return built;
+}
+
+bool MeshLibrary::detailDrawable(int c) const {
+    int st = chunkState[c];
+    return st == CH_ON_GPU || (st == CH_READY && !gpuManaged);
+}
+
+int MeshLibrary::residentChunkBytes() const {
+    int n = 0;
+    for (int c = 0; c < CHUNK_COUNT; ++c) {
+        if (chunkState[c] != CH_READY && chunkState[c] != CH_ON_GPU) continue;
+        const MeshData& m = meshes[MESH_CHUNK0 + c];
+        n += m.vertexCount * (int)sizeof(Vertex) + m.indexCount * 2;
+    }
+    return n;
+}
+
 void MeshLibrary::releaseGeometry() {
     // Keep counts and bounds (used for culling), drop the CPU copies once they're on the GPU.
+    // Streamed chunks are handled one by one (releaseChunkCpu).
     for (int i = 0; i < MESH_COUNT; ++i) {
+        if (i >= MESH_CHUNK0 && i < MESH_CHUNK0 + CHUNK_COUNT) continue;
         free(meshes[i].vertices);
         free(meshes[i].indices);
         meshes[i].vertices = 0;

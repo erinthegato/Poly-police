@@ -187,16 +187,13 @@ void Game::spawnBackup() {
     if (!pursuit || backupCount >= 2) return;
     Vec2 target = pursuitVehicle >= 0 ? vehicles[pursuitVehicle].pos : peds[pursuitPed].pos;
     for (int tries = 0; tries < 30; ++tries) {
-        Node from;
-        from.a = rng.rangeInt(0, World::AVENUES - 1);
-        from.s = rng.rangeInt(0, World::STREETS - 1);
-        float d = (world.nodePos(from) - target).len();
-        if (d < 110.0f || d > 260.0f) continue;
-        Node to = from;
-        // Head toward the suspect.
+        Node from, to;
+        if (!world.randomNodeNear(rng, target, 110.0f, 260.0f, &from, &to)) continue;
+        // Head toward the suspect when that road exists.
         Vec2 toT = target - world.nodePos(from);
-        if (absf(toT.x) > absf(toT.z)) to.a += toT.x > 0 ? 1 : -1; else to.s += toT.z > 0 ? 1 : -1;
-        if (!world.validNode(to)) continue;
+        Node t = from;
+        if (absf(toT.x) > absf(toT.z)) t.a += toT.x > 0 ? 1 : -1; else t.s += toT.z > 0 ? 1 : -1;
+        if (world.linkExists(from, t)) to = t;
         int v = spawnVehicle(backupCount == 0 ? MODEL_POLICE_SUV : MODEL_POLICE, from, to, 12.0f, 0.0f, true);
         if (v < 0) return;
         strcpy(vehicles[v].plate, backupCount == 0 ? "HCPD-14" : "HCPD-31");
@@ -816,10 +813,7 @@ void Game::offerCallout() {
     Vec2 me = playerPos();
     for (int tries = 0; tries < 40; ++tries) {
         Node n;
-        n.a = rng.rangeInt(0, World::AVENUES - 1);
-        n.s = rng.rangeInt(0, World::STREETS - 1);
-        float d = (world.nodePos(n) - me).len();
-        if (d > 200.0f && d < 480.0f) { calloutPos = world.nodePos(n); break; }
+        if (world.randomNodeNear(rng, me, 200.0f, 480.0f, &n, 0)) { calloutPos = world.nodePos(n); break; }
     }
     char where[64];
     world.describeLocation(calloutPos, where, sizeof(where));
@@ -868,7 +862,7 @@ void Game::startCallout() {
         for (int dir = 0; dir < 4; ++dir) {
             Node t = n;
             if (dir == 0) t.a++; else if (dir == 1) t.a--; else if (dir == 2) t.s++; else t.s--;
-            if (world.validNode(t)) { to = t; break; }
+            if (world.linkExists(n, t)) { to = t; break; }
         }
         int model = rng.chance(0.5f) ? MODEL_SEDAN : MODEL_SUV;
         calloutVehicle = spawnVehicle(model, n, to, 20.0f, 0.5f, true);
@@ -1000,13 +994,8 @@ void Game::managePatrols(float dt) {
     if (count >= PATROL_UNITS) return;
     Vec2 me = playerPos();
     for (int tries = 0; tries < 10; ++tries) {
-        Node from;
-        from.a = rng.rangeInt(0, World::AVENUES - 1);
-        from.s = rng.rangeInt(0, World::STREETS - 1);
-        float dist = (world.nodePos(from) - me).len();
-        if (dist < 140.0f || dist > 340.0f) continue;
-        Node to = from;
-        if (rng.chance(0.5f)) to.a += from.a + 1 < World::AVENUES ? 1 : -1; else to.s += from.s + 1 < World::STREETS ? 1 : -1;
+        Node from, to;
+        if (!world.randomNodeNear(rng, me, 140.0f, 340.0f, &from, &to)) continue;
         int v = spawnVehicle(rng.chance(0.45f) ? MODEL_POLICE_SUV : MODEL_POLICE, from, to, 15.0f, 0.0f, true);
         if (v < 0) return;
         static int unitNo = 9;
@@ -1102,8 +1091,7 @@ void Game::radioChatter(float dt) {
         "Dispatch: Suspicious package reported near %s. Bomb squad notified.",
     };
     Node n;
-    n.a = rng.rangeInt(0, World::AVENUES - 1);
-    n.s = rng.rangeInt(0, World::STREETS - 1);
+    if (!world.randomNodeNear(rng, playerPos(), 150.0f, 1400.0f, &n, 0)) n = world.nearestNode(playerPos());
     char where[64];
     world.describeLocation(world.nodePos(n), where, sizeof(where));
     int k = rng.rangeInt(0, (int)(sizeof(lines) / sizeof(lines[0])) - 1);

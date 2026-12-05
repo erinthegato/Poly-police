@@ -9,6 +9,9 @@
 #include <io/pad.h>
 #include <audio/audio.h>
 #include <lv2/systime.h>
+#include <sys/thread.h>
+#include <lv2/thread.h>
+#include <unistd.h>
 
 #include "../../game/Game.h"
 #include "../../game/Audio.h"
@@ -27,6 +30,62 @@ static Scene scene;
 static Renderer renderer;
 static AudioMixer mixer;
 static SoundBank sounds;
+
+// ------------------------------------------------------------------ chunk streaming
+// A worker thread builds detailed city chunks near the player; the main thread uploads
+// them to the RSX and frees the far ones. One job at a time keeps it simple.
+static volatile int jobIn = -1, jobDone = -1;
+static volatile bool workerRunning = true;
+static sys_ppu_thread_t workerId;
+
+extern "C" {
+static void chunkWorker(void* arg) {
+    (void)arg;
+    while (workerRunning) {
+        int c = jobIn;
+        if (c < 0) { usleep(2000); continue; }
+        meshes.buildChunk(game.world, c);
+        __sync_synchronize();          // the mesh is complete before we say so
+        jobDone = c;
+        jobIn = -1;
+        while (workerRunning && jobDone >= 0) usleep(1000);   // wait for the main thread to take it
+    }
+    sysThreadExit(0);
+}
+}
+
+static void streamChunks() {
+    Vec2 p = game.playerPos();
+    // Finished chunk: upload, then drop the CPU copy (bounds stay for culling).
+    int done = jobDone;
+    if (done >= 0) {
+        __sync_synchronize();
+        int id = MeshLibrary::MESH_CHUNK0 + done;
+        if (renderer.uploadMesh(meshes, id)) {
+            meshes.releaseChunkCpu(done);
+            meshes.chunkState[done] = MeshLibrary::CH_ON_GPU;
+        } else {
+            meshes.dropChunk(done);    // out of RSX memory: keep showing the far version
+        }
+        jobDone = -1;
+    }
+    // Far chunks: stop drawing them and free their memory a few frames later.
+    int ev[16];
+    int n = meshes.chunksToEvict(game.world, p, ev, 16);
+    for (int i = 0; i < n; ++i) {
+        renderer.retireMesh(MeshLibrary::MESH_CHUNK0 + ev[i]);
+        meshes.dropChunk(ev[i]);
+    }
+    // Next job: the closest missing chunk
+    if (jobIn < 0 && jobDone < 0) {
+        int c = meshes.nextChunkToBuild(game.world, p);
+        if (c >= 0) {
+            meshes.chunkState[c] = MeshLibrary::CH_BUILDING;
+            __sync_synchronize();
+            jobIn = c;
+        }
+    }
+}
 
 extern "C" {
 static void onSysutilEvent(u64 status, u64 param, void* user) {
@@ -156,8 +215,14 @@ int main(int argc, const char* argv[]) {
 
     game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
     meshes.build(game.world);
+    meshes.gpuManaged = true;
+    // Build the neighbourhood around the precinct before the first frame (loading time).
+    meshes.streamSync(game.world, game.playerPos(), 40);
     renderer.upload(meshes);
+    for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c)
+        if (meshes.chunkState[c] == MeshLibrary::CH_READY) { meshes.releaseChunkCpu(c); meshes.chunkState[c] = MeshLibrary::CH_ON_GPU; }
     meshes.releaseGeometry();   // the GPU has its own copy now
+    sysThreadCreate(&workerId, chunkWorker, NULL, 1500, 256 * 1024, THREAD_JOINABLE, (char*)"chunks");
 
     s64 last = sysGetSystemTime();
     Input input;
@@ -181,12 +246,15 @@ int main(int argc, const char* argv[]) {
             lastLarge = large; lastSmall = small;
         }
         mixer.update(game);
+        streamChunks();
         scene.build(game, meshes, renderer.aspect());
         renderer.draw(scene, game.cullFlip);
         pumpAudio();
         renderer.flip();
         pumpAudio();
     }
+    workerRunning = false;
+    { u64 ret; sysThreadJoin(workerId, &ret); }
     shutdownAudio();
     { padActParam act; memset(&act, 0, sizeof(act)); ioPadSetActDirect(0, &act); }   // stop rumbling on exit
     renderer.shutdown();

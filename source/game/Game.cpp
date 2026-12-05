@@ -171,7 +171,7 @@ void Game::step(float dt) {
             float reach = (vehicles[a].spec().length + vehicles[b].spec().length) * 0.5f + 1.0f;
             if ((vehicles[a].pos - vehicles[b].pos).lenSq() > reach * reach) continue;
             float hit = collideVehicles(vehicles[a], vehicles[b]);
-            if (hit > events.crash) events.crash = hit;
+            if (hit > events.crash) { events.crash = hit; events.crashPos = (vehicles[a].pos + vehicles[b].pos) * 0.5f; }
             if (hit > 6.0f) panicNear((vehicles[a].pos + vehicles[b].pos) * 0.5f, 30.0f);
         }
     }
@@ -338,7 +338,7 @@ void Game::updateCamera(float dt) {
         camOrbit = lerpf(camOrbit, wantOrbit, minf(1.0f, dt * 5.0f));
         camPitch = lerpf(camPitch, wantPitch, minf(1.0f, dt * 5.0f));
         // Body frame includes suspension roll/pitch, so the view leans with the car (GTA IV feel).
-        Mat4 body = Mat4::trs(Vec3(car.pos, 0.05f + car.bounce), car.heading) *
+        Mat4 body = Mat4::trs(Vec3(car.pos, car.groundY + 0.05f + car.bounce), car.heading, car.slopePitch) *
                     Mat4::rotationX(car.bodyPitch) * Mat4::rotationZ(car.bodyRoll);
         // The head sways against g-forces.
         Vec3 sway(clampf(-car.accelLat * 0.006f, -0.06f, 0.06f), 0.0f, clampf(car.accelLong * 0.005f, -0.05f, 0.05f));
@@ -356,7 +356,7 @@ void Game::updateCamera(float dt) {
     // Mouse-like look with a little acceleration.
     camYaw = wrapAngle(camYaw + rx * absf(rx) * 3.0f * dt + rx * 0.8f * dt);
     camPitch = clampf(camPitch - (ry * absf(ry) * 2.2f + ry * 0.5f) * dt, -1.3f, 1.3f);
-    float ground = world.onRoad(p.pos) ? 0.0f : 0.15f;
+    float ground = world.groundHeight(p.pos) + (world.onRoad(p.pos) ? 0.0f : 0.15f);
     float spd = p.vel.len();
     float eyeH = 1.66f;
     float bobAmt = clampf(spd / 6.4f, 0.0f, 1.0f);
@@ -538,13 +538,8 @@ void Game::manageTraffic(float dt) {
 
     // Spawn one car per call on a road segment 90-300 m away from the player.
     for (int tries = 0; tries < 8; ++tries) {
-        Node from;
-        from.a = rng.rangeInt(0, World::AVENUES - 1);
-        from.s = rng.rangeInt(0, World::STREETS - 1);
-        Node to = from;
-        int dir = rng.rangeInt(0, 3);
-        if (dir == 0) to.a++; else if (dir == 1) to.a--; else if (dir == 2) to.s++; else to.s--;
-        if (!world.validNode(to)) continue;
+        Node from, to;
+        if (!world.randomNodeNear(rng, pp, 40.0f, 340.0f, &from, &to)) continue;
         Vec2 mid = (world.nodePos(from) + world.nodePos(to)) * 0.5f;
         float d = (mid - pp).len();
         if (d < 90.0f || d > 300.0f) continue;

@@ -55,8 +55,9 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     if (mat >= 228 && mat <= 232) { base = mul3(base, Vec3(it.flash[0], it.flash[1], it.flash[2])); spec = 0.22f; shin = 18; }
     if (mat >= 243 && mat <= 245) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.06f; shin = 8; }
     if (mat >= 247 && mat <= 249) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.12f; shin = 10; }
-    if (mat >= 175 && mat <= 181) {   // rooms: own lighting, tile / wood floors
-        int surf = 4 + (int)floorf((mat - 176) * 0.5f + 0.5f);
+    bool personInRoom = ((mat >= 228 && mat <= 232) || (mat >= 243 && mat <= 249)) && it.flash[3] > 1.5f;
+    if ((mat >= 175 && mat <= 181) || personInRoom) {   // rooms: own lighting, tile / wood floors
+        int surf = personInRoom ? 4 : 4 + (int)floorf((mat - 176) * 0.5f + 0.5f);
         if (surf == 5) {
             float tx = fractf(v.wp.x / 0.6f), tz = fractf(v.wp.z / 0.6f);
             float k = ((tx < 0.5f) != (tz < 0.5f)) ? 0.22f : 1.0f;
@@ -312,6 +313,7 @@ static void look(const Vec3& from, const Vec3& at) {
 static void shot(const char* dir, const char* name) {
     char path[256];
     snprintf(path, sizeof(path), "%s/%s.ppm", dir, name);
+    lib.streamSync(game.world, Vec2(game.camPos.x, game.camPos.z), MeshLibrary::CHUNK_COUNT);   // detail around the camera
     scene.build(game, lib, 16.0f / 9.0f);
     render(scene, lib, path);
 }
@@ -487,6 +489,38 @@ int main(int argc, char** argv) {
         for (int i = 0; i < Game::MAX_PEDS; ++i) if (game.peds[i].active && game.peds[i].ambient) { walkers++; if (game.peds[i].state == PED_CROSSING) crossing++; }
         printf("street life: %d pedestrians (%d crossing), lights avenue=%d street=%d\n", walkers, crossing, game.signals.avenue, game.signals.street);
         in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
+    }
+
+    // Open world: Central Park, the bridge, Brookfield
+    {
+        Ped& me = game.peds[game.playerPed];
+        float px = w.avenueX(World::PARK_A0) + World::ROAD_HALF + 2.0f, pz = w.streetZ(World::PARK_S0 + 2);
+        me.pos = Vec2(px - 30.0f, pz);
+        look(Vec3(px - 4.0f, 1.8f, pz - 20.0f), Vec3(px + 60.0f, 2.0f, pz + 30.0f));
+        shot(dir, "14_central_park_edge");
+        Vec2 d0 = w.parkDrive[3], d1 = w.parkDrive[5];
+        me.pos = d0;
+        look(Vec3(d0.x, 1.7f, d0.z), Vec3(d1.x, 1.5f, d1.z));
+        shot(dir, "15_park_drive");
+        Vec2 lk = w.lakeCenter + Vec2(-w.lakeRx - 8.0f, 0.0f);
+        look(Vec3(lk.x, 2.0f, lk.z), Vec3(w.lakeCenter.x + 60.0f, 3.0f, w.lakeCenter.z - 20.0f));
+        shot(dir, "16_lake");
+        float bz = w.streetZ(World::BRIDGE_S);
+        float bx = w.avenueX(World::RIVER_COL) + 30.0f;
+        me.pos = Vec2(bx, bz);
+        clearArea(me.pos, 200.0f);
+        look(Vec3(bx - 20.0f, 1.7f, bz - 2.6f), Vec3(bx + 200.0f, 12.0f, bz));
+        shot(dir, "17_bridge_approach");
+        float mid = (w.avenueX(World::RIVER_COL) + w.avenueX(World::RIVER_COL + 1)) * 0.5f;
+        float y = w.groundHeight(Vec2(mid, bz));
+        me.pos = Vec2(mid, bz);
+        look(Vec3(mid + 40.0f, y + 1.8f, bz + 8.0f), Vec3(mid - 400.0f, y - 2.0f, bz - 160.0f));
+        shot(dir, "18_bridge_skyline");
+        Vec2 bk = w.nodePos(Node{World::RIVER_COL + 2, 11});
+        me.pos = bk;
+        look(Vec3(bk.x - 60.0f, 1.7f, bk.z + World::ROAD_HALF + 2.0f), Vec3(bk.x + 20.0f, 5.0f, bk.z));
+        shot(dir, "19_brookfield");
+        me.pos = game.vehicles[game.playerCar].driverDoorPos();
     }
 
     // 5) Night: same street, 3.5 hours later

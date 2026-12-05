@@ -275,12 +275,17 @@ static void desk(RoomBuilder& R, const Prop& p, bool precinct) {
     // Raised panels on the front
     if (precinct) b.color(95, 60, 35, MAT_INDOOR); else b.color(60, 60, 66, MAT_INDOOR);
     for (float u = p.u0 + 0.15f; u + 0.6f < p.u1; u += 0.8f) R.box(u, u + 0.6f, p.d0 - 0.015f, p.d0, 0.2f, p.h - 0.2f, false);
-    // Monitors and a lamp behind the desk
+    // Monitors near the front edge, screens facing the people working behind the desk
     for (float u = p.u0 + 0.6f; u < p.u1 - 0.3f; u += 1.6f) {
         b.color(20, 20, 22, MAT_INDOOR);
-        R.box(u - 0.25f, u + 0.25f, p.d1 - 0.2f, p.d1 - 0.15f, p.h + 0.05f, p.h + 0.38f);
+        R.box(u - 0.25f, u + 0.25f, p.d0 + 0.10f, p.d0 + 0.15f, p.h + 0.05f, p.h + 0.38f);
+        R.box(u - 0.05f, u + 0.05f, p.d0 + 0.15f, p.d0 + 0.25f, p.h, p.h + 0.05f);   // stand
         b.color(120, 160, 220, MAT_GLOW);
-        R.wallD(p.d1 - 0.21f, u - 0.22f, u + 0.22f, p.h + 0.08f, p.h + 0.35f);
+        R.panel(R.P(u - 0.22f, p.d0 + 0.155f, p.h + 0.08f), R.P(u + 0.22f, p.d0 + 0.155f, p.h + 0.08f),
+                R.P(u + 0.22f, p.d0 + 0.155f, p.h + 0.35f), R.P(u - 0.22f, p.d0 + 0.155f, p.h + 0.35f),
+                R.P(u, p.d1 + 2.0f, p.h + 0.2f));
+        b.color(30, 30, 32, MAT_INDOOR);   // keyboard
+        R.box(u - 0.2f, u + 0.2f, p.d0 + 0.35f, p.d0 + 0.5f, p.h, p.h + 0.015f);
     }
     if (precinct) {
         // Brass "27" plaque

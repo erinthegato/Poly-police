@@ -35,7 +35,7 @@ Node Game::pickNextNode(int v, const Node& from, const Node& to) {
     int count = 0;
     for (int dir = 0; dir < 4; ++dir) {
         Node n = stepNode(to, dir);
-        if (!world.validNode(n) || sameNode(n, from)) continue;
+        if (!world.linkExists(to, n) || sameNode(n, from)) continue;
         options[count++] = n;
     }
     if (count == 0) return from;  // dead end: U-turn

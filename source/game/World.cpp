@@ -1,10 +1,123 @@
 #include "World.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <math.h>
 
 World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1),
-    solidCount(0), parkTreeCount(0),
+    solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
+    cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {}
+
+void World::addTree(const Vec2& p, float size) {
+    if (treeCount >= MAX_TREES) return;
+    trees[treeCount].pos = p;
+    trees[treeCount].size = size;
+    treeCount++;
+}
+
+// ------------------------------------------------------------------ road network rules
+bool World::validNode(const Node& n) const {
+    if (n.a < 0 || n.a >= AVENUES || n.s < 0 || n.s >= STREETS) return false;
+    if (n.a > RIVER_COL && (n.s < BORO_S0 || n.s > BORO_S1)) return false;                 // off Brookfield's edge
+    if (n.a > PARK_A0 && n.a < PARK_A1 && n.s > PARK_S0 && n.s < PARK_S1 && n.s != TRANSVERSE_S) return false;   // inside the park
+    return true;
+}
+
+bool World::linkExists(const Node& p, const Node& q) const {
+    if (!validNode(p) || !validNode(q)) return false;
+    int da = q.a - p.a, ds = q.s - p.s;
+    if (absf((float)da) + absf((float)ds) != 1.0f) return false;
+    if (ds == 0) {   // along a street
+        int lo = da > 0 ? p.a : q.a;
+        if (lo == RIVER_COL) return p.s == BRIDGE_S;                                          // only the bridge crosses
+        if (lo >= PARK_A0 && lo < PARK_A1 && p.s > PARK_S0 && p.s < PARK_S1 && p.s != TRANSVERSE_S) return false;
+        return true;
+    }
+    // along an avenue
+    int lo = ds > 0 ? p.s : q.s;
+    if (p.a > PARK_A0 && p.a < PARK_A1 && lo >= PARK_S0 && lo < PARK_S1) return false;
+    return true;
+}
+
+BlockType World::blockType(int a, int s) const {
+    if (a == RIVER_COL) return BLOCK_RIVER;
+    if (a > RIVER_COL) return (s >= BORO_S0 && s < BORO_S1) ? BLOCK_BOROUGH : BLOCK_WATER;
+    if (a >= PARK_A0 && a < PARK_A1 && s >= PARK_S0 && s < PARK_S1) return BLOCK_PARK;
+    return BLOCK_CITY;
+}
+
+bool World::walkableBlock(int a, int s) const {
+    if (a < 0 || a >= AVENUES - 1 || s < 0 || s >= STREETS - 1) return false;
+    BlockType t = blockType(a, s);
+    return (t == BLOCK_CITY || t == BLOCK_BOROUGH) && !(a == parkBlockA && s == parkBlockS);
+}
+
+bool World::inPark(const Vec2& p) const {
+    return p.x > avenueX(PARK_A0) + ROAD_HALF && p.x < avenueX(PARK_A1) - ROAD_HALF &&
+           p.z > streetZ(PARK_S0) + ROAD_HALF && p.z < streetZ(PARK_S1) - ROAD_HALF &&
+           absf(p.z - streetZ(TRANSVERSE_S)) > ROAD_HALF;
+}
+
+bool World::onBridge(const Vec2& p) const {
+    return p.x > avenueX(RIVER_COL) + ROAD_HALF && p.x < avenueX(RIVER_COL + 1) - ROAD_HALF &&
+           absf(p.z - streetZ(BRIDGE_S)) < BRIDGE_HALF;
+}
+
+bool World::inWater(const Vec2& p) const {
+    if (onBridge(p)) return false;
+    float edge = ROAD_HALF + SIDEWALK + 2.0f;
+    if (p.x > avenueX(RIVER_COL) + edge && p.x < avenueX(RIVER_COL + 1) - edge) return true;
+    if (p.x > avenueX(RIVER_COL + 1) - edge && (p.z < streetZ(BORO_S0) - edge || p.z > streetZ(BORO_S1) + edge)) return true;
+    return false;
+}
+
+float World::groundHeight(const Vec2& p) const {
+    if (!onBridge(p)) return 0.0f;
+    float xa = avenueX(RIVER_COL) + ROAD_HALF + SIDEWALK, xb = avenueX(RIVER_COL + 1) - ROAD_HALF - SIDEWALK;
+    const float ramp = 180.0f;
+    float t1 = clampf((p.x - xa) / ramp, 0.0f, 1.0f), t2 = clampf((xb - p.x) / ramp, 0.0f, 1.0f);
+    float t = minf(t1, t2);
+    return DECK_HEIGHT * t * t * (3.0f - 2.0f * t);
+}
+
+float World::slopeAlong(const Vec2& p, const Vec2& dir) const {
+    if (!onBridge(p)) return 0.0f;
+    Vec2 d = dir.normalized();
+    return (groundHeight(p + d * 1.0f) - groundHeight(p - d * 1.0f)) * 0.5f;
+}
+
+int World::avenueIndexAt(float x) const {
+    float split = avenueX(RIVER_COL) + RIVER_WIDTH * 0.5f;
+    int a;
+    if (x < split) { a = (int)floorf(x / AVENUE_SPACING + 0.5f); if (a > RIVER_COL) a = RIVER_COL; }
+    else a = RIVER_COL + 1 + (int)floorf((x - avenueX(RIVER_COL + 1)) / AVENUE_SPACING + 0.5f);
+    if (a < 0) a = 0;
+    if (a >= AVENUES) a = AVENUES - 1;
+    return a;
+}
+
+bool World::randomNodeNear(Rng& rng, const Vec2& p, float minD, float maxD, Node* out, Node* neighbor) const {
+    int ia = avenueIndexAt(p.x), is = (int)floorf(p.z / STREET_SPACING + 0.5f);
+    int ka = (int)(maxD / AVENUE_SPACING) + 1, ks = (int)(maxD / STREET_SPACING) + 1;
+    for (int tries = 0; tries < 40; ++tries) {
+        Node n = {ia + rng.rangeInt(-ka, ka), is + rng.rangeInt(-ks, ks)};
+        if (!validNode(n)) continue;
+        float d = (nodePos(n) - p).len();
+        if (d < minD || d > maxD) continue;
+        int start = rng.rangeInt(0, 3);
+        for (int k = 0; k < 4; ++k) {
+            int dir = (start + k) % 4;
+            Node m = n;
+            if (dir == 0) m.a++; else if (dir == 1) m.a--; else if (dir == 2) m.s++; else m.s--;
+            if (!linkExists(n, m)) continue;
+            *out = n;
+            if (neighbor) *neighbor = m;
+            return true;
+        }
+    }
+    return false;
+}
 
 void World::addBuilding(float x0, float z0, float x1, float z1, float h, int style, uint32_t seed) {
     if (buildingCount >= MAX_BUILDINGS) return;
@@ -155,75 +268,199 @@ void World::furnish(Interior& r, Rng& rng) {
     }
 }
 
+// Buildings for one block. Neighborhoods: Midtown towers, pre-war apartments around the
+// park, warehouses by the Hudson, low brick walk-ups and rowhouses in Brookfield.
+void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
+    const float inset = ROAD_HALF + SIDEWALK;
+    float bx0 = avenueX(a) + inset, bx1 = avenueX(a + 1) - inset;
+    float bz0 = streetZ(s) + inset, bz1 = streetZ(s + 1) - inset;
+    bool borough = blockType(a, s) == BLOCK_BOROUGH;
+
+    if (a == parkBlockA && s == parkBlockS) {
+        // Small park: trees, no buildings.
+        for (int i = 0; i < 26; ++i) addTree(Vec2(rng.range(bx0 + 4, bx1 - 4), rng.range(bz0 + 4, bz1 - 4)), rng.range(0.8f, 1.3f));
+        return;
+    }
+    float midZ = (bz0 + bz1) * 0.5f;
+    if (a == precinctBlockA && s == precinctBlockS) {
+        // Precinct: a wide, low building on the north half facing the street.
+        float px0 = bx0 + 30.0f, px1 = bx0 + 90.0f;
+        addBuilding(px0, bz0, px1, midZ - 2.0f, 16.0f, STYLE_PRECINCT, rng.next());
+        addBuilding(bx0, bz0, px0 - 1.0f, midZ, 28.0f, STYLE_BRICK, rng.next());
+        addBuilding(px1 + 1.0f, bz0, bx1, midZ, 34.0f, STYLE_CONCRETE, rng.next());
+        addBuilding(bx0, midZ + 1.0f, bx1, bz1, 45.0f, STYLE_OFFICE, rng.next());
+        precinctDrop = Vec2((px0 + px1) * 0.5f, streetZ(s) + CURB_OFFSET);
+        spawnPos = Vec2(px0 - 6.0f, streetZ(s) + LANE_OFFSET);
+        spawnHeading = PI * 0.5f;  // facing east
+        return;
+    }
+    bool byPark = s >= PARK_S0 - 1 && s <= PARK_S1 && a >= PARK_A0 - 2 && a <= PARK_A1 + 1;
+    bool waterfront = a == 0;
+    // Two rows of lots (north half and south half), random widths.
+    for (int row = 0; row < 2; ++row) {
+        float z0 = row == 0 ? bz0 : midZ + 0.5f;
+        float z1 = row == 0 ? midZ - 0.5f : bz1;
+        float x = bx0;
+        while (x < bx1 - 6.0f) {
+            float w = borough ? rng.range(10.0f, 22.0f) : rng.range(16.0f, 34.0f);
+            if (bx1 - (x + w) < (borough ? 9.0f : 14.0f)) w = bx1 - x;   // absorb a too-small leftover
+            Vec2 c((x + x + w) * 0.5f, (z0 + z1) * 0.5f);
+            float dist = (c - center).len();
+            float tall = clampf(1.0f - dist / 620.0f, 0.0f, 1.0f);
+            int style;
+            float h;
+            float r = rng.unit();
+            if (borough) {
+                style = r < 0.75f ? STYLE_BRICK : STYLE_CONCRETE;
+                h = style == STYLE_BRICK ? rng.range(9.0f, 16.0f) : rng.range(8.0f, 14.0f);
+            } else if (waterfront) {
+                style = r < 0.55f ? STYLE_CONCRETE : STYLE_BRICK;
+                h = rng.range(10.0f, 24.0f);
+            } else if (byPark) {
+                // Pre-war apartment houses facing the park
+                style = r < 0.5f ? STYLE_CONCRETE : (r < 0.85f ? STYLE_BRICK : STYLE_OFFICE);
+                h = style == STYLE_CONCRETE ? rng.range(38.0f, 58.0f) : (style == STYLE_BRICK ? rng.range(18.0f, 30.0f) : rng.range(60.0f, 110.0f));
+            } else {
+                if (r < 0.25f + tall * 0.5f) style = STYLE_OFFICE;
+                else if (r < 0.7f) style = STYLE_BRICK;
+                else style = STYLE_CONCRETE;
+                if (style == STYLE_OFFICE) h = rng.range(40.0f, 70.0f) + tall * rng.range(30.0f, 110.0f);
+                else if (style == STYLE_BRICK) h = rng.range(14.0f, 26.0f);
+                else h = rng.range(22.0f, 48.0f);
+            }
+            // Slight setback from the sidewalk on some lots for variety.
+            float setback = rng.chance(0.2f) ? 1.5f : 0.0f;
+            float zz0 = row == 0 ? z0 + setback : z0;
+            float zz1 = row == 1 ? z1 - setback : z1;
+            addBuilding(x, zz0, x + w - 0.4f, zz1, h, style, rng.next());
+            x += w;
+        }
+    }
+}
+
+// Central Park: a stone wall with entrances, a loop drive, the lake, rock outcrops,
+// meadows and about a thousand trees.
+void World::buildCentralPark(Rng& rng) {
+    const float inset = ROAD_HALF + SIDEWALK;
+    float x0 = avenueX(PARK_A0) + inset, x1 = avenueX(PARK_A1) - inset;
+    float z0 = streetZ(PARK_S0) + inset, z1 = streetZ(PARK_S1) - inset;
+    float tz = streetZ(TRANSVERSE_S);
+    float tz0 = tz - inset, tz1 = tz + inset;   // the transverse road with its sidewalks
+    // The loop drive: a rounded rectangle with a gentle wiggle, south half and north half joined across the transverse
+    float mx = (x0 + x1) * 0.5f, mz = (z0 + z1) * 0.5f;
+    float rx = (x1 - x0) * 0.5f - 42.0f, rz = (z1 - z0) * 0.5f - 40.0f;
+    for (int i = 0; i < DRIVE_POINTS; ++i) {
+        float t = TWO_PI * i / DRIVE_POINTS;
+        float c = cosf(t), sn = sinf(t);
+        // superellipse (squarish) plus wiggle
+        float k = 0.25f;
+        float px = (c >= 0 ? 1.0f : -1.0f) * powf(absf(c), k * 2.0f) * rx;
+        float pz = (sn >= 0 ? 1.0f : -1.0f) * powf(absf(sn), k * 2.0f) * rz;
+        px += sinf(t * 5.0f + 1.3f) * 9.0f;
+        pz += cosf(t * 4.0f + 0.4f) * 7.0f;
+        parkDrive[i] = Vec2(mx + px, mz + pz);
+    }
+    // The lake, in the north part
+    lakeCenter = Vec2(mx - 30.0f, (tz1 + z1) * 0.5f + 10.0f);
+    lakeRx = 95.0f; lakeRz = 62.0f;
+    // Rock outcrops
+    for (int i = 0; i < 400 && rockCount < 30; ++i) {
+        Vec2 p(rng.range(x0 + 20, x1 - 20), rng.range(z0 + 20, z1 - 20));
+        if (absf(p.z - tz) < inset + 12.0f) continue;
+        Vec2 dl((p.x - lakeCenter.x) / (lakeRx + 15.0f), (p.z - lakeCenter.z) / (lakeRz + 15.0f));
+        if (dl.len() < 1.0f) continue;
+        bool nearDrive = false;
+        for (int k = 0; k < DRIVE_POINTS && !nearDrive; ++k) if ((parkDrive[k] - p).len() < 22.0f) nearDrive = true;
+        if (nearDrive) continue;
+        Rock& r = rocks[rockCount++];
+        r.pos = p; r.radius = rng.range(3.0f, 8.0f); r.height = rng.range(1.2f, 3.5f); r.seed = rng.next();
+    }
+    // Trees everywhere except the drive, the lake, the meadow and the rocks
+    float lawnX0 = mx + 10.0f, lawnX1 = x1 - 60.0f, lawnZ0 = z0 + 70.0f, lawnZ1 = tz0 - 50.0f;   // the Great Lawn
+    for (int i = 0; i < 9000 && treeCount < 1300; ++i) {
+        Vec2 p(rng.range(x0 + 6, x1 - 6), rng.range(z0 + 6, z1 - 6));
+        if (p.z > tz0 - 4.0f && p.z < tz1 + 4.0f) continue;
+        if (p.x > lawnX0 && p.x < lawnX1 && p.z > lawnZ0 && p.z < lawnZ1) continue;
+        Vec2 dl((p.x - lakeCenter.x) / (lakeRx + 6.0f), (p.z - lakeCenter.z) / (lakeRz + 6.0f));
+        if (dl.len() < 1.0f) continue;
+        bool blocked = false;
+        for (int k = 0; k < DRIVE_POINTS && !blocked; ++k) {
+            Vec2 a = parkDrive[k], b = parkDrive[(k + 1) % DRIVE_POINTS];
+            Vec2 ab = b - a;
+            float t = clampf((p - a).dot(ab) / ab.dot(ab), 0.0f, 1.0f);
+            if ((a + ab * t - p).len() < 9.0f) blocked = true;
+        }
+        for (int k = 0; k < rockCount && !blocked; ++k) if ((rocks[k].pos - p).len() < rocks[k].radius + 3.0f) blocked = true;
+        // keep the drive's gates and the paths into the park clear
+        if (absf(p.x - avenueX(5)) < 8.0f && p.z < z0 + 45.0f) blocked = true;
+        if (absf(p.x - avenueX(6)) < 8.0f && p.z > z1 - 45.0f) blocked = true;
+        if (blocked) continue;
+        // clumps: accept more often near other trees
+        if (rng.chance(0.35f)) continue;
+        addTree(p, rng.range(0.9f, 1.5f));
+    }
+    // Low stone wall around the park and along the transverse, with gaps for entrances
+    const float t = 0.5f, gap = 6.0f;
+    auto wallX = [&](float xa, float xb, float z) {   // wall along x at z, gaps at the avenue lines inside
+        float x = xa;
+        while (x < xb) {
+            float next = xb;
+            for (int a = PARK_A0 + 1; a < PARK_A1; ++a) { float g = avenueX(a); if (g - gap > x + 1.0f && g - gap < next) next = g - gap; }
+            addSolid(x, z - t * 0.5f, next, z + t * 0.5f, true);
+            x = next + gap * 2.0f;
+        }
+    };
+    auto wallZ = [&](float za, float zb, float x) {   // wall along z at x, a gap at every other street end
+        float z = za;
+        while (z < zb) {
+            float next = zb;
+            for (int s = PARK_S0 + 1; s < PARK_S1; s += 2) { float g = streetZ(s); if (g - gap > z + 1.0f && g - gap < next) next = g - gap; }
+            addSolid(x - t * 0.5f, z, x + t * 0.5f, next, true);
+            z = next + gap * 2.0f;
+        }
+    };
+    wallX(x0, x1, z0); wallX(x0, x1, z1);
+    wallX(x0, x1, tz0); wallX(x0, x1, tz1);
+    wallZ(z0, tz0, x0); wallZ(tz1, z1, x0); wallZ(z0, tz0, x1); wallZ(tz1, z1, x1);
+    // Lamps along the drive
+    for (int k = 0; k < DRIVE_POINTS; k += 2) {
+        if (lampCount >= MAX_LAMPS) break;
+        Vec2 a = parkDrive[k], b = parkDrive[(k + 1) % DRIVE_POINTS];
+        Vec2 side = (b - a).normalized().right();
+        LampPost& l = lamps[lampCount++];
+        l.pos = a + side * 5.5f;
+        l.heading = dirHeading(side * -1.0f);
+    }
+}
+
+// Collision along the rivers: the water is a no-go zone (low, so you can see across it).
+void World::buildWaterEdges() {
+    float edge = ROAD_HALF + SIDEWALK + 2.0f;
+    float rx0 = avenueX(RIVER_COL) + edge, rx1 = avenueX(RIVER_COL + 1) - edge;
+    float bz = streetZ(BRIDGE_S);
+    addSolid(rx0, minZ() - 60.0f, rx1, bz - BRIDGE_HALF, true);
+    addSolid(rx0, bz + BRIDGE_HALF, rx1, maxZ() + 60.0f, true);
+    // Bridge approach walls between the road's edge and the water on each shore
+    float rb0 = avenueX(RIVER_COL + 1) - edge;
+    addSolid(rb0, minZ() - 60.0f, maxX() + 60.0f, streetZ(BORO_S0) - edge, true);
+    addSolid(rb0, streetZ(BORO_S1) + edge, maxX() + 60.0f, maxZ() + 60.0f, true);
+}
+
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
     interiorCount = 0; precinctInterior = -1; solidCount = 0;
     const float inset = ROAD_HALF + SIDEWALK;
 
-    // Midtown center: buildings get taller near here.
-    Vec2 center(avenueX(AVENUES - 1) * 0.5f, streetZ(STREETS - 1) * 0.4f);
-
-    for (int a = 0; a < AVENUES - 1; ++a) {
+    // Midtown center: buildings get taller near here (around Times Square / 6th Ave).
+    Vec2 center(avenueX(5), streetZ(8));
+    rockCount = 0;
+    for (int a = 0; a < AVENUES - 1; ++a)
         for (int s = 0; s < STREETS - 1; ++s) {
-            float bx0 = avenueX(a) + inset, bx1 = avenueX(a + 1) - inset;
-            float bz0 = streetZ(s) + inset, bz1 = streetZ(s + 1) - inset;
-
-            if (a == parkBlockA && s == parkBlockS) {
-                // Small park: trees, no buildings.
-                for (int i = 0; i < 26 && treeCount < MAX_TREES; ++i) {
-                    Tree& t = trees[treeCount++];
-                    t.pos = Vec2(rng.range(bx0 + 4, bx1 - 4), rng.range(bz0 + 4, bz1 - 4));
-                    t.size = rng.range(0.8f, 1.3f);
-                }
-                continue;
-            }
-
-            float midZ = (bz0 + bz1) * 0.5f;
-            if (a == precinctBlockA && s == precinctBlockS) {
-                // Precinct: a wide, low building on the north half facing the street.
-                float px0 = bx0 + 30.0f, px1 = bx0 + 90.0f;
-                addBuilding(px0, bz0, px1, midZ - 2.0f, 16.0f, STYLE_PRECINCT, rng.next());
-                // Neighbours fill the rest of the block.
-                addBuilding(bx0, bz0, px0 - 1.0f, midZ, 28.0f, STYLE_BRICK, rng.next());
-                addBuilding(px1 + 1.0f, bz0, bx1, midZ, 34.0f, STYLE_CONCRETE, rng.next());
-                addBuilding(bx0, midZ + 1.0f, bx1, bz1, 45.0f, STYLE_OFFICE, rng.next());
-                precinctDrop = Vec2((px0 + px1) * 0.5f, streetZ(s) + CURB_OFFSET);
-                spawnPos = Vec2(px0 - 6.0f, streetZ(s) + LANE_OFFSET);
-                spawnHeading = PI * 0.5f;  // facing east
-                continue;
-            }
-
-            // Two rows of lots (north half and south half), random widths.
-            for (int row = 0; row < 2; ++row) {
-                float z0 = row == 0 ? bz0 : midZ + 0.5f;
-                float z1 = row == 0 ? midZ - 0.5f : bz1;
-                float x = bx0;
-                while (x < bx1 - 6.0f) {
-                    float w = rng.range(16.0f, 34.0f);
-                    if (bx1 - (x + w) < 14.0f) w = bx1 - x;  // absorb a too-small leftover
-                    Vec2 c((x + x + w) * 0.5f, (z0 + z1) * 0.5f);
-                    float dist = (c - center).len();
-                    float tall = clampf(1.0f - dist / 520.0f, 0.0f, 1.0f);
-                    int style;
-                    float r = rng.unit();
-                    if (r < 0.25f + tall * 0.5f) style = STYLE_OFFICE;
-                    else if (r < 0.7f) style = STYLE_BRICK;
-                    else style = STYLE_CONCRETE;
-                    float h;
-                    if (style == STYLE_OFFICE) h = rng.range(40.0f, 70.0f) + tall * rng.range(30.0f, 110.0f);
-                    else if (style == STYLE_BRICK) h = rng.range(14.0f, 26.0f);
-                    else h = rng.range(22.0f, 48.0f);
-                    // Slight setback from the sidewalk on some lots for variety.
-                    float setback = rng.chance(0.2f) ? 1.5f : 0.0f;
-                    float zz0 = row == 0 ? z0 + setback : z0;
-                    float zz1 = row == 1 ? z1 - setback : z1;
-                    addBuilding(x, zz0, x + w - 0.4f, zz1, h, style, rng.next());
-                    x += w;
-                }
-            }
+            BlockType t = blockType(a, s);
+            if (t == BLOCK_CITY || t == BLOCK_BOROUGH) buildBlock(rng, a, s, center);
         }
-    }
+    buildCentralPark(rng);
 
     // ---- Enterable rooms: the precinct lobby, then about every other block gets a shop or a lobby.
     for (int i = 0; i < MAX_BUILDINGS; ++i) buildingInterior[i] = -1;
@@ -231,7 +468,7 @@ void World::generate(uint32_t seed) {
         if (buildings[i].style == STYLE_PRECINCT && makeInterior(i, INT_PRECINCT, rng)) { precinctInterior = interiorCount - 1; break; }
     for (int a = 0; a < AVENUES - 1; ++a)
         for (int s = 0; s < STREETS - 1; ++s) {
-            if (!rng.chance(0.5f)) continue;
+            if (!walkableBlock(a, s) || !rng.chance(0.5f)) continue;
             float bx0 = avenueX(a), bx1 = avenueX(a + 1), bz0 = streetZ(s), bz1 = streetZ(s + 1);
             int cand[32], n = 0;
             for (int i = 0; i < buildingCount && n < 32; ++i) {
@@ -277,88 +514,126 @@ void World::generate(uint32_t seed) {
     }
 
     parkTreeCount = treeCount;
-    // Street trees along the cross streets (not in front of the precinct)
-    for (int st = 0; st < STREETS; ++st) {
-        for (int side = -1; side <= 1; side += 2) {
-            for (float x = minX() + 30.0f; x < maxX() - 20.0f; x += 26.0f) {
-                if (treeCount >= MAX_TREES) break;
-                float xx = fmodf(x, AVENUE_SPACING);
-                if (xx < inset + 6.0f || xx > AVENUE_SPACING - inset - 6.0f) continue;
-                if (st == precinctBlockS && side > 0 && x > avenueX(precinctBlockA) && x < avenueX(precinctBlockA + 1)) continue;
-                if (rng.chance(0.3f)) continue;
-                Tree& t = trees[treeCount++];
-                t.pos = Vec2(x + rng.range(-3.0f, 3.0f), streetZ(st) + side * (ROAD_HALF + 1.3f));
-                t.size = rng.range(0.85f, 1.15f);
+    // Street trees along the cross streets (not on the bridge, not in front of the precinct)
+    for (int st = 0; st < STREETS; ++st)
+        for (int a = 0; a < AVENUES - 1; ++a) {
+            Node n0 = {a, st}, n1 = {a + 1, st};
+            if (!linkExists(n0, n1) || a == RIVER_COL) continue;
+            for (int side = -1; side <= 1; side += 2) {
+                if (st == precinctBlockS && side > 0 && a == precinctBlockA) continue;
+                for (float x = avenueX(a) + inset + 6.0f; x < avenueX(a + 1) - inset - 6.0f; x += 26.0f) {
+                    if (treeCount >= MAX_TREES) break;
+                    if (rng.chance(0.3f)) continue;
+                    addTree(Vec2(x + rng.range(-3.0f, 3.0f), streetZ(st) + side * (ROAD_HALF + 1.3f)), rng.range(0.85f, 1.15f));
+                }
             }
         }
-    }
-    // Steam stacks over manholes near some intersections
-    for (int a = 0; a < AVENUES && ventCount < MAX_VENTS; ++a)
+    // Steam stacks over manholes near some Manhattan intersections
+    for (int a = 0; a <= RIVER_COL && ventCount < MAX_VENTS; ++a)
         for (int st = 0; st < STREETS && ventCount < MAX_VENTS; ++st) {
-            if (!rng.chance(0.28f)) continue;
+            Node n = {a, st};
+            if (!validNode(n) || !rng.chance(0.12f)) continue;
             bool onAvenue = rng.chance(0.5f);
             float d = rng.range(ROAD_HALF + 10.0f, ROAD_HALF + 25.0f) * (rng.chance(0.5f) ? 1.0f : -1.0f);
-            Vec2 p = onAvenue ? Vec2(avenueX(a) + rng.range(-0.6f, 0.6f), streetZ(st) + d) : Vec2(avenueX(a) + d * 2.0f, streetZ(st) + rng.range(-0.6f, 0.6f));
+            Vec2 p = onAvenue ? Vec2(avenueX(a), streetZ(st) + d) : Vec2(avenueX(a) + d * 2.0f, streetZ(st));   // on the center line, between the lanes
             if (p.x < minX() + 3 || p.x > maxX() - 3 || p.z < minZ() + 3 || p.z > maxZ() - 3) continue;
-            if (!onRoad(p)) continue;
+            if (!onRoad(p) || onBridge(p) || inPark(p)) continue;
             steamVents[ventCount++] = p;
         }
 
-    // Lamp posts along every sidewalk, every ~30 m, on both sides of each road.
-    for (int a = 0; a < AVENUES; ++a) {
-        for (float z = minZ() + 20.0f; z < maxZ() - 10.0f; z += 32.0f) {
-            for (int side = -1; side <= 1; side += 2) {
-                if (lampCount >= MAX_LAMPS) break;
-                // Skip lamps standing in an intersection.
-                float zz = fmodf(z, STREET_SPACING);
-                if (zz < inset + 2.0f || zz > STREET_SPACING - inset - 2.0f) continue;
-                LampPost& l = lamps[lampCount++];
-                l.pos = Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z);
-                l.heading = side > 0 ? -PI * 0.5f : PI * 0.5f;  // arm reaches over the road
-            }
+    // Lamp posts along every existing road link, both sides, skipping the intersections.
+    for (int a = 0; a < AVENUES; ++a)
+        for (int st = 0; st < STREETS - 1; ++st) {
+            Node n0 = {a, st}, n1 = {a, st + 1};
+            if (!linkExists(n0, n1)) continue;
+            for (float z = streetZ(st) + inset + 4.0f; z < streetZ(st + 1) - inset - 2.0f; z += 32.0f)
+                for (int side = -1; side <= 1; side += 2) {
+                    if (lampCount >= MAX_LAMPS) break;
+                    LampPost& l = lamps[lampCount++];
+                    l.pos = Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z);
+                    l.heading = side > 0 ? -PI * 0.5f : PI * 0.5f;  // arm reaches over the road
+                }
         }
-    }
-    for (int s = 0; s < STREETS; ++s) {
-        for (float x = minX() + 20.0f; x < maxX() - 10.0f; x += 40.0f) {
-            for (int side = -1; side <= 1; side += 2) {
-                if (lampCount >= MAX_LAMPS) break;
-                float xx = fmodf(x, AVENUE_SPACING);
-                if (xx < inset + 2.0f || xx > AVENUE_SPACING - inset - 2.0f) continue;
-                LampPost& l = lamps[lampCount++];
-                l.pos = Vec2(x, streetZ(s) + side * (ROAD_HALF + 0.8f));
-                l.heading = side > 0 ? 0.0f : PI;
-            }
+    for (int st = 0; st < STREETS; ++st)
+        for (int a = 0; a < AVENUES - 1; ++a) {
+            Node n0 = {a, st}, n1 = {a + 1, st};
+            if (!linkExists(n0, n1) || a == RIVER_COL) continue;   // the bridge carries its own lights
+            for (float x = avenueX(a) + inset + 10.0f; x < avenueX(a + 1) - inset - 2.0f; x += 40.0f)
+                for (int side = -1; side <= 1; side += 2) {
+                    if (lampCount >= MAX_LAMPS) break;
+                    LampPost& l = lamps[lampCount++];
+                    l.pos = Vec2(x, streetZ(st) + side * (ROAD_HALF + 0.8f));
+                    l.heading = side > 0 ? 0.0f : PI;
+                }
         }
-    }
+    buildWaterEdges();
+    buildCells();
+}
+
+// Which avenue gap x lies in: avenueX(a) <= x < avenueX(a+1). -1 / AVENUES-1 outside.
+static int avenueBelow(const World& w, float x) {
+    int a = w.avenueIndexAt(x);
+    if (w.avenueX(a) > x) a--;
+    return a;
 }
 
 bool World::onRoad(const Vec2& p) const {
     if (p.x < -ROAD_HALF || p.x > avenueX(AVENUES - 1) + ROAD_HALF) return false;
     if (p.z < -ROAD_HALF || p.z > streetZ(STREETS - 1) + ROAD_HALF) return false;
-    float ax = fmodf(p.x + ROAD_HALF, AVENUE_SPACING);
-    float sz = fmodf(p.z + ROAD_HALF, STREET_SPACING);
-    return ax <= ROAD_HALF * 2.0f || sz <= ROAD_HALF * 2.0f;
+    int a = avenueIndexAt(p.x);
+    int s = (int)floorf(p.z / STREET_SPACING + 0.5f);
+    if (s < 0) s = 0;
+    if (s >= STREETS) s = STREETS - 1;
+    bool nearAve = absf(p.x - avenueX(a)) <= ROAD_HALF;
+    bool nearSt = absf(p.z - streetZ(s)) <= ROAD_HALF;
+    if (nearAve && nearSt) { Node n = {a, s}; return validNode(n); }
+    if (nearAve) {
+        int s0 = (int)floorf(p.z / STREET_SPACING);
+        Node n0 = {a, s0}, n1 = {a, s0 + 1};
+        return linkExists(n0, n1);
+    }
+    if (nearSt) {
+        int a0 = avenueBelow(*this, p.x);
+        Node n0 = {a0, s}, n1 = {a0 + 1, s};
+        return linkExists(n0, n1);
+    }
+    return false;
 }
 
 Node World::nearestNode(const Vec2& p) const {
     Node n;
-    n.a = (int)floorf(p.x / AVENUE_SPACING + 0.5f);
+    n.a = avenueIndexAt(p.x);
     n.s = (int)floorf(p.z / STREET_SPACING + 0.5f);
-    if (n.a < 0) n.a = 0;
-    if (n.a >= AVENUES) n.a = AVENUES - 1;
     if (n.s < 0) n.s = 0;
     if (n.s >= STREETS) n.s = STREETS - 1;
-    return n;
+    if (validNode(n)) return n;
+    Node best = n;
+    float bestD = 1e30f;
+    for (int da = -3; da <= 3; ++da)
+        for (int ds = -6; ds <= 6; ++ds) {
+            Node m = {n.a + da, n.s + ds};
+            if (!validNode(m)) continue;
+            float d = (nodePos(m) - p).len();
+            if (d < bestD) { bestD = d; best = m; }
+        }
+    return best;
 }
 
 const char* World::avenueName(int a) const {
-    static const char* names[AVENUES] = {"Hudson Ave", "10th Ave", "9th Ave", "8th Ave", "7th Ave", "Broadway"};
+    static const char* names[AVENUES] = {"12th Ave", "11th Ave", "10th Ave", "9th Ave", "8th Ave", "7th Ave", "6th Ave",
+                                         "5th Ave", "Madison Ave", "Lexington Ave", "1st Ave",
+                                         "Front St", "Kent Ave", "Bedford Ave"};
     if (a < 0 || a >= AVENUES) return "?";
     return names[a];
 }
 
+const char* World::avenueName(int a, int s) const {
+    if (a == PARK_A0 && s >= PARK_S0 && s <= PARK_S1) return "Central Park W";
+    return avenueName(a);
+}
+
 void World::streetName(int s, char* out, int outSize) const {
-    int num = 42 - s;
+    int num = 41 + s;
     const char* suffix = "th";
     if (num % 100 < 11 || num % 100 > 13) {
         if (num % 10 == 1) suffix = "st";
@@ -369,10 +644,93 @@ void World::streetName(int s, char* out, int outSize) const {
 }
 
 void World::describeLocation(const Vec2& p, char* out, int outSize) const {
+    if (onBridge(p)) { snprintf(out, outSize, "Kingsbridge"); return; }
+    if (inPark(p)) { snprintf(out, outSize, "Central Park"); return; }
     Node n = nearestNode(p);
     char st[32];
-    streetName(n.s, st, sizeof(st));
-    snprintf(out, outSize, "%s & %s", avenueName(n.a), st);
+    if (n.a > RIVER_COL) {
+        int num = n.s - BORO_S0 + 1;
+        const char* suf = num == 1 ? "st" : num == 2 ? "nd" : num == 3 ? "rd" : "th";
+        snprintf(st, sizeof(st), "N %d%s St", num, suf);
+    } else streetName(n.s, st, sizeof(st));
+    snprintf(out, outSize, "%s & %s", avenueName(n.a, n.s), st);
+}
+
+// ------------------------------------------------------------------ spatial cells
+static const float CELL_ORIGIN_PAD = 80.0f;
+
+int World::cellOf(float x, float z, int* cx, int* cz) const {
+    int ix = (int)floorf((x - (minX() - CELL_ORIGIN_PAD)) / CELL);
+    int iz = (int)floorf((z - (minZ() - CELL_ORIGIN_PAD)) / CELL);
+    if (ix < 0) ix = 0;
+    if (ix >= cellsX) ix = cellsX - 1;
+    if (iz < 0) iz = 0;
+    if (iz >= cellsZ) iz = cellsZ - 1;
+    if (cx) *cx = ix;
+    if (cz) *cz = iz;
+    return iz * cellsX + ix;
+}
+
+void World::buildCells() {
+    free(cellSolidStart); free(cellSolids); free(cellCircleStart); free(cellCircles); free(solidStamp);
+    cellsX = (int)ceilf((maxX() - minX() + CELL_ORIGIN_PAD * 2.0f) / CELL) + 1;
+    cellsZ = (int)ceilf((maxZ() - minZ() + CELL_ORIGIN_PAD * 2.0f) / CELL) + 1;
+    int cells = cellsX * cellsZ;
+    cellSolidStart = (int*)calloc(cells + 1, sizeof(int));
+    cellCircleStart = (int*)calloc(cells + 1, sizeof(int));
+    solidStamp = (uint32_t*)calloc(MAX_SOLIDS, sizeof(uint32_t));
+    stampCounter = 0;
+    // Two passes each: count, then fill (CSR layout).
+    for (int pass = 0; pass < 2; ++pass) {
+        int* cursor = 0;
+        if (pass == 1) {
+            for (int c = 0; c < cells; ++c) cellSolidStart[c + 1] += cellSolidStart[c];
+            cellSolids = (int*)malloc(sizeof(int) * (cellSolidStart[cells] + 1));
+            cursor = (int*)malloc(sizeof(int) * cells);
+            for (int c = 0; c < cells; ++c) cursor[c] = cellSolidStart[c];
+        }
+        for (int i = 0; i < solidCount; ++i) {
+            const Solid& b = solids[i];
+            int x0, z0, x1, z1;
+            cellOf(b.minX, b.minZ, &x0, &z0);
+            cellOf(b.maxX, b.maxZ, &x1, &z1);
+            for (int z = z0; z <= z1; ++z)
+                for (int x = x0; x <= x1; ++x) {
+                    int c = z * cellsX + x;
+                    if (pass == 0) cellSolidStart[c + 1]++;
+                    else cellSolids[cursor[c]++] = i;
+                }
+        }
+        free(cursor);
+    }
+    int circles = treeCount + ventCount;
+    for (int pass = 0; pass < 2; ++pass) {
+        int* cursor = 0;
+        if (pass == 1) {
+            for (int c = 0; c < cells; ++c) cellCircleStart[c + 1] += cellCircleStart[c];
+            cellCircles = (int*)malloc(sizeof(int) * (cellCircleStart[cells] + 1));
+            cursor = (int*)malloc(sizeof(int) * cells);
+            for (int c = 0; c < cells; ++c) cursor[c] = cellCircleStart[c];
+        }
+        for (int i = 0; i < circles; ++i) {
+            Vec2 p = i < treeCount ? trees[i].pos : steamVents[i - treeCount];
+            int c = cellOf(p.x, p.z, 0, 0);   // circles are tiny: queries pad by one meter, see collideCircle
+            if (pass == 0) cellCircleStart[c + 1]++;
+            else cellCircles[cursor[c]++] = i;
+        }
+        free(cursor);
+    }
+}
+
+static void pushOutOfCircle(Vec2& pos, const Vec2& c, float r, Vec2& acc, bool& hit) {
+    Vec2 d = pos - c;
+    float dl = d.len();
+    if (dl < r && dl > 1e-4f) {
+        Vec2 n = d * (1.0f / dl);
+        pos += n * (r - dl);
+        acc += n;
+        hit = true;
+    }
 }
 
 bool World::collideCircle(Vec2& pos, float radius, Vec2* normal) const {
@@ -384,59 +742,56 @@ bool World::collideCircle(Vec2& pos, float radius, Vec2* normal) const {
     if (pos.x > maxX() - radius + edge) { pos.x = maxX() - radius + edge; accumulated += Vec2(-1, 0); hit = true; }
     if (pos.z < minZ() + radius - edge) { pos.z = minZ() + radius - edge; accumulated += Vec2(0, 1); hit = true; }
     if (pos.z > maxZ() - radius + edge) { pos.z = maxZ() - radius + edge; accumulated += Vec2(0, -1); hit = true; }
+    if (!cellSolidStart) return hit;
 
-    for (int i = 0; i < solidCount; ++i) {
-        const Solid& b = solids[i];
-        if (pos.x < b.minX - radius || pos.x > b.maxX + radius) continue;
-        if (pos.z < b.minZ - radius || pos.z > b.maxZ + radius) continue;
-        Vec2 closest(clampf(pos.x, b.minX, b.maxX), clampf(pos.z, b.minZ, b.maxZ));
-        Vec2 d = pos - closest;
-        float dl = d.len();
-        if (dl > 1e-4f) {
-            if (dl < radius) {
-                Vec2 n = d * (1.0f / dl);
-                pos += n * (radius - dl);
-                accumulated += n;
-                hit = true;
+    int x0, z0, x1, z1;
+    cellOf(pos.x - radius - 1.0f, pos.z - radius - 1.0f, &x0, &z0);
+    cellOf(pos.x + radius + 1.0f, pos.z + radius + 1.0f, &x1, &z1);
+    if (++stampCounter == 0) { for (int i = 0; i < MAX_SOLIDS; ++i) solidStamp[i] = 0; stampCounter = 1; }
+    for (int cz = z0; cz <= z1; ++cz)
+        for (int cx = x0; cx <= x1; ++cx) {
+            int c = cz * cellsX + cx;
+            for (int k = cellSolidStart[c]; k < cellSolidStart[c + 1]; ++k) {
+                int i = cellSolids[k];
+                if (solidStamp[i] == stampCounter) continue;
+                solidStamp[i] = stampCounter;
+                const Solid& b = solids[i];
+                if (pos.x < b.minX - radius || pos.x > b.maxX + radius) continue;
+                if (pos.z < b.minZ - radius || pos.z > b.maxZ + radius) continue;
+                Vec2 closest(clampf(pos.x, b.minX, b.maxX), clampf(pos.z, b.minZ, b.maxZ));
+                Vec2 d = pos - closest;
+                float dl = d.len();
+                if (dl > 1e-4f) {
+                    if (dl < radius) {
+                        Vec2 n = d * (1.0f / dl);
+                        pos += n * (radius - dl);
+                        accumulated += n;
+                        hit = true;
+                    }
+                } else {
+                    // Center is inside the box: push out along the shallowest axis.
+                    float dxl = pos.x - b.minX, dxr = b.maxX - pos.x;
+                    float dzt = pos.z - b.minZ, dzb = b.maxZ - pos.z;
+                    float m = minf(minf(dxl, dxr), minf(dzt, dzb));
+                    Vec2 n;
+                    if (m == dxl) { pos.x = b.minX - radius; n = Vec2(-1, 0); }
+                    else if (m == dxr) { pos.x = b.maxX + radius; n = Vec2(1, 0); }
+                    else if (m == dzt) { pos.z = b.minZ - radius; n = Vec2(0, -1); }
+                    else { pos.z = b.maxZ + radius; n = Vec2(0, 1); }
+                    accumulated += n;
+                    hit = true;
+                }
             }
-        } else {
-            // Center is inside the box: push out along the shallowest axis.
-            float dxl = pos.x - b.minX, dxr = b.maxX - pos.x;
-            float dzt = pos.z - b.minZ, dzb = b.maxZ - pos.z;
-            float m = minf(minf(dxl, dxr), minf(dzt, dzb));
-            Vec2 n;
-            if (m == dxl) { pos.x = b.minX - radius; n = Vec2(-1, 0); }
-            else if (m == dxr) { pos.x = b.maxX + radius; n = Vec2(1, 0); }
-            else if (m == dzt) { pos.z = b.minZ - radius; n = Vec2(0, -1); }
-            else { pos.z = b.maxZ + radius; n = Vec2(0, 1); }
-            accumulated += n;
-            hit = true;
+            // Trees and steam stacks (each is listed in exactly one cell)
+            for (int k = cellCircleStart[c]; k < cellCircleStart[c + 1]; ++k) {
+                int i = cellCircles[k];
+                if (i < treeCount) pushOutOfCircle(pos, trees[i].pos, radius + 0.4f, accumulated, hit);
+                else pushOutOfCircle(pos, steamVents[i - treeCount], radius + 0.45f, accumulated, hit);
+            }
         }
-    }
-    // Trees in the park are solid too.
-    for (int i = 0; i < treeCount; ++i) {
-        Vec2 d = pos - trees[i].pos;
-        float r = radius + 0.4f;
-        float dl = d.len();
-        if (dl < r && dl > 1e-4f) {
-            Vec2 n = d * (1.0f / dl);
-            pos += n * (r - dl);
-            accumulated += n;
-            hit = true;
-        }
-    }
-    // Steam stacks in the road
-    for (int i = 0; i < ventCount; ++i) {
-        Vec2 d = pos - steamVents[i];
-        float r = radius + 0.45f;
-        float dl = d.len();
-        if (dl < r && dl > 1e-4f) {
-            Vec2 n = d * (1.0f / dl);
-            pos += n * (r - dl);
-            accumulated += n;
-            hit = true;
-        }
-    }
+    // Rock outcrops in the park
+    if (inPark(pos))
+        for (int i = 0; i < rockCount; ++i) pushOutOfCircle(pos, rocks[i].pos, radius + rocks[i].radius * 0.8f, accumulated, hit);
     if (hit && normal) *normal = accumulated.normalized();
     return hit;
 }
@@ -461,10 +816,33 @@ static bool segmentHitsBox(const Vec2& a, const Vec2& b, float x0, float z0, flo
 }
 
 bool World::lineBlocked(const Vec2& a, const Vec2& b) const {
-    for (int i = 0; i < solidCount; ++i) {
-        const Solid& bd = solids[i];
-        if (bd.low) continue;   // waist-high furniture doesn't block sight
-        if (segmentHitsBox(a, b, bd.minX, bd.minZ, bd.maxX, bd.maxZ)) return true;
+    if (!cellSolidStart) return false;
+    // Walk the cells the segment passes through (grid traversal).
+    int cx, cz, ex, ez;
+    cellOf(a.x, a.z, &cx, &cz);
+    cellOf(b.x, b.z, &ex, &ez);
+    Vec2 d = b - a;
+    int stepX = d.x > 0 ? 1 : -1, stepZ = d.z > 0 ? 1 : -1;
+    float ox = minX() - CELL_ORIGIN_PAD, oz = minZ() - CELL_ORIGIN_PAD;
+    float tMaxX = absf(d.x) < 1e-6f ? 1e30f : ((ox + (cx + (stepX > 0 ? 1 : 0)) * CELL) - a.x) / d.x;
+    float tMaxZ = absf(d.z) < 1e-6f ? 1e30f : ((oz + (cz + (stepZ > 0 ? 1 : 0)) * CELL) - a.z) / d.z;
+    float tDX = absf(d.x) < 1e-6f ? 1e30f : CELL / absf(d.x);
+    float tDZ = absf(d.z) < 1e-6f ? 1e30f : CELL / absf(d.z);
+    if (++stampCounter == 0) { for (int i = 0; i < MAX_SOLIDS; ++i) solidStamp[i] = 0; stampCounter = 1; }
+    for (int guard = 0; guard < 4096; ++guard) {
+        int c = cz * cellsX + cx;
+        for (int k = cellSolidStart[c]; k < cellSolidStart[c + 1]; ++k) {
+            int i = cellSolids[k];
+            if (solidStamp[i] == stampCounter) continue;
+            solidStamp[i] = stampCounter;
+            const Solid& bd = solids[i];
+            if (bd.low) continue;   // waist-high furniture, walls and water don't block sight
+            if (segmentHitsBox(a, b, bd.minX, bd.minZ, bd.maxX, bd.maxZ)) return true;
+        }
+        if (cx == ex && cz == ez) break;
+        if (tMaxX < tMaxZ) { if (tMaxX > 1.0f) break; cx += stepX; tMaxX += tDX; }
+        else { if (tMaxZ > 1.0f) break; cz += stepZ; tMaxZ += tDZ; }
+        if (cx < 0 || cz < 0 || cx >= cellsX || cz >= cellsZ) break;
     }
     return false;
 }

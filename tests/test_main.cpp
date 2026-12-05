@@ -785,6 +785,7 @@ static void testSounds() {
     tap(&Input::triangle);
     run(0.5f);
     G->events.crash = 12.0f;
+    G->events.crashPos = G->playerPos();
     mixer.update(*G);
     G->events.clear();
     static float buf[AudioMixer::RATE * 2];
@@ -865,6 +866,138 @@ static void testRandomSoak() {
            G->mistakes, G->escapes);
 }
 
+// Brute-force versions of the cell-grid queries, to check the grid finds everything.
+static bool bruteOverlap(const World& w, const Vec2& p, float r) {
+    for (int i = 0; i < w.solidCount; ++i) {
+        const Solid& b = w.solids[i];
+        Vec2 c(clampf(p.x, b.minX, b.maxX), clampf(p.z, b.minZ, b.maxZ));
+        if ((p - c).len() < r - 0.01f) return true;
+    }
+    for (int i = 0; i < w.treeCount; ++i) if ((w.trees[i].pos - p).len() < r + 0.4f - 0.01f) return true;
+    return false;
+}
+static bool bruteLine(const World& w, const Vec2& a, const Vec2& b) {
+    for (int k = 0; k <= 400; ++k) {
+        Vec2 p = a + (b - a) * (k / 400.0f);
+        for (int i = 0; i < w.solidCount; ++i) {
+            const Solid& s = w.solids[i];
+            if (!s.low && p.x > s.minX + 0.05f && p.x < s.maxX - 0.05f && p.z > s.minZ + 0.05f && p.z < s.maxZ - 0.05f) return true;
+        }
+    }
+    return false;
+}
+
+static void testOpenWorld() {
+    printf("[open world]\n");
+    startFresh(1);
+    const World& w = G->world;
+    // Road network rules
+    int bridgeLinks = 0, parkLinks = 0, valid = 0, isolated = 0;
+    for (int a = 0; a < World::AVENUES; ++a)
+        for (int s = 0; s < World::STREETS; ++s) {
+            Node n = {a, s};
+            if (!w.validNode(n)) continue;
+            valid++;
+            int links = 0;
+            for (int d = 0; d < 4; ++d) {
+                Node m = n;
+                if (d == 0) m.a++; else if (d == 1) m.a--; else if (d == 2) m.s++; else m.s--;
+                if (!w.linkExists(n, m)) continue;
+                links++;
+                CHECK(w.linkExists(m, n), "links work both ways");
+                if (d == 0 && a == World::RIVER_COL) bridgeLinks++;
+                Vec2 mid = (w.nodePos(n) + w.nodePos(m)) * 0.5f;
+                if (w.inPark(mid)) parkLinks++;
+                CHECK(w.onRoad(mid), "every link is road");
+            }
+            if (links == 0) isolated++;
+        }
+    printf("  %d intersections, %d bridge links, %d roads through the park\n", valid, bridgeLinks, parkLinks);
+    CHECK(valid > 300, "the city grew (Manhattan + Brookfield)");
+    CHECK(bridgeLinks == 1, "the only way over the river is Kingsbridge");
+    CHECK(parkLinks == 0 && isolated == 0, "no roads cut through the park, no dead nodes");
+    {
+        static bool seen[World::AVENUES][World::STREETS];
+        memset(seen, 0, sizeof(seen));
+        static Node stack[World::AVENUES * World::STREETS];
+        int sp = 0, reached = 0;
+        stack[sp++] = w.nearestNode(w.precinctDropoff());
+        seen[stack[0].a][stack[0].s] = true;
+        while (sp) {
+            Node n = stack[--sp];
+            reached++;
+            for (int d = 0; d < 4; ++d) {
+                Node m = n;
+                if (d == 0) m.a++; else if (d == 1) m.a--; else if (d == 2) m.s++; else m.s--;
+                if (!w.linkExists(n, m) || seen[m.a][m.s]) continue;
+                seen[m.a][m.s] = true;
+                stack[sp++] = m;
+            }
+        }
+        CHECK(reached == valid, "every intersection can be driven to");
+    }
+    char loc[64];
+    CHECK(strcmp(w.avenueName(World::PARK_A0, World::PARK_S0 + 3), "Central Park W") == 0, "8th Ave becomes Central Park W");
+    w.describeLocation(w.lakeCenter, loc, sizeof(loc));
+    CHECK(strcmp(loc, "Central Park") == 0, "the lake is in Central Park");
+    w.describeLocation(w.nodePos(Node{World::RIVER_COL + 2, 10}), loc, sizeof(loc));
+    printf("  Brookfield corner: %s\n", loc);
+    CHECK(strstr(loc, "Kent Ave") != 0, "Brookfield has its own street names");
+    CHECK(w.inWater(Vec2(w.avenueX(World::RIVER_COL) + 200.0f, w.streetZ(5))), "the East River is water");
+    Rng r(5);
+    int missed = 0, lineMiss = 0;
+    for (int i = 0; i < 3000; ++i) {
+        Vec2 p(r.range(w.minX(), w.maxX()), r.range(w.minZ(), w.maxZ()));
+        Vec2 q = p;
+        bool hit = w.collideCircle(q, 0.5f, 0);
+        if (bruteOverlap(w, p, 0.5f) && !hit) missed++;
+    }
+    for (int i = 0; i < 300; ++i) {
+        Vec2 a(r.range(w.minX(), w.maxX()), r.range(w.minZ(), w.maxZ()));
+        Vec2 b = a + Vec2(r.range(-300.0f, 300.0f), r.range(-300.0f, 300.0f));
+        if (bruteLine(w, a, b) && !w.lineBlocked(a, b)) lineMiss++;
+    }
+    CHECK(missed == 0, "collision grid finds every obstacle");
+    CHECK(lineMiss == 0, "sight-line grid walk finds every wall");
+
+    // Drive over Kingsbridge to Brookfield
+    float bz = w.streetZ(World::BRIDGE_S);
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v)
+        if (v != G->playerCar && G->vehicles[v].active) { if (G->vehicles[v].driver >= 0) G->peds[G->vehicles[v].driver].active = false; G->vehicles[v].active = false; }
+    tap(&Input::triangle);
+    CHECK(G->playerInCar(), "in the cruiser");
+    Vehicle& car = G->vehicles[G->playerCar];
+    car.reset(car.model, Vec2(w.avenueX(World::RIVER_COL) + 10.0f, bz + World::LANE_OFFSET), PI * 0.5f);
+    float peak = 0.0f, minSpeedUp = 99.0f;
+    held.r2 = 0.8f;
+    for (int i = 0; i < 60 * 40 && car.pos.x < w.avenueX(World::RIVER_COL + 1); ++i) {
+        float err = (bz + World::LANE_OFFSET) - car.pos.z;
+        held.lx = clampf(-err * 0.15f + car.vel.z * 0.08f, -1.0f, 1.0f);
+        run(1.0f / 60.0f);
+        peak = maxf(peak, car.groundY);
+        if (car.groundY > 5.0f && car.slopePitch > 0.02f) minSpeedUp = minf(minSpeedUp, car.speed());
+    }
+    held.r2 = 0; held.lx = 0;
+    printf("  crossed to x=%.0f z=%.0f, deck peak %.1f m, slowest on the climb %.1f m/s, health %.0f\n", car.pos.x, car.pos.z, peak, minSpeedUp, car.health);
+    CHECK(car.pos.x > w.avenueX(World::RIVER_COL + 1) - 5.0f, "drove across the bridge to Brookfield");
+    CHECK(peak > World::DECK_HEIGHT - 1.0f, "the deck rises over the river");
+    CHECK(car.health > 60.0f, "no crashes on the bridge");
+    car.reset(car.model, Vec2(w.avenueX(World::RIVER_COL) - 3.0f, w.streetZ(5) + 30.0f), PI * 0.5f);
+    held.r2 = 1.0f; run(6.0f); held.r2 = 0;
+    CHECK(car.pos.x < w.avenueX(World::RIVER_COL) + World::ROAD_HALF + World::SIDEWALK + 3.0f, "the seawall keeps cars out of the river");
+    car.reset(car.model, w.nodePos(Node{World::RIVER_COL + 2, 12}) + Vec2(20.0f, World::LANE_OFFSET), PI * 0.5f);
+    run(25.0f);
+    int near = 0;
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v)
+        if (v != G->playerCar && G->vehicles[v].active && (G->vehicles[v].pos - car.pos).len() < 340.0f) {
+            near++;
+            CHECK(!w.inWater(G->vehicles[v].pos), "no traffic in the water");
+        }
+    printf("  %d cars around Brookfield\n", near);
+    CHECK(near >= 6, "traffic follows the player across the river");
+}
+
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -887,6 +1020,7 @@ int main() {
     testInteriors();
     testHaptics();
     testSounds();
+    testOpenWorld();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

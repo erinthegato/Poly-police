@@ -45,7 +45,7 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
                     p.stateTimer = 0.0f;
                     p.vel = vehicles[v].vel * 0.75f + n * (1.5f + closing * 0.2f);
                     p.fallDir = p.vel.normalized();
-                    events.crash = maxf(events.crash, closing * 0.5f);
+                    if (closing * 0.5f > events.crash) { events.crash = closing * 0.5f; events.crashPos = p.pos; }
                     if (p.isPlayer) say("*You're hit by a car!*");
                 }
             }
@@ -229,12 +229,25 @@ Vec2 Game::loopPoint(const Ped& p, float pos) const {
 }
 
 void Game::attachToSidewalk(Ped& p) {
-    int a = (int)floorf(p.pos.x / World::AVENUE_SPACING);
+    int a = world.avenueIndexAt(p.pos.x);
+    if (world.avenueX(a) > p.pos.x) a--;
     int s = (int)floorf(p.pos.z / World::STREET_SPACING);
     if (a < 0) a = 0;
     if (a > World::AVENUES - 2) a = World::AVENUES - 2;
     if (s < 0) s = 0;
     if (s > World::STREETS - 2) s = World::STREETS - 2;
+    if (!world.walkableBlock(a, s)) {
+        // In the park or by the water: use the closest block that has sidewalks.
+        float best = 1e30f; int ba = a, bs = s;
+        for (int da = -2; da <= 2; ++da)
+            for (int ds = -2; ds <= 2; ++ds) {
+                if (!world.walkableBlock(a + da, s + ds)) continue;
+                Vec2 c((world.avenueX(a + da) + world.avenueX(a + da + 1)) * 0.5f, (world.streetZ(s + ds) + world.streetZ(s + ds + 1)) * 0.5f);
+                float d = (c - p.pos).lenSq();
+                if (d < best) { best = d; ba = a + da; bs = s + ds; }
+            }
+        a = ba; s = bs;
+    }
     p.blockA = a; p.blockS = s;
     if (p.loopInset < 8.0f) p.loopInset = rng.range(8.7f, 10.2f);
     float x0, z0, x1, z1;
@@ -282,7 +295,8 @@ void Game::manageAmbientPeds() {
     if (count >= AMBIENT_PEDS) return;
     // Spawn on a block 40-150 m away (a few per frame at most).
     for (int tries = 0; tries < 6; ++tries) {
-        int a = rng.rangeInt(0, World::AVENUES - 2), s = rng.rangeInt(0, World::STREETS - 2);
+        int a = world.avenueIndexAt(me.x) + rng.rangeInt(-2, 1), s = (int)floorf(me.z / World::STREET_SPACING) + rng.rangeInt(-3, 2);
+        if (!world.walkableBlock(a, s)) continue;
         Vec2 c((world.avenueX(a) + world.avenueX(a + 1)) * 0.5f, (world.streetZ(s) + world.streetZ(s + 1)) * 0.5f);
         float d = (c - me).len();
         if (d < 40.0f || d > 160.0f) continue;
@@ -413,7 +427,7 @@ void Game::updateAmbientPed(int i, float dt) {
             float gapZ = 2.0f * p.loopInset, gapX = 2.0f * p.loopInset;
             if (crossStreet) { ns += north ? -1 : 1; dest.z += north ? -gapZ : gapZ; }
             else { na += west ? -1 : 1; dest.x += west ? -gapX : gapX; }
-            if (na < 0 || na > World::AVENUES - 2 || ns < 0 || ns > World::STREETS - 2) continue;
+            if (!world.walkableBlock(na, ns)) continue;
             p.target = dest;
             p.state = PED_WAIT_CROSS;
             p.stateTimer = 0.0f;

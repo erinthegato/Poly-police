@@ -82,31 +82,64 @@ struct LampPost { Vec2 pos; float heading; };
 // One intersection of an avenue and a street.
 struct Node { int a, s; };  // avenue index, street index
 
+// What fills the space between four intersections.
+enum BlockType { BLOCK_CITY = 0, BLOCK_PARK, BLOCK_RIVER, BLOCK_WATER, BLOCK_BOROUGH };
+
 class World {
 public:
-    static const int AVENUES = 6;
-    static const int STREETS = 10;
-    static const int MAX_BUILDINGS = 512;
-    static const int MAX_TREES = 320;
-    static const int MAX_VENTS = 24;
-    static const int MAX_LAMPS = 256;
-    static const int MAX_INTERIORS = 20;
-    static const int MAX_SOLIDS = MAX_BUILDINGS + MAX_INTERIORS * (8 + Interior::MAX_PROPS);
+    // Manhattan: avenues 0-10 (12th Ave in the west .. 1st Ave by the East River).
+    // The block column between avenues 10 and 11 is the East River; avenues 11-13 are
+    // Brookfield, the borough across the Kingsbridge. Streets run 41st (s=0) .. 70th (s=29).
+    static const int AVENUES = 14;
+    static const int STREETS = 30;
+    static const int RIVER_COL = 10;           // blocks (10, s) are river
+    static const int BRIDGE_S = 12;            // the Kingsbridge carries this street over the river
+    static const int PARK_A0 = 4, PARK_A1 = 7; // Central Park: blocks a in [4,7) ...
+    static const int PARK_S0 = 18, PARK_S1 = 28;  // ... and s in [18,28) (59th to 69th St)
+    static const int TRANSVERSE_S = 23;        // one street cuts across the park
+    static const int BORO_S0 = 8, BORO_S1 = 16;   // Brookfield's streets
+    static const int MAX_BUILDINGS = 4096;
+    static const int MAX_TREES = 3800;
+    static const int MAX_VENTS = 64;
+    static const int MAX_LAMPS = 4400;
+    static const int MAX_INTERIORS = 32;
+    static const int MAX_ROCKS = 48;
+    static const int MAX_SOLIDS = MAX_BUILDINGS + MAX_INTERIORS * (8 + Interior::MAX_PROPS) + 600;
 
     static constexpr float AVENUE_SPACING = 160.0f;  // meters between avenues (x)
     static constexpr float STREET_SPACING = 80.0f;   // meters between streets (z)
+    static constexpr float RIVER_WIDTH = 520.0f;     // avenue 10 to avenue 11 (across the river)
     static constexpr float ROAD_HALF = 7.0f;         // half width of asphalt
     static constexpr float SIDEWALK = 4.0f;          // sidewalk width
     static constexpr float LANE_OFFSET = 2.6f;       // center of driving lane from road center
     static constexpr float CURB_OFFSET = 5.4f;       // where pulled-over cars stop
+    static constexpr float DECK_HEIGHT = 18.0f;      // Kingsbridge roadway above the water line
+    static constexpr float BRIDGE_HALF = 10.5f;      // half width of the bridge deck (road + walkways)
 
     World();
     void generate(uint32_t seed);
 
-    float avenueX(int a) const { return a * AVENUE_SPACING; }
+    float avenueX(int a) const {
+        return a <= RIVER_COL ? a * AVENUE_SPACING : RIVER_COL * AVENUE_SPACING + RIVER_WIDTH + (a - RIVER_COL - 1) * AVENUE_SPACING;
+    }
     float streetZ(int s) const { return s * STREET_SPACING; }
     Vec2 nodePos(const Node& n) const { return Vec2(avenueX(n.a), streetZ(n.s)); }
-    bool validNode(const Node& n) const { return n.a >= 0 && n.a < AVENUES && n.s >= 0 && n.s < STREETS; }
+    // Intersections that exist (none inside the park, the river, or off the borough's edges).
+    bool validNode(const Node& n) const;
+    // Whether a road runs between two neighboring intersections.
+    bool linkExists(const Node& a, const Node& b) const;
+    BlockType blockType(int a, int s) const;
+    bool inPark(const Vec2& p) const;
+    bool inWater(const Vec2& p) const;   // river or bay (not the bridge)
+    bool onBridge(const Vec2& p) const;
+    // Height of the ground or road surface under a point (the bridge deck rises over the river).
+    float groundHeight(const Vec2& p) const;
+    // Slope of the ground along a direction (rise per meter), for cars climbing the bridge.
+    float slopeAlong(const Vec2& p, const Vec2& dir) const;
+    // A random intersection with a road leaving it, minD..maxD from a point (false if none found).
+    bool randomNodeNear(Rng& rng, const Vec2& p, float minD, float maxD, Node* out, Node* neighbor) const;
+    // A block where people walk (city or borough), for ambient pedestrians.
+    bool walkableBlock(int a, int s) const;
 
     float minX() const { return -ROAD_HALF - SIDEWALK; }
     float maxX() const { return avenueX(AVENUES - 1) + ROAD_HALF + SIDEWALK; }
@@ -115,11 +148,14 @@ public:
 
     // True if the point is on asphalt (not sidewalk or inside a block).
     bool onRoad(const Vec2& p) const;
-    // Finds the closest intersection to a point.
+    // Finds the closest existing intersection to a point.
     Node nearestNode(const Vec2& p) const;
+    // Which avenue / street index a coordinate is closest to (no validity check).
+    int avenueIndexAt(float x) const;
     // Name of the closest cross streets, e.g. "5th Ave & W 34th St".
     void describeLocation(const Vec2& p, char* out, int outSize) const;
     const char* avenueName(int a) const;
+    const char* avenueName(int a, int s) const;   // "Central Park W" along the park
     void streetName(int s, char* out, int outSize) const;
 
     // Pushes a circle out of buildings and the map edge.
@@ -153,13 +189,33 @@ public:
     Solid solids[MAX_SOLIDS];    // everything that blocks movement and sight
     int solidCount;
     int buildingInterior[MAX_BUILDINGS];   // room inside each building, or -1
-    int parkTreeCount;            // trees [0, parkTreeCount) are in the park; the rest line the streets
+    int parkTreeCount;            // trees [0, parkTreeCount) are in parks; the rest line the streets
+    struct Rock { Vec2 pos; float radius, height; uint32_t seed; };
+    Rock rocks[MAX_ROCKS];        // Central Park's rock outcrops
+    int rockCount;
+    // Central Park layout: the lake and the loop drive (a closed path of points)
+    Vec2 lakeCenter; float lakeRx, lakeRz;
+    static const int DRIVE_POINTS = 40;
+    Vec2 parkDrive[DRIVE_POINTS];
+
+    // Spatial lookup: 40 m cells listing the solids and round obstacles (trees, steam stacks) in them
+    static constexpr float CELL = 40.0f;
+    int cellsX, cellsZ;
+    int* cellSolidStart; int* cellSolids;     // CSR lists
+    int* cellCircleStart; int* cellCircles;   // circle index: < treeCount = tree, else steam vent
+    mutable uint32_t* solidStamp; mutable uint32_t stampCounter;
+    void buildCells();
+    int cellOf(float x, float z, int* cx, int* cz) const;
     int parkBlockA, parkBlockS;      // the block that is a small park
     int precinctBlockA, precinctBlockS;
 
 private:
     void addBuilding(float x0, float z0, float x1, float z1, float h, int style, uint32_t seed);
     void addSolid(float x0, float z0, float x1, float z1, bool low = false);
+    void addTree(const Vec2& p, float size);
+    void buildBlock(Rng& rng, int a, int s, const Vec2& center);
+    void buildCentralPark(Rng& rng);
+    void buildWaterEdges();
     bool makeInterior(int building, int type, Rng& rng);
     void furnish(Interior& r, Rng& rng);
     Vec2 precinctDrop;

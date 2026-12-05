@@ -1,7 +1,8 @@
 # Poly Police
 
 A first-person police simulator for the **PlayStation 3** (homebrew, PSL1GHT), set in
-Hudson City, a fictional New York. You patrol Midtown in your cruiser: run radar, pull
+Hudson City, a fictional New York. You patrol Manhattan from 41st to 70th Street, Central Park
+and, over the Kingsbridge, the low brick streets of Brookfield. In your cruiser you run radar, pull
 cars over, question drivers, run IDs and plates through dispatch, write tickets, make arrests,
 chase suspects (in the car and on foot), and book them at the 27th Precinct.
 
@@ -9,7 +10,21 @@ Everything you see is generated in code: cars, people, buildings, rooms, the cit
 files). The sound effects and the soundtrack were made with ElevenLabs (`assets/`).
 
 > **Status:** core gameplay, AI, enterable buildings, 11 vehicle types, high-poly people,
-> rumble, sound effects and a soundtrack are done. The open world comes next (see Roadmap).
+> rumble, sound effects, a soundtrack and the open world are done (see Roadmap).
+
+## The city
+
+- **Manhattan**: 11 avenues (12th Ave to 1st Ave) and 30 streets (41st to 70th). Midtown towers
+  around 6th Ave, pre-war apartment houses facing the park, warehouses along the Hudson.
+- **Central Park**: 8th Ave turns into Central Park W. Stone walls with gates, a loop drive,
+  the lake, rock outcrops, the Great Lawn and about a thousand trees. 65th St cuts across it.
+- **Kingsbridge**: the only way over the East River. The deck climbs to 18 m between two
+  stone towers; cars slow down on the climb and roll faster coming down.
+- **Brookfield**: across the river. Front St, Kent Ave and Bedford Ave, low brick walk-ups and
+  rowhouses, a waterfront promenade.
+
+Only the blocks around you are built in full detail. A second PPU thread builds them as you
+drive and the far blocks are freed; everything further out is drawn as a light version.
 
 ## Install on your PS3
 
@@ -135,5 +150,6 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] High-poly GTA IV-style people (~9,400 triangles up close, light version far away):
       sculpted faces, fingers, 9 outfits, 7 hair styles, 4 kinds of shoes, male and female
 - [x] DualShock 3 rumble, recorded sound effects, a soundtrack that follows the action
-- [ ] Open world: more of Manhattan (avenues, bridges, Central Park, boroughs), streaming
+- [x] Open world: 41st-70th St across 11 avenues, Central Park, the Kingsbridge over the East River,
+      Brookfield; detailed blocks stream in on a worker thread, far blocks use a light version
 - [ ] Night shifts, weather, more callout types, partner officer

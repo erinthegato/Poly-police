@@ -209,9 +209,10 @@ struct GameEvents {
     int cuffs;
     int tackles;
     float crash;         // biggest crash impact this frame
+    Vec2 crashPos;       // ...and where it happened (for sound distance)
     int honks;           // AI drivers honking
     float honkDistance;  // distance of the closest honk
-    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; }
+    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
 
 class Game {

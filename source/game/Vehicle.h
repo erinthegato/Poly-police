@@ -60,6 +60,7 @@ struct Vehicle {
     float rollVel, pitchVel;    // suspension spring velocities
     float accelLong, accelLat;  // measured g-forces (m/s^2), used for weight transfer and camera sway
     float bounce, bounceVel;    // vertical body motion
+    float groundY, slopePitch;  // height of the road under the car and its uphill tilt (bridge ramps)
     float health;      // 0..100, at 0 the car is disabled
     float rpm;         // 0..1 engine sound
     float skid;        // 0..1 tire screech amount

@@ -85,15 +85,18 @@ void main
     } else if (mat > 228.0f && mat < 232.0f) {   // skin
         base *= flash.rgb;
         params.xyz = float3(0.22f, 18.0f, 0.0f);
+        if (flash.w > 1.5f) surface = 4.0f;       // person standing in a room: room lighting
     } else if (mat > 238.0f && mat < 242.0f) {   // car paint
         base *= tint.rgb;
         params.xyz = float3(0.55f, 40.0f, 0.45f);
     } else if (mat > 242.5f && mat < 246.0f) {   // cloth: matte
         base *= tint.rgb;
         params.xyz = float3(0.06f, 8.0f, 0.0f);
+        if (flash.w > 1.5f) surface = 4.0f;
     } else if (mat > 246.0f && mat < 250.0f) {   // hair: soft sheen
         base *= tint.rgb;
         params.xyz = float3(0.12f, 10.0f, 0.0f);
+        if (flash.w > 1.5f) surface = 4.0f;
     }
     oBase = float4(base, alpha);
     oEmissive = float4(emissive, surface);

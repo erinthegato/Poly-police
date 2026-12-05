@@ -208,9 +208,18 @@ void AudioMixer::update(const Game& g) {
     // One-shots from game events: recorded sounds when the bank has them, synthesized otherwise
     bool rec = bank != 0;
     if (g.events.crash > 3.0f) {
-        float k = clampf(g.events.crash / 18.0f, 0.2f, 1.0f);
-        if (rec && bank->has(SND_CRASH)) play(SND_CRASH, 0.35f + k * 0.65f, 0.92f + rnd() * 0.08f);
-        else crashEnv = maxf(crashEnv, k);
+        // Louder up close, quieter (and a little duller) far away, panned to where it happened
+        Vec2 to = g.events.crashPos - listener;
+        float dist = to.len();
+        float fall = clampf(1.0f - dist / 140.0f, 0.0f, 1.0f);
+        fall *= fall;
+        float k = clampf(g.events.crash / 18.0f, 0.2f, 1.0f) * maxf(fall, dist < 1.0f ? 1.0f : 0.0f);
+        float pan = 0.0f;
+        if (dist > 2.0f) pan = clampf(to.normalized().dot(headingDir(g.camYaw).right()), -1.0f, 1.0f);
+        if (k > 0.02f) {
+            if (rec && bank->has(SND_CRASH)) play(SND_CRASH, 0.35f * fall + k * 0.65f, (0.92f + rnd() * 0.08f) * (1.0f - 0.12f * (1.0f - fall)), pan);
+            else crashEnv = maxf(crashEnv, k);
+        }
     }
     if (g.events.doorSlams > 0) {
         if (rec && bank->has(SND_DOOR)) play(SND_DOOR, inCar ? 0.6f : 0.8f, 0.95f + rnd() * 0.05f);

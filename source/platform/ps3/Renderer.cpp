@@ -53,8 +53,15 @@ static u32* fontTexture;
 static u32 fontTextureOffset;
 
 // Meshes in RSX memory
-struct GpuMesh { u32 vertexOffset; u32 indexOffset; u32 indexCount; };
+struct GpuMesh { u32 vertexOffset; u32 indexOffset; u32 indexCount; void* vptr; void* iptr; };
 static GpuMesh gpuMeshes[MeshLibrary::MESH_COUNT];
+// Retired streamed meshes: the GPU may still read them for a frame or two, so free later.
+struct Retired { void* vptr; void* iptr; u32 frame; };
+static Retired retired[512];
+static int retiredCount = 0;
+static u32 frameNumber = 0;
+int boundMeshId();
+void resetBoundMesh();
 
 // HUD vertices (double buffered so the CPU never writes what the GPU is reading)
 static HudVertex* hudVerts[2];
@@ -212,16 +219,38 @@ bool Renderer::init() {
     return true;
 }
 
-void Renderer::upload(const MeshLibrary& lib) {
-    for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {
-        const MeshData& m = lib.get(i);
-        GpuMesh& g = gpuMeshes[i];
-        g.indexCount = 0;
-        if (m.vertexCount == 0 || m.indexCount == 0) continue;
-        if (!rsxCopy(m.vertices, sizeof(Vertex) * m.vertexCount, &g.vertexOffset)) { printf("out of RSX memory\n"); continue; }
-        if (!rsxCopy(m.indices, sizeof(uint16_t) * m.indexCount, &g.indexOffset)) { printf("out of RSX memory\n"); continue; }
-        g.indexCount = m.indexCount;
+bool Renderer::uploadMesh(const MeshLibrary& lib, int i) {
+    const MeshData& m = lib.get(i);
+    GpuMesh& g = gpuMeshes[i];
+    g.indexCount = 0;
+    g.vptr = g.iptr = NULL;
+    if (m.vertexCount == 0 || m.indexCount == 0 || !m.vertices) return true;
+    g.vptr = rsxCopy(m.vertices, sizeof(Vertex) * m.vertexCount, &g.vertexOffset);
+    if (!g.vptr) { printf("out of RSX memory\n"); return false; }
+    g.iptr = rsxCopy(m.indices, sizeof(uint16_t) * m.indexCount, &g.indexOffset);
+    if (!g.iptr) { rsxFree(g.vptr); g.vptr = NULL; printf("out of RSX memory\n"); return false; }
+    g.indexCount = m.indexCount;
+    if (boundMeshId() == i) resetBoundMesh();
+    return true;
+}
+
+void Renderer::retireMesh(int i) {
+    GpuMesh& g = gpuMeshes[i];
+    if (g.vptr || g.iptr) {
+        if (retiredCount < 512) {
+            retired[retiredCount].vptr = g.vptr;
+            retired[retiredCount].iptr = g.iptr;
+            retired[retiredCount].frame = frameNumber;
+            retiredCount++;
+        }   // (a full list leaks rather than risk freeing memory the GPU is reading)
     }
+    g.vptr = g.iptr = NULL;
+    g.indexCount = 0;
+    if (boundMeshId() == i) resetBoundMesh();
+}
+
+void Renderer::upload(const MeshLibrary& lib) {
+    for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) uploadMesh(lib, i);
 }
 
 float Renderer::aspect() const { return displayAspect; }
@@ -269,6 +298,8 @@ static void setWorldPrograms(const Scene& s) {
 }
 
 static int boundMesh = -1;
+int boundMeshId() { return boundMesh; }
+void resetBoundMesh() { boundMesh = -1; }
 
 static void drawItem(const DrawItem& it, const Mat4& viewProj) {
     const GpuMesh& g = gpuMeshes[it.mesh];
@@ -406,6 +437,16 @@ void Renderer::flip() {
     currentFb ^= 1;
     setRenderTarget(currentFb);
     firstFlip = false;
+    // Free streamed meshes the GPU finished with (each flip waits for the one before it).
+    frameNumber++;
+    int keep = 0;
+    for (int i = 0; i < retiredCount; ++i) {
+        if (frameNumber - retired[i].frame >= 3) {
+            if (retired[i].vptr) rsxFree(retired[i].vptr);
+            if (retired[i].iptr) rsxFree(retired[i].iptr);
+        } else retired[keep++] = retired[i];
+    }
+    retiredCount = keep;
 }
 
 void Renderer::shutdown() {

@@ -33,6 +33,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     rollVel = pitchVel = 0;
     accelLong = accelLat = 0;
     bounce = bounceVel = 0;
+    groundY = slopePitch = 0;
     health = 100.0f;
     rpm = 0; skid = 0;
     color[0] = color[1] = color[2] = 200;
@@ -77,6 +78,12 @@ void Vehicle::update(float dt, const World& world) {
     float power = health > 25.0f ? 1.0f : (health > 0.0f ? 0.45f : 0.0f);
     float throttle = clampf(controls.throttle, 0, 1) * power;
     float brake = clampf(controls.brake, 0, 1);
+
+    // Gravity on ramps: rolls back uphill, speeds up downhill.
+    float slope = world.slopeAlong(pos, forward());
+    vel -= forward() * (9.81f * slope * dt);
+    groundY = world.groundHeight(pos);
+    slopePitch = atanf(slope);
 
     // Steering: slower at high speed for stability.
     float spd = vel.len();

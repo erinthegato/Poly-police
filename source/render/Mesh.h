@@ -139,13 +139,33 @@ public:
     static const int MESH_PED0 = MESH_FIXED_COUNT;
     static const int MESH_ROOM0 = MESH_PED0 + PP_COUNT * 2;          // one mesh per enterable room
     static const int MESH_CHUNK0 = MESH_ROOM0 + World::MAX_INTERIORS;
-    static const int MESH_OUTSKIRTS = MESH_CHUNK0 + CHUNK_COUNT;
+    static const int MESH_LOD0 = MESH_CHUNK0 + CHUNK_COUNT;          // far version of every chunk (always loaded)
+    static const int MESH_OUTSKIRTS = MESH_LOD0 + CHUNK_COUNT;
     static const int MESH_COUNT = MESH_OUTSKIRTS + 1;
 
     MeshLibrary();
     ~MeshLibrary();
-    // Builds every mesh on the CPU (call once at startup).
+    // Builds every mesh on the CPU (call once at startup). Detailed chunks are not built
+    // here: they stream in around the player (see below).
     void build(const World& world);
+
+    // ---- Streaming. Detailed chunks exist only near the player; far away the LOD mesh is drawn.
+    enum ChunkState { CH_EMPTY = 0, CH_BUILDING, CH_READY, CH_ON_GPU };
+    static constexpr float BUILD_RADIUS = 470.0f;   // build detail for chunks closer than this
+    static constexpr float EVICT_RADIUS = 640.0f;   // and free it beyond this
+    static constexpr float DETAIL_DRAW = 440.0f;    // draw detail inside this, the LOD outside
+    volatile int chunkState[CHUNK_COUNT];
+    bool gpuManaged;                                // PS3: chunks are drawable only once uploaded
+    static float chunkDistance(const World& w, int c, const Vec2& p);
+    void buildChunk(const World& world, int c);     // CPU build (safe on a worker thread)
+    int nextChunkToBuild(const World& world, const Vec2& p) const;
+    int chunksToEvict(const World& world, const Vec2& p, int* out, int maxOut) const;
+    void dropChunk(int c);                          // frees the CPU copy and marks it empty
+    void releaseChunkCpu(int c);                    // after upload: keep counts and bounds only
+    int streamSync(const World& world, const Vec2& p, int maxBuilds);   // PC / loading screen
+    bool detailDrawable(int c) const;
+    int residentChunkBytes() const;
+    static bool isChunkMesh(int id) { return id >= MESH_CHUNK0 && id < MESH_LOD0; }
     const MeshData& get(int id) const { return meshes[id]; }
     MeshData& edit(int id) { return meshes[id]; }
     int chunkMesh(int cx, int cz) const { return MESH_CHUNK0 + cz * CHUNKS_X + cx; }
@@ -164,6 +184,9 @@ private:
     void alloc(int id, int maxVerts, int maxIndices);
     static void weld(MeshData& m);
 };
+
+// Area covered by chunk (a, s) (intersection-centered; the edge chunks reach out over the outskirts).
+void chunkRect(const World& w, int a, int s, float* x0, float* z0, float* x1, float* z1);
 
 // Car proportions shared with the renderer (wheel placement).
 struct CarShape {
