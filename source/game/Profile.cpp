@@ -65,6 +65,8 @@ void Profile::generate(Rng& rng, float crimeLevel) {
     speeding = rng.chance(0.15f + c * 0.4f) ? rng.range(3.0f, 12.0f) : 0.0f;
 
     clocked = 0.0f;
+    assault = false;
+    statementTaken = false;
     ranRedLight = false;
     idChecked = idRan = plateRan = breathTested = searched = false;
 }
@@ -78,12 +80,13 @@ bool Profile::hasProbableCause() const {
     if (breathTested && bac >= 0.08f) return true;
     if (searched && (contraband == ITEM_DRUGS || contraband == ITEM_GUN || contraband == ITEM_STOLEN_GOODS)) return true;
     if (plateRan && vehicleStolen) return true;
+    if (statementTaken && assault) return true;
     return false;
 }
 
 bool Profile::isGuilty() const {
     return warrant != WARRANT_NONE || license == LICENSE_SUSPENDED || license == LICENSE_NONE ||
-           bac >= 0.08f || contraband >= ITEM_DRUGS || vehicleStolen;
+           bac >= 0.08f || contraband >= ITEM_DRUGS || vehicleStolen || assault;
 }
 
 bool Profile::hasCitableOffense() const {

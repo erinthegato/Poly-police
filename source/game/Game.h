@@ -156,7 +156,7 @@ enum MenuAction {
     ACT_CITE, ACT_ARREST, ACT_WARN, ACT_CLOSE,
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
-    ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT
+    ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -175,7 +175,8 @@ struct Notice {
     int kind;        // 0 = info, 1 = dispatch radio, 2 = good, 3 = bad, 4 = dialogue
 };
 
-enum CalloutType { CALLOUT_NONE = 0, CALLOUT_DUI, CALLOUT_STOLEN, CALLOUT_WANTED, CALLOUT_TYPES };
+enum CalloutType { CALLOUT_NONE = 0, CALLOUT_DUI, CALLOUT_STOLEN, CALLOUT_WANTED,
+                   CALLOUT_SHOTS, CALLOUT_BURGLARY, CALLOUT_CRASH, CALLOUT_DOMESTIC, CALLOUT_TYPES };
 enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
 
 // ---------------------------------------------------------------- CAD (in-car computer)
@@ -292,6 +293,12 @@ public:
     float calloutTimer, nextCalloutIn;
     int calloutVehicle, calloutPed;
     bool calloutSpotted;
+    int calloutWitness;          // victim / witness who can give a statement (-1 none)
+    bool witnessTalked;
+    int calloutRoom;             // burglary: the shop being broken into
+    int calloutExtra[3];         // bystanders, the second wreck, ...
+    bool emsRequested;
+    float emsTimer;
 
     bool cullFlip;               // graphics option: flip which triangle side is culled
     Haptics haptics;             // controller rumble, updated once per frame
@@ -322,6 +329,9 @@ public:
     bool lateNight() const { int m = gameMinutes() % 1440; return m >= 22 * 60 || m < 5 * 60; }
     void startShift(int minutesOfDay);   // jump the clock to a shift start (e.g. 22:00)
     void updateWeather(float dt);
+    void offerCallout(int forceType = 0);   // 0 = pick by chance
+    void startCallout();
+    void resolveStop(int action);
     float timeOffsetMinutes;
     Weather weather;
     void addCadLog(int kind, const char* fmt, ...);
@@ -411,12 +421,9 @@ private:
     void rebuildStopMenu();
     void handleMenu();
     void doAction(int action);
-    void resolveStop(int action);
     void bookSuspect();
     void updateFootChase(float dt);
     void updateCallouts(float dt);
-    void offerCallout();
-    void startCallout();
     void endCallout(const char* reason);
     int findTargetAhead() const;
     int stopTargetPed() const;

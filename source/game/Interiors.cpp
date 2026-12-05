@@ -14,7 +14,8 @@ void Game::manageInteriors(float dt) {
         for (int k = 0; k < room.staffCount; ++k) {
             int& pi = staffPed[r][k];
             if (pi >= 0 && (!peds[pi].active || peds[pi].interior != r)) pi = -1;
-            if (pi < 0 && dist < 70.0f) {
+            bool brokenInto = calloutState == CO_ACTIVE && calloutType == CALLOUT_BURGLARY && calloutRoom == r;   // closed for the night
+            if (pi < 0 && dist < 70.0f && !brokenInto) {
                 pi = spawnPed(room.staffPos[k], room.staffHeading[k], 0.0f);
                 if (pi >= 0) {
                     Ped& p = peds[pi];

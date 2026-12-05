@@ -1062,6 +1062,90 @@ static void testWeatherAndShifts() {
     G->weather.mode = 1 + WX_CLEAR; G->weather.wetness = 0; G->weather.rain = 0; G->updateWeather(0.0f);
 }
 
+// Start a callout of one type, accepted from the radio.
+static void forceCallout(int type) {
+    if (G->playerInCar()) tap(&Input::triangle);   // on foot
+    G->offerCallout(type);
+    G->startCallout();
+    run(0.2f);
+}
+
+static void testNewCallouts() {
+    printf("[new callouts]\n");
+    // ---- Domestic: the statement decides whether there's cause to arrest
+    for (int k = 0; k < 2; ++k) {
+        startFresh(20 + k);
+        forceCallout(CALLOUT_DOMESTIC);
+        CHECK(G->calloutState == CO_ACTIVE && G->calloutPed >= 0 && G->calloutWitness >= 0, "domestic: two parties on scene");
+        Ped& s = G->peds[G->calloutPed];
+        s.profile.assault = k == 0;
+        walkPlayerTo(s.pos + Vec2(-6.0f, 0.0f));
+        run(0.5f);
+        CHECK(G->stopPed == G->calloutPed, "domestic: the angry party is held for questioning");
+        CHECK(!s.profile.hasProbableCause(), "no cause before the statement");
+        Ped& w = G->peds[G->calloutWitness];
+        walkPlayerTo(w.pos + Vec2(1.2f, 0.0f));
+        G->camYaw = dirHeading(w.pos - G->peds[G->playerPed].pos);
+        run(0.1f);
+        tap(&Input::cross);
+        printf("  domestic %d: %s\n", k, G->subtitle);
+        CHECK(G->witnessTalked && s.profile.statementTaken, "domestic: statement taken");
+        CHECK(s.profile.hasProbableCause() == (k == 0), "the statement gives cause only if he hit her");
+    }
+    // ---- Crash with injuries: EMS, the witness, a ticket
+    startFresh(23);
+    forceCallout(CALLOUT_CRASH);
+    CHECK(G->calloutState == CO_ACTIVE && G->calloutVehicle >= 0 && G->calloutExtra[0] >= 0, "crash: two wrecks");
+    CHECK(G->vehicles[G->calloutVehicle].disabled(), "crash: one car is wrecked");
+    Ped& other = G->peds[G->calloutPed];
+    walkPlayerTo(other.pos + Vec2(-8.0f, 0.0f));
+    run(0.5f);
+    CHECK(G->stopPed == G->calloutPed, "crash: the other driver waits to talk");
+    tap(&Input::select);
+    selectAction(ACT_REQUEST_EMS);
+    CHECK(G->emsRequested, "crash: EMS requested over the radio");
+    Ped& hurt = G->peds[G->calloutWitness];
+    walkPlayerTo(hurt.pos + Vec2(1.2f, 0.0f));
+    G->camYaw = dirHeading(hurt.pos - G->peds[G->playerPed].pos);
+    run(0.1f);
+    tap(&Input::cross);
+    CHECK(other.profile.ranRedLight, "crash: the hurt driver says the other ran the red");
+    run(26.0f);
+    CHECK(!hurt.active, "crash: EMS takes the injured driver");
+    int before = G->score;
+    G->stopPed = G->calloutPed;
+    G->resolveStop(ACT_CITE);
+    CHECK(G->score > before && G->calloutState == CO_IDLE && G->mistakes == 0, "crash: ticket closes the call, no penalty");
+    // ---- Burglary at night: nobody at work, someone inside
+    startFresh(24);
+    G->startShift(23 * 60);
+    forceCallout(CALLOUT_BURGLARY);
+    CHECK(G->calloutState == CO_ACTIVE && G->calloutRoom >= 0, "burglary: a shop is marked");
+    const Interior& room = G->world.interiors[G->calloutRoom];
+    Ped& b = G->peds[G->calloutPed];
+    CHECK(room.contains(b.pos, 0.5f), "burglary: the burglar is inside the shop");
+    walkPlayerTo(room.doorPos() - room.inward * 6.0f);
+    run(1.0f);
+    int staff = 0;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].state == PED_STAFF && G->peds[i].interior == G->calloutRoom) staff++;
+    CHECK(staff == 0, "burglary: the shop is closed (no staff)");
+    CHECK(G->calloutSpotted && (G->pursuit || G->stopPed == G->calloutPed), "burglary: the burglar runs or hides");
+    CHECK(b.profile.contraband == ITEM_STOLEN_GOODS, "burglary: carrying stolen goods");
+    // ---- Shots fired: an armed suspect, people running
+    startFresh(25);
+    forceCallout(CALLOUT_SHOTS);
+    Ped& sh = G->peds[G->calloutPed];
+    CHECK(sh.profile.contraband == ITEM_GUN, "shots fired: the suspect has a gun");
+    walkPlayerTo(sh.pos + Vec2(-60.0f, 0.0f));
+    run(0.3f);
+    int panicking = 0;
+    for (int k = 0; k < 3; ++k) if (G->calloutExtra[k] >= 0 && G->peds[G->calloutExtra[k]].state == PED_PANIC) panicking++;
+    CHECK(panicking >= 1, "shots fired: bystanders run");
+    walkPlayerTo(sh.pos + Vec2(-15.0f, 0.0f));
+    run(0.5f);
+    CHECK(G->calloutSpotted && (G->pursuit || G->stopPed == G->calloutPed), "shots fired: the suspect runs or is stopped");
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1086,6 +1170,7 @@ int main() {
     testSounds();
     testOpenWorld();
     testWeatherAndShifts();
+    testNewCallouts();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

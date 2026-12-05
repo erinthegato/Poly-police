@@ -339,6 +339,26 @@ void Game::updatePolice(float dt) {
         }
     }
 
+    // Take a statement from the victim / witness of a call.
+    if (calloutState == CO_ACTIVE && calloutWitness >= 0 && !witnessTalked && peds[calloutWitness].active && !playerInCar() &&
+        menu.id == MENU_NONE && !inputEaten && (peds[calloutWitness].pos - me.pos).len() < 2.4f) {
+        snprintf(prompt, sizeof(prompt), "Cross: Take a statement");
+        if (pressed(&Input::cross)) {
+            inputEaten = true;
+            witnessTalked = true;
+            Profile& sp = peds[calloutPed].profile;
+            sp.statementTaken = true;
+            if (calloutType == CALLOUT_DOMESTIC) {
+                if (sp.assault) say("Caller: \"He shoved me into the wall. Then he grabbed my arm. Look.\"");
+                else say("Caller: \"We were just yelling. He didn't touch me. I want him to cool off.\"");
+            } else if (calloutType == CALLOUT_CRASH) {
+                sp.ranRedLight = true;   // the hurt driver saw it
+                say("Driver: \"He blew right through the red! My neck... I can't turn my head.\"");
+            }
+            addCadLog(0, "#%d Statement taken", incidentNumber);
+        }
+    }
+
     // Talk to the person we stopped.
     if (stopStage == STOP_STOPPED && stopPed >= 0 && !playerInCar() && menu.id == MENU_NONE && !inputEaten) {
         const Ped& s = peds[stopPed];
@@ -521,6 +541,10 @@ static const char* calloutName(int t) {
         case CALLOUT_DUI: return "possible drunk driver";
         case CALLOUT_STOLEN: return "stolen vehicle sighting";
         case CALLOUT_WANTED: return "wanted felon spotted";
+        case CALLOUT_SHOTS: return "shots fired";
+        case CALLOUT_BURGLARY: return "burglary in progress";
+        case CALLOUT_CRASH: return "crash with injuries";
+        case CALLOUT_DOMESTIC: return "domestic disturbance";
         default: return "call";
     }
 }
@@ -539,6 +563,7 @@ void Game::openRadioMenu() {
     if (stopVehicle >= 0) addMenuItem("Run plate of stopped vehicle", ACT_RUN_PLATE,
                                       stopPed >= 0 && !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
     if (pursuit) addMenuItem("Request backup", ACT_BACKUP, backupCount < 2);
+    if (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) addMenuItem("Request EMS", ACT_REQUEST_EMS, !emsRequested);
     if (stopStage != STOP_NONE) addMenuItem("Code 4 - end the stop", ACT_CODE4, true);
     addMenuItem("Close", ACT_CLOSE, true);
 }
@@ -735,6 +760,14 @@ void Game::doAction(int action) {
         openPauseMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
         return;
+    case ACT_REQUEST_EMS:
+        emsRequested = true;
+        emsTimer = 25.0f;
+        events.radioChirps++;
+        notice(1, "Unit 27: Dispatch, start EMS to my location, one injured. Dispatch: EMS en route.");
+        addCadLog(0, "#%d EMS requested", incidentNumber);
+        menu.id = MENU_NONE;
+        return;
     case ACT_WEATHER:
         weather.mode = (weather.mode + 1) % (WX_KINDS + 1);   // changes, clear, overcast, rain, fog
         if (weather.mode == 0) weather.timer = 300.0f;
@@ -795,6 +828,68 @@ void Game::updateCallouts(float dt) {
     calloutTimer += dt;
     if (custodyPed >= 0) return;  // suspect in custody: the call closes when they're booked
     Vec2 me = playerPos();
+    if (calloutType == CALLOUT_CRASH && emsRequested && emsTimer > 0.0f) {
+        emsTimer -= dt;
+        if (emsTimer <= 0.0f) {
+            notice(1, "Dispatch: EMS on scene, transporting the injured driver.");
+            score += 20;
+            if (calloutWitness >= 0 && calloutWitness != stopPed) { peds[calloutWitness].active = false; }
+            calloutWitness = witnessTalked ? -1 : calloutWitness;
+        }
+    }
+    if (calloutType == CALLOUT_SHOTS || calloutType == CALLOUT_BURGLARY || calloutType == CALLOUT_CRASH || calloutType == CALLOUT_DOMESTIC) {
+        if (calloutPed < 0 || !peds[calloutPed].active) { if (custodyPed != calloutPed) endCallout("Lost the suspect."); return; }
+        Ped& s = peds[calloutPed];
+        // Shots fired: frightened people run from the corner as you get close
+        if (calloutType == CALLOUT_SHOTS && calloutExtra[0] < 0 && (s.pos - me).len() < 90.0f) {
+            for (int k = 0; k < 2; ++k) {
+                int b = spawnPed(s.pos + Vec2(rng.range(-6.0f, 6.0f), 5.0f + k * 3.0f), rng.range(-PI, PI), 0.0f);
+                if (b < 0) continue;
+                Ped& by = peds[b];
+                by.ambient = true;
+                attachToSidewalk(by);
+                by.state = PED_PANIC;
+                by.stateTimer = 0.0f;
+                by.danger = s.pos;
+                by.timer = rng.range(8.0f, 12.0f);
+                calloutExtra[k] = b;
+            }
+            panicNear(s.pos, 35.0f);
+        }
+        if (!calloutSpotted) {
+            hasWaypoint = true;
+            waypoint = calloutType == CALLOUT_BURGLARY ? world.interiors[calloutRoom].doorPos() : s.pos;
+            float near = calloutType == CALLOUT_BURGLARY ? 16.0f : (calloutType == CALLOUT_SHOTS ? 28.0f : 22.0f);
+            Vec2 ref = calloutType == CALLOUT_BURGLARY ? world.interiors[calloutRoom].doorPos() : s.pos;
+            if ((ref - me).len() < near) {
+                calloutSpotted = true;
+                if ((calloutType == CALLOUT_SHOTS || calloutType == CALLOUT_BURGLARY) && rng.chance(s.profile.fleeChance)) {
+                    say(calloutType == CALLOUT_SHOTS ? "Suspect: \"Get away from me!\"" : "Burglar: \"Cops!\"");
+                    s.state = PED_FLEEING;
+                    s.interior = -1;
+                    startPursuit(-1, calloutPed);
+                } else {
+                    s.state = PED_STANDING;
+                    stopPed = calloutPed;
+                    stopVehicle = -1;
+                    stopStage = STOP_STOPPED;
+                    if (calloutType == CALLOUT_BURGLARY) {
+                        notice(0, "Someone is hiding inside. Go in and talk to them (Cross).");
+                        snprintf(objective, sizeof(objective), "Question the person inside, search them, decide.");
+                    } else if (calloutType == CALLOUT_SHOTS) {
+                        notice(0, "The suspect stops. Talk to him and search him.");
+                        snprintf(objective, sizeof(objective), "Question and search the suspect.");
+                    } else if (calloutType == CALLOUT_CRASH) {
+                        notice(0, "Check on the hurt driver (Cross), call EMS (Select), then talk to the other driver.");
+                    } else {
+                        say("\"Get out of my face! This is none of your business!\"");
+                        notice(0, "Take a statement from the caller (Cross), then talk to the other party.");
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (calloutType == CALLOUT_WANTED) {
         if (calloutPed < 0 || !peds[calloutPed].active) { if (custodyPed != calloutPed) endCallout("Lost the suspect."); return; }
         Ped& s = peds[calloutPed];
@@ -843,26 +938,53 @@ void Game::updateCallouts(float dt) {
     }
 }
 
-void Game::offerCallout() {
+void Game::offerCallout(int forceType) {
     calloutType = rng.rangeInt(1, CALLOUT_TYPES - 1);
-    if (lateNight() && rng.chance(0.4f)) calloutType = CALLOUT_DUI;   // bars let out
+    if (lateNight() && rng.chance(0.4f)) calloutType = rng.chance(0.6f) ? CALLOUT_DUI : CALLOUT_BURGLARY;   // bars let out, shops are dark
+    if (forceType > 0) calloutType = forceType;
     Vec2 me = playerPos();
     for (int tries = 0; tries < 40; ++tries) {
         Node n;
         if (world.randomNodeNear(rng, me, 200.0f, 480.0f, &n, 0)) { calloutPos = world.nodePos(n); break; }
+    }
+    calloutRoom = -1;
+    if (calloutType == CALLOUT_BURGLARY) {
+        // A shop (not the precinct) a few blocks away
+        int best = -1;
+        float bestScore = 1e9f;
+        for (int r = 0; r < world.interiorCount; ++r) {
+            if (r == world.precinctInterior) continue;
+            float d = (world.interiors[r].doorPos() - me).len();
+            float score = absf(d - 320.0f) + rng.range(0.0f, 120.0f);
+            if (d > 150.0f && score < bestScore) { bestScore = score; best = r; }
+        }
+        if (best < 0) calloutType = CALLOUT_WANTED;
+        else { calloutRoom = best; calloutPos = world.interiors[best].doorPos(); }
     }
     char where[64];
     world.describeLocation(calloutPos, where, sizeof(where));
     calloutState = CO_OFFERED;
     calloutTimer = 25.0f;
     incidentNumber++;
-    callPriority = calloutType == CALLOUT_DUI ? 2 : 1;
+    callPriority = (calloutType == CALLOUT_DUI || calloutType == CALLOUT_DOMESTIC) ? 2 : 1;
     if (calloutType == CALLOUT_DUI) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "RP reports vehicle swerving across lanes");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Possible intoxicated driver");
     } else if (calloutType == CALLOUT_STOLEN) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "LPR hit on vehicle reported stolen");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Occupant may flee. Use caution");
+    } else if (calloutType == CALLOUT_SHOTS) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Multiple callers report shots fired");
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Male seen running. Possibly armed");
+    } else if (calloutType == CALLOUT_BURGLARY) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Alarm company: break-in at %s", world.interiors[calloutRoom].name);
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Subject may still be inside");
+    } else if (calloutType == CALLOUT_CRASH) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Two-car collision, one driver hurt");
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Request EMS on arrival");
+    } else if (calloutType == CALLOUT_DOMESTIC) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Neighbor reports couple fighting outside");
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Separate parties, take statements");
     } else {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "RP saw subject with open felony warrant");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Last seen on the corner, on foot");
@@ -877,8 +999,79 @@ void Game::startCallout() {
     addCadLog(0, "#%d Unit 27 responding", incidentNumber);
     calloutSpotted = false;
     calloutVehicle = calloutPed = -1;
+    calloutWitness = -1; witnessTalked = false; emsRequested = false; emsTimer = 0.0f;
+    calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     Node n = world.nearestNode(calloutPos);
-    if (calloutType == CALLOUT_WANTED) {
+    Vec2 corner = world.nodePos(n) + Vec2(World::ROAD_HALF + 2.0f, World::ROAD_HALF + 2.0f);
+    if (calloutType == CALLOUT_SHOTS) {
+        // The shooter hangs around the corner; frightened people run from it
+        calloutPed = spawnPed(corner, 0.0f, 1.0f);
+        if (calloutPed < 0) { calloutState = CO_IDLE; return; }
+        Ped& s = peds[calloutPed];
+        s.state = PED_LOITER;
+        s.profile.contraband = ITEM_GUN;
+        s.profile.attitude = ATT_HOSTILE;
+        s.profile.fleeChance = 0.85f;
+        notice(1, "Dispatch: Shots fired near %s. Suspect is a male on foot, possibly armed. Code 3.", "the marker");
+        snprintf(objective, sizeof(objective), "Find the suspect, stop him and search him.");
+    } else if (calloutType == CALLOUT_BURGLARY) {
+        const Interior& r = world.interiors[calloutRoom];
+        calloutPed = spawnPed(r.toWorld(r.width * 0.5f, r.depth * 0.65f), 0.0f, 0.8f);
+        if (calloutPed < 0) { calloutState = CO_IDLE; return; }
+        Ped& s = peds[calloutPed];
+        s.state = PED_LOITER;
+        s.interior = calloutRoom;
+        s.profile.contraband = ITEM_STOLEN_GOODS;
+        s.profile.attitude = ATT_NERVOUS;
+        s.profile.fleeChance = 0.55f;
+        notice(1, "Dispatch: Alarm at %s. Possible burglary in progress. Code 2.", r.name);
+        snprintf(objective, sizeof(objective), "Check %s. Find the burglar.", r.name);
+    } else if (calloutType == CALLOUT_CRASH) {
+        // Two wrecked cars in the intersection; one driver hurt, the other caused it
+        Node to = n;
+        for (int dir = 0; dir < 4; ++dir) {
+            Node t = n;
+            if (dir == 0) t.a++; else if (dir == 1) t.a--; else if (dir == 2) t.s++; else t.s--;
+            if (world.linkExists(n, t)) { to = t; break; }
+        }
+        int a = spawnVehicle(rng.chance(0.5f) ? MODEL_SEDAN : MODEL_COMPACT, n, to, 9.0f, 0.0f, true);
+        int b = spawnVehicle(rng.chance(0.5f) ? MODEL_SUV : MODEL_TAXI, n, to, 14.5f, 0.7f, true);
+        if (a < 0 || b < 0) { if (a >= 0) despawnVehicle(a); if (b >= 0) despawnVehicle(b); calloutState = CO_IDLE; return; }
+        vehicles[b].heading += 0.6f;   // knocked sideways
+        vehicles[a].health = rng.range(5.0f, 25.0f);
+        vehicles[b].health = 0.0f;
+        ai[a].mode = ai[b].mode = DRIVE_PARKED;
+        int hurt = vehicles[a].driver, other = vehicles[b].driver;
+        exitVehicle(hurt);
+        exitVehicle(other);
+        peds[hurt].state = PED_LOITER;
+        peds[hurt].profile = Profile();
+        { Rng r2(rng.next()); peds[hurt].profile.generate(r2, 0.0f); }
+        Profile& pr = peds[other].profile;
+        pr.ranRedLight = false;   // only the witness can tell you
+        if (rng.chance(0.45f)) pr.bac = rng.range(0.09f, 0.18f);
+        calloutPed = other;
+        calloutWitness = hurt;
+        calloutVehicle = b;
+        calloutExtra[0] = a;
+        notice(1, "Dispatch: Two-car crash, one party injured. Request EMS when you get there. Code 3.");
+        snprintf(objective, sizeof(objective), "Secure the crash: request EMS (Select), talk to both drivers.");
+    } else if (calloutType == CALLOUT_DOMESTIC) {
+        Vec2 spot = corner + Vec2(12.0f, 0.0f);
+        calloutPed = spawnPed(spot, PI * 0.5f, 0.6f);
+        calloutWitness = spawnPed(spot + Vec2(1.4f, 0.0f), -PI * 0.5f, 0.0f);
+        if (calloutPed < 0 || calloutWitness < 0) { calloutState = CO_IDLE; return; }
+        Ped& s = peds[calloutPed];
+        s.state = PED_LOITER;
+        s.profile.attitude = ATT_HOSTILE;
+        s.profile.assault = rng.chance(0.65f);
+        s.profile.fleeChance = 0.2f;
+        if (rng.chance(0.4f)) s.profile.bac = rng.range(0.05f, 0.14f);
+        peds[calloutWitness].state = PED_LOITER;
+        peds[calloutWitness].profile.attitude = ATT_NERVOUS;
+        notice(1, "Dispatch: Domestic disturbance on the street, two parties. Code 2.");
+        snprintf(objective, sizeof(objective), "Separate them. Take a statement, then deal with the other party.");
+    } else if (calloutType == CALLOUT_WANTED) {
         // Standing on a sidewalk corner near the reported spot.
         Vec2 spot = world.nodePos(n) + Vec2(World::ROAD_HALF + 1.8f, World::ROAD_HALF + 1.8f);
         if (spot.x > world.maxX() - 3.0f) spot.x -= 2.0f * (World::ROAD_HALF + 1.8f);
@@ -929,7 +1122,12 @@ void Game::endCallout(const char* reason) {
     if (calloutState == CO_ACTIVE && reason) {
         notice(1, "Dispatch: %s", reason);
         addCadLog(0, "#%d Closed: %s", incidentNumber, reason);
+        if (calloutType == CALLOUT_CRASH && !emsRequested) {
+            score -= 30; mistakes++;
+            notice(3, "Nobody called EMS for the injured driver. -30");
+        }
     }
+    calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
     calloutState = CO_IDLE;
     calloutType = CALLOUT_NONE;
     calloutVehicle = calloutPed = -1;

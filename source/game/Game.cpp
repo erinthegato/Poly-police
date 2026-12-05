@@ -65,6 +65,8 @@ void Game::init(uint32_t seed) {
     custodyPed = -1; backupCount = 0; radioWait = 0; radioPending = 0; cuffProgress = 0;
     calloutState = CO_IDLE; calloutType = CALLOUT_NONE; calloutTimer = 0; nextCalloutIn = 40.0f;
     calloutVehicle = calloutPed = -1; calloutSpotted = false;
+    calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
+    calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     menu.id = MENU_NONE; menu.count = 0;
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
     callNarrative[0][0] = callNarrative[1][0] = 0;
@@ -584,6 +586,7 @@ void Game::despawnVehicle(int v) {
 
 bool Game::isInvolved(int v) const {
     return v == playerCar || v == stopVehicle || v == pursuitVehicle || v == calloutVehicle ||
+           (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH && v == calloutExtra[0]) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP;
 }
 

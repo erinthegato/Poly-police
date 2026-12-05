@@ -5,9 +5,11 @@
 #include <math.h>
 
 World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1),
-    solidCount(0), parkTreeCount(0), rockCount(0), pathCount(0), benchCount(0), parkWallStart(0), parkWallEnd(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
+    solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
-    parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {}
+    parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {
+    pathCount = benchCount = parkWallStart = parkWallEnd = 0;
+}
 
 void World::addTree(const Vec2& p, float size) {
     if (treeCount >= MAX_TREES) return;
