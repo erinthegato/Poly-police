@@ -864,6 +864,9 @@ void Scene::drawGps(const Game& g, float w, float h) {
         float bs = wd.streetZ(World::BORO_S0) - World::ROAD_HALF - World::SIDEWALK - 2.0f;
         float bn = wd.streetZ(World::BORO_S1) + World::ROAD_HALF + World::SIDEWALK + 2.0f;
         rect(GX(bw), GY(bs), 3000 * scale, (bn - bs) * scale, RGBA(60, 62, 66));
+        float ns = wd.streetZ(World::NORTH_S0) - World::ROAD_HALF - World::SIDEWALK - 2.0f;
+        float nn = wd.streetZ(World::NORTH_S1) + World::ROAD_HALF + World::SIDEWALK + 2.0f;
+        rect(GX(bw), GY(ns), 3000 * scale, (nn - ns) * scale, RGBA(60, 62, 66));
         float i = World::ROAD_HALF + World::SIDEWALK;
         float px = wd.avenueX(wd.parkBlockA) + i, pz = wd.streetZ(wd.parkBlockS) + i;
         rect(GX(px), GY(pz), (World::AVENUE_SPACING - 2 * i) * scale, (World::STREET_SPACING - 2 * i) * scale, grass);

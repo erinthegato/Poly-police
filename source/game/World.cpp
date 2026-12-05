@@ -21,7 +21,7 @@ void World::addTree(const Vec2& p, float size) {
 // ------------------------------------------------------------------ road network rules
 bool World::validNode(const Node& n) const {
     if (n.a < 0 || n.a >= AVENUES || n.s < 0 || n.s >= STREETS) return false;
-    if (n.a > RIVER_COL && (n.s < BORO_S0 || n.s > BORO_S1)) return false;                 // off Brookfield's edge
+    if (n.a > RIVER_COL && boroughOf(n.s) == 0) return false;                               // in the water off the boroughs
     if (n.a > PARK_A0 && n.a < PARK_A1 && n.s > PARK_S0 && n.s < PARK_S1 && n.s != TRANSVERSE_S) return false;   // inside the park
     return true;
 }
@@ -32,7 +32,7 @@ bool World::linkExists(const Node& p, const Node& q) const {
     if (absf((float)da) + absf((float)ds) != 1.0f) return false;
     if (ds == 0) {   // along a street
         int lo = da > 0 ? p.a : q.a;
-        if (lo == RIVER_COL) return p.s == BRIDGE_S;                                          // only the bridge crosses
+        if (lo == RIVER_COL) return isBridgeStreet(p.s);                                      // only the bridges cross
         if (lo >= PARK_A0 && lo < PARK_A1 && p.s > PARK_S0 && p.s < PARK_S1 && p.s != TRANSVERSE_S) return false;
         return true;
     }
@@ -55,7 +55,7 @@ bool World::nearPath(const Vec2& p, float r) const {
 
 BlockType World::blockType(int a, int s) const {
     if (a == RIVER_COL) return BLOCK_RIVER;
-    if (a > RIVER_COL) return (s >= BORO_S0 && s < BORO_S1) ? BLOCK_BOROUGH : BLOCK_WATER;
+    if (a > RIVER_COL) return ((s >= BORO_S0 && s < BORO_S1) || (s >= NORTH_S0 && s < NORTH_S1)) ? BLOCK_BOROUGH : BLOCK_WATER;
     if (a >= PARK_A0 && a < PARK_A1 && s >= PARK_S0 && s < PARK_S1) return BLOCK_PARK;
     return BLOCK_CITY;
 }
@@ -72,16 +72,24 @@ bool World::inPark(const Vec2& p) const {
            absf(p.z - streetZ(TRANSVERSE_S)) > ROAD_HALF;
 }
 
-bool World::onBridge(const Vec2& p) const {
-    return p.x > avenueX(RIVER_COL) + ROAD_HALF && p.x < avenueX(RIVER_COL + 1) - ROAD_HALF &&
-           absf(p.z - streetZ(BRIDGE_S)) < BRIDGE_HALF;
+int World::bridgeAt(const Vec2& p) const {
+    if (p.x <= avenueX(RIVER_COL) + ROAD_HALF || p.x >= avenueX(RIVER_COL + 1) - ROAD_HALF) return 0;
+    if (absf(p.z - streetZ(BRIDGE_S)) < BRIDGE_HALF) return 1;
+    if (absf(p.z - streetZ(BRIDGE2_S)) < BRIDGE_HALF) return 2;
+    return 0;
 }
+
+bool World::onBridge(const Vec2& p) const { return bridgeAt(p) != 0; }
 
 bool World::inWater(const Vec2& p) const {
     if (onBridge(p)) return false;
     float edge = ROAD_HALF + SIDEWALK + 2.0f;
     if (p.x > avenueX(RIVER_COL) + edge && p.x < avenueX(RIVER_COL + 1) - edge) return true;
-    if (p.x > avenueX(RIVER_COL + 1) - edge && (p.z < streetZ(BORO_S0) - edge || p.z > streetZ(BORO_S1) + edge)) return true;
+    if (p.x > avenueX(RIVER_COL + 1) - edge) {
+        bool brook = p.z > streetZ(BORO_S0) - edge && p.z < streetZ(BORO_S1) + edge;
+        bool north = p.z > streetZ(NORTH_S0) - edge && p.z < streetZ(NORTH_S1) + edge;
+        if (!brook && !north) return true;
+    }
     return false;
 }
 
@@ -302,6 +310,7 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
     float bx0 = avenueX(a) + inset, bx1 = avenueX(a + 1) - inset;
     float bz0 = streetZ(s) + inset, bz1 = streetZ(s + 1) - inset;
     bool borough = blockType(a, s) == BLOCK_BOROUGH;
+    bool northport = borough && boroughOf(s) == 2;
 
     if (a == parkBlockA && s == parkBlockS) {
         // Small park: trees, no buildings.
@@ -329,7 +338,7 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
         float z1 = row == 0 ? midZ - 0.5f : bz1;
         float x = bx0;
         while (x < bx1 - 6.0f) {
-            float w = borough ? rng.range(10.0f, 22.0f) : rng.range(16.0f, 34.0f);
+            float w = northport ? rng.range(18.0f, 36.0f) : (borough ? rng.range(10.0f, 22.0f) : rng.range(16.0f, 34.0f));
             if (bx1 - (x + w) < (borough ? 9.0f : 14.0f)) w = bx1 - x;   // absorb a too-small leftover
             Vec2 c((x + x + w) * 0.5f, (z0 + z1) * 0.5f);
             float dist = (c - center).len();
@@ -337,7 +346,13 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
             int style;
             float h;
             float r = rng.unit();
-            if (borough) {
+            if (northport) {
+                // Old warehouses and factories, with new glass towers along the waterfront
+                bool front = a == RIVER_COL + 1;
+                if (front && r < 0.45f) { style = STYLE_OFFICE; h = rng.range(55.0f, 120.0f); }
+                else if (r < 0.6f) { style = STYLE_CONCRETE; h = rng.range(9.0f, 20.0f); }
+                else { style = STYLE_BRICK; h = rng.range(10.0f, 22.0f); }
+            } else if (borough) {
                 style = r < 0.75f ? STYLE_BRICK : STYLE_CONCRETE;
                 h = style == STYLE_BRICK ? rng.range(9.0f, 16.0f) : rng.range(8.0f, 14.0f);
             } else if (waterfront) {
@@ -532,13 +547,15 @@ void World::buildCentralPark(Rng& rng) {
 void World::buildWaterEdges() {
     float edge = ROAD_HALF + SIDEWALK + 2.0f;
     float rx0 = avenueX(RIVER_COL) + edge, rx1 = avenueX(RIVER_COL + 1) - edge;
-    float bz = streetZ(BRIDGE_S);
-    addSolid(rx0, minZ() - 60.0f, rx1, bz - BRIDGE_HALF, true);
-    addSolid(rx0, bz + BRIDGE_HALF, rx1, maxZ() + 60.0f, true);
-    // Bridge approach walls between the road's edge and the water on each shore
+    float b1 = streetZ(BRIDGE_S), b2 = streetZ(BRIDGE2_S);
+    addSolid(rx0, minZ() - 60.0f, rx1, b1 - BRIDGE_HALF, true);
+    addSolid(rx0, b1 + BRIDGE_HALF, rx1, b2 - BRIDGE_HALF, true);
+    addSolid(rx0, b2 + BRIDGE_HALF, rx1, maxZ() + 60.0f, true);
+    // The bay around the two boroughs
     float rb0 = avenueX(RIVER_COL + 1) - edge;
     addSolid(rb0, minZ() - 60.0f, maxX() + 60.0f, streetZ(BORO_S0) - edge, true);
-    addSolid(rb0, streetZ(BORO_S1) + edge, maxX() + 60.0f, maxZ() + 60.0f, true);
+    addSolid(rb0, streetZ(BORO_S1) + edge, maxX() + 60.0f, streetZ(NORTH_S0) - edge, true);
+    addSolid(rb0, streetZ(NORTH_S1) + edge, maxX() + 60.0f, maxZ() + 60.0f, true);
 }
 
 void World::generate(uint32_t seed) {
@@ -737,6 +754,10 @@ const char* World::avenueName(int a) const {
 
 const char* World::avenueName(int a, int s) const {
     if (a == PARK_A0 && s >= PARK_S0 && s <= PARK_S1) return "Central Park W";
+    if (a > RIVER_COL && boroughOf(s) == 2) {
+        static const char* N[3] = {"Vernon Blvd", "Crescent Ave", "Steinway Ave"};
+        return N[a - RIVER_COL - 1];
+    }
     return avenueName(a);
 }
 
@@ -752,11 +773,15 @@ void World::streetName(int s, char* out, int outSize) const {
 }
 
 void World::describeLocation(const Vec2& p, char* out, int outSize) const {
-    if (onBridge(p)) { snprintf(out, outSize, "Kingsbridge"); return; }
+    if (onBridge(p)) { snprintf(out, outSize, bridgeAt(p) == 1 ? "Kingsbridge" : "Northport Bridge"); return; }
     if (inPark(p)) { snprintf(out, outSize, "Central Park"); return; }
     Node n = nearestNode(p);
     char st[32];
-    if (n.a > RIVER_COL) {
+    if (n.a > RIVER_COL && boroughOf(n.s) == 2) {
+        int num = 30 + n.s - NORTH_S0;   // Northport: numbered roads
+        const char* suf = num % 10 == 1 ? "st" : num % 10 == 2 ? "nd" : num % 10 == 3 ? "rd" : "th";
+        snprintf(st, sizeof(st), "%d%s Rd", num, suf);
+    } else if (n.a > RIVER_COL) {
         int num = n.s - BORO_S0 + 1;
         const char* suf = num == 1 ? "st" : num == 2 ? "nd" : num == 3 ? "rd" : "th";
         snprintf(st, sizeof(st), "N %d%s St", num, suf);

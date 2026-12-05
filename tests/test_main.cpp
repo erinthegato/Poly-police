@@ -914,7 +914,7 @@ static void testOpenWorld() {
         }
     printf("  %d intersections, %d bridge links, %d roads through the park\n", valid, bridgeLinks, parkLinks);
     CHECK(valid > 300, "the city grew (Manhattan + Brookfield)");
-    CHECK(bridgeLinks == 1, "the only way over the river is Kingsbridge");
+    CHECK(bridgeLinks == 2, "two bridges cross the river: Kingsbridge and the Northport Bridge");
     CHECK(parkLinks == 0 && isolated == 0, "no roads cut through the park, no dead nodes");
     {
         static bool seen[World::AVENUES][World::STREETS];
@@ -943,6 +943,13 @@ static void testOpenWorld() {
     w.describeLocation(w.nodePos(Node{World::RIVER_COL + 2, 10}), loc, sizeof(loc));
     printf("  Brookfield corner: %s\n", loc);
     CHECK(strstr(loc, "Kent Ave") != 0, "Brookfield has its own street names");
+    w.describeLocation(w.nodePos(Node{World::RIVER_COL + 2, World::NORTH_S0 + 2}), loc, sizeof(loc));
+    printf("  Northport corner: %s\n", loc);
+    CHECK(strstr(loc, "Crescent Ave") != 0 && strstr(loc, "Rd") != 0, "Northport has its own street names");
+    w.describeLocation(Vec2((w.avenueX(World::RIVER_COL) + w.avenueX(World::RIVER_COL + 1)) * 0.5f, w.streetZ(World::BRIDGE2_S)), loc, sizeof(loc));
+    CHECK(strcmp(loc, "Northport Bridge") == 0, "the second bridge has its name");
+    CHECK(w.inWater(Vec2(w.avenueX(World::RIVER_COL + 2), (w.streetZ(World::BORO_S1) + w.streetZ(World::NORTH_S0)) * 0.5f)), "the bay separates the two boroughs");
+    CHECK(w.blockType(World::RIVER_COL + 1, World::NORTH_S0 + 1) == BLOCK_BOROUGH, "Northport has city blocks");
     CHECK(w.inWater(Vec2(w.avenueX(World::RIVER_COL) + 200.0f, w.streetZ(5))), "the East River is water");
     bool aligned = true;   // the road-wear shader assumes avenues every 160 m
     for (int a = 0; a < World::AVENUES; ++a) if (fmodf(w.avenueX(a), World::AVENUE_SPACING) != 0.0f) aligned = false;
@@ -963,13 +970,14 @@ static void testOpenWorld() {
     CHECK(missed == 0, "collision grid finds every obstacle");
     CHECK(lineMiss == 0, "sight-line grid walk finds every wall");
 
-    // Drive over Kingsbridge to Brookfield
-    float bz = w.streetZ(World::BRIDGE_S);
+    // Drive over Kingsbridge to Brookfield, then over the Northport Bridge
+    Vehicle& car = G->vehicles[G->playerCar];
+    for (int which = 0; which < 2; ++which) {
+    float bz = w.streetZ(which == 0 ? World::BRIDGE_S : World::BRIDGE2_S);
     for (int v = 0; v < Game::MAX_VEHICLES; ++v)
         if (v != G->playerCar && G->vehicles[v].active) { if (G->vehicles[v].driver >= 0) G->peds[G->vehicles[v].driver].active = false; G->vehicles[v].active = false; }
-    tap(&Input::triangle);
+    if (!G->playerInCar()) tap(&Input::triangle);
     CHECK(G->playerInCar(), "in the cruiser");
-    Vehicle& car = G->vehicles[G->playerCar];
     car.reset(car.model, Vec2(w.avenueX(World::RIVER_COL) + 10.0f, bz + World::LANE_OFFSET), PI * 0.5f);
     float peak = 0.0f, minSpeedUp = 99.0f;
     held.r2 = 0.8f;
@@ -990,6 +998,13 @@ static void testOpenWorld() {
     CHECK(car.pos.x > w.avenueX(World::RIVER_COL + 1) - 5.0f, "drove across the bridge to Brookfield");
     CHECK(peak > World::DECK_HEIGHT - 1.0f, "the deck rises over the river");
     CHECK(car.health > 60.0f, "no crashes on the bridge");
+    if (which == 1) {
+        char here[64];
+        w.describeLocation(car.pos, here, sizeof(here));
+        CHECK(w.blockType(World::RIVER_COL + 1, World::NORTH_S0) == BLOCK_BOROUGH && strstr(here, "Vernon Blvd") != 0, "arrived in Northport");
+    }
+    car.health = 100.0f;
+    }
     car.reset(car.model, Vec2(w.avenueX(World::RIVER_COL) - 3.0f, w.streetZ(5) + 30.0f), PI * 0.5f);
     held.r2 = 1.0f; run(6.0f); held.r2 = 0;
     CHECK(car.pos.x < w.avenueX(World::RIVER_COL) + World::ROAD_HALF + World::SIDEWALK + 3.0f, "the seawall keeps cars out of the river");

@@ -100,6 +100,11 @@ public:
     static const int PARK_S0 = 18, PARK_S1 = 28;  // ... and s in [18,28) (59th to 69th St)
     static const int TRANSVERSE_S = 23;        // one street cuts across the park
     static const int BORO_S0 = 8, BORO_S1 = 16;   // Brookfield's streets
+    static const int NORTH_S0 = 20, NORTH_S1 = 27;  // Northport's streets (the second borough)
+    static const int BRIDGE2_S = 24;               // the Northport Bridge (steel truss)
+    static int boroughOf(int s) { return (s >= BORO_S0 && s <= BORO_S1) ? 1 : ((s >= NORTH_S0 && s <= NORTH_S1) ? 2 : 0); }
+    static bool isBridgeStreet(int s) { return s == BRIDGE_S || s == BRIDGE2_S; }
+    int bridgeAt(const Vec2& p) const;        // 1 Kingsbridge, 2 Northport Bridge, 0 not on a bridge
     static const int MAX_BUILDINGS = 4096;
     static const int MAX_TREES = 3800;
     static const int MAX_VENTS = 64;

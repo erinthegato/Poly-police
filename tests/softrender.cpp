@@ -605,6 +605,20 @@ int main(int argc, char** argv) {
         me.pos = bk;
         look(Vec3(bk.x - 60.0f, 1.7f, bk.z + World::ROAD_HALF + 2.0f), Vec3(bk.x + 20.0f, 5.0f, bk.z));
         shot(dir, "19_brookfield");
+        // The Northport Bridge (steel truss) and the warehouses of Northport
+        float bz2 = w.streetZ(World::BRIDGE2_S);
+        me.pos = Vec2(bx, bz2);
+        clearArea(me.pos, 200.0f);
+        look(Vec3(bx - 20.0f, 1.7f, bz2 - 2.6f), Vec3(bx + 200.0f, 10.0f, bz2));
+        shot(dir, "31_truss_bridge");
+        float y2 = w.groundHeight(Vec2(mid, bz2));
+        me.pos = Vec2(mid, bz2);
+        look(Vec3(mid - 140.0f, y2 + 3.0f, bz2 - 70.0f), Vec3(mid + 60.0f, y2 + 6.0f, bz2));
+        shot(dir, "32_truss_side");
+        Vec2 np = w.nodePos(Node{World::RIVER_COL + 2, World::NORTH_S0 + 3});
+        me.pos = np;
+        look(Vec3(np.x - 60.0f, 1.7f, np.z + World::ROAD_HALF + 2.0f), Vec3(np.x + 20.0f, 6.0f, np.z));
+        shot(dir, "33_northport");
         me.pos = game.vehicles[game.playerCar].driverDoorPos();
     }
 
@@ -634,6 +648,9 @@ int main(int argc, char** argv) {
         float x = w.avenueX(World::RIVER_COL) + World::ROAD_HALF + 4.0f;
         look(Vec3(x, 1.8f, bz - 60.0f), Vec3(x + 300.0f, 25.0f, bz + 20.0f));
         shot(dir, "26_bridge_night");
+        float bz2 = w.streetZ(World::BRIDGE2_S);
+        look(Vec3(x, 1.8f, bz2 - 80.0f), Vec3(x + 300.0f, 15.0f, bz2 + 10.0f));
+        shot(dir, "34_truss_night");
         Vec2 pk = w.paths[0].a;
         Vec2 pk2 = w.paths[1].b;
         look(Vec3(pk.x, 1.7f, pk.z), Vec3(pk2.x, 1.6f, pk2.z));

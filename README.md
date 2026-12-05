@@ -2,7 +2,7 @@
 
 A first-person police simulator for the **PlayStation 3** (homebrew, PSL1GHT), set in
 Hudson City, a fictional New York. You patrol Manhattan from 41st to 70th Street, Central Park
-and, over the Kingsbridge, the low brick streets of Brookfield. In your cruiser you run radar, pull
+and, over two bridges, the boroughs of Brookfield and Northport. In your cruiser you run radar, pull
 cars over, question drivers, run IDs and plates through dispatch, write tickets, make arrests,
 chase suspects (in the car and on foot), and book them at the 27th Precinct.
 
@@ -11,7 +11,7 @@ files). The sound effects and the soundtrack were made with ElevenLabs (`assets/
 
 > **Status:** core gameplay, AI, enterable buildings, 11 vehicle types, high-poly people,
 > rumble, sound effects, a soundtrack, the open world, weather, day and night shifts, seven
-> kinds of callouts and a PS Vita edition are done (see Roadmap).
+> kinds of callouts, a partner, EMS and fire, two boroughs and a PS Vita edition are done (see Roadmap).
 
 ## The city
 
@@ -19,10 +19,13 @@ files). The sound effects and the soundtrack were made with ElevenLabs (`assets/
   around 7th Ave, pre-war apartment houses facing the park, warehouses along the Hudson.
 - **Central Park**: 8th Ave turns into Central Park W. Stone walls with gates, a loop drive,
   the lake, rock outcrops, the Great Lawn and about a thousand trees. 65th St cuts across it.
-- **Kingsbridge**: the only way over the East River. The deck climbs to 18 m between two
-  stone towers; cars slow down on the climb and roll faster coming down.
+- **Kingsbridge** (at 53rd St): the deck climbs to 18 m between two stone towers with cables;
+  cars slow down on the climb and roll faster coming down.
+- **Northport Bridge** (at 65th St): a rust-red steel truss with red warning lights, further uptown.
 - **Brookfield**: across the river. Front St, Kent Ave and Bedford Ave, low brick walk-ups and
   rowhouses, a waterfront promenade.
+- **Northport**: across the Northport Bridge. Vernon Blvd, Crescent Ave and Steinway Ave,
+  30th Rd to 37th Rd: old warehouses and factories, new glass towers along the water.
 
 Only the blocks around you are built in full detail. A second PPU thread builds them as you
 drive and the far blocks are freed; everything further out is drawn as a light version.
@@ -123,6 +126,18 @@ Dispatch offers calls (accept with Select / the CAD):
 - **Domestic disturbance:** take the caller's statement first. It only gives you cause to
   arrest if there really was an assault; otherwise a warning is the right call.
 
+## Your partner, EMS and fire
+
+- **Partner officer:** rides in the passenger seat. On a stop they get out with you and cover
+  the passenger side, run plates for you ("Partner: run that plate" on the radio), chase runners
+  on foot and call things out. Turn them off in the pause menu if you like to work alone.
+- **Ambulances and fire engines** drive to scenes with lights and sirens; traffic pulls over
+  for them. Request EMS on a crash call, or see them on their own calls around the city.
+- **Wipers:** D-pad up in the car (or tap WIPER on the Vita touchscreen). Rain beads up on the
+  windshield and the blades clear it.
+- **Saving:** your score, shifts worked, time on duty and options save on their own
+  (PS3: in the game's folder, Vita: `ux0:data/PolyPolice/save.dat`).
+
 ## The in-car screens
 
 The UI lives inside the car:
@@ -203,11 +218,12 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] High-poly GTA IV-style people (~9,400 triangles up close, light version far away):
       sculpted faces, fingers, 9 outfits, 7 hair styles, 4 kinds of shoes, male and female
 - [x] DualShock 3 rumble, recorded sound effects, a soundtrack that follows the action
-- [x] Open world: 41st-70th St across 11 avenues, Central Park, the Kingsbridge over the East River,
-      Brookfield; detailed blocks stream in on a worker thread, far blocks use a light version
+- [x] Open world: 41st-70th St across 11 avenues, Central Park, two bridges over the East River,
+      Brookfield and Northport; detailed blocks stream in on a worker thread, far blocks use a light version
 - [x] Weather (clear, overcast, rain with wet streets and puddles, fog) and day / night shifts
 - [x] Callouts: drunk driver, stolen car, wanted felon, shots fired, burglary in progress,
       crash with injuries (call EMS), domestic disturbance (take statements)
 - [x] 48 rooms across the map incl. Brookfield pizzerias; joggers in Central Park, people on the bridge
 - [x] PS Vita edition: PS1-style people, front touchscreen controls
-- [ ] Partner officer, more boroughs and bridges
+- [x] Partner officer, ambulances and fire engines, wipers and rain on the glass, saving
+- [x] Second borough (Northport) and a second bridge (steel truss)

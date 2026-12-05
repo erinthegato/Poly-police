@@ -1105,23 +1105,43 @@ static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lo
     }
 }
 
-// ---- The East River waterfront: promenades with railings on both shores.
+// ---- The East River waterfront: promenades with railings on every shore.
+// A seawall face plus railing along one strip, skipping the bridge mouths (on the x-facing walls).
+static void seawallX(MeshBuilder& b, const World& w, float x, float z0, float z1, float top, int dir) {
+    float bz[2] = {w.streetZ(World::BRIDGE_S), w.streetZ(World::BRIDGE2_S)}, bh = World::BRIDGE_HALF;
+    // Split [z0,z1] around both bridge mouths
+    float za[3] = {z0, bz[0] + bh, bz[1] + bh}, zb[3] = {bz[0] - bh, bz[1] - bh, z1};
+    for (int k = 0; k < 3; ++k) {
+        float lo = maxf(za[k], z0), hi = minf(zb[k], z1);
+        if (hi <= lo) continue;
+        b.color(104, 100, 92);
+        if (dir > 0) b.quad(Vec3(x, -0.6f, hi), Vec3(x, -0.6f, lo), Vec3(x, top, lo), Vec3(x, top, hi));
+        else b.quad(Vec3(x, -0.6f, lo), Vec3(x, -0.6f, hi), Vec3(x, top, hi), Vec3(x, top, lo));
+        b.color(30, 34, 32);
+        float rx = x - dir * 0.3f;
+        b.box(Vec3(rx - 0.05f, top, lo), Vec3(rx + 0.05f, top + 1.05f, hi), true);
+        for (float z = lo + 1.0f; z < hi; z += 3.0f) b.box(Vec3(rx - 0.08f, top, z), Vec3(rx + 0.08f, top + 1.1f, z + 0.12f), true);
+    }
+}
+
 static void buildWaterfront(MeshBuilder& b, const World& w, int a, int s, bool lod) {
     float c[4];
     chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
     const float R = World::ROAD_HALF, S = World::SIDEWALK, top = 0.15f;
     const float edge = R + S + 2.0f;
-    float bz = w.streetZ(World::BRIDGE_S), bh = World::BRIDGE_HALF;
-    // Promenade strips: x0, z0, x1, z1 and which side the water is on (0 +x, 1 -x, 2 +z, 3 -z)
     float mx = w.avenueX(World::RIVER_COL), bx = w.avenueX(World::RIVER_COL + 1);
-    float bzs0 = w.streetZ(World::BORO_S0), bzs1 = w.streetZ(World::BORO_S1);
-    struct Strip { float x0, z0, x1, z1; int water; } strips[6] = {
-        {mx + R, w.minZ() - 700.0f, mx + edge, w.maxZ() + 700.0f, 0},          // Manhattan east side
-        {bx - edge, bzs0 - edge, bx - R, bzs1 + edge, 1},                         // Brookfield west side
-        {bx - edge, bzs0 - edge, w.maxX() + 700.0f, bzs0 - R, 3},                 // Brookfield south shore
-        {bx - edge, bzs1 + R, w.maxX() + 700.0f, bzs1 + edge, 2},                 // Brookfield north shore
-        {0, 0, 0, 0, -1}, {0, 0, 0, 0, -1}};
-    for (int i = 0; i < 4; ++i) {
+    // Promenade strips: x0, z0, x1, z1 and which side the water is on (0 +x, 1 -x, 2 +z, 3 -z)
+    struct Strip { float x0, z0, x1, z1; int water; } strips[7];
+    int n = 0;
+    strips[n++] = {mx + R, w.minZ() - 700.0f, mx + edge, w.maxZ() + 700.0f, 0};         // Manhattan east side
+    const int bs0[2] = {World::BORO_S0, World::NORTH_S0}, bs1[2] = {World::BORO_S1, World::NORTH_S1};
+    for (int k = 0; k < 2; ++k) {
+        float z0 = w.streetZ(bs0[k]), z1 = w.streetZ(bs1[k]);
+        strips[n++] = {bx - edge, z0 - edge, bx - R, z1 + edge, 1};                        // west side
+        strips[n++] = {bx - edge, z0 - edge, w.maxX() + 700.0f, z0 - R, 3};                // south shore
+        strips[n++] = {bx - edge, z1 + R, w.maxX() + 700.0f, z1 + edge, 2};                // north shore
+    }
+    for (int i = 0; i < n; ++i) {
         const Strip& st = strips[i];
         b.color(150, 148, 142, MAT_SIDEWALK);
         clippedTop(b, st.x0, st.z0, st.x1, st.z1, top, c);
@@ -1129,32 +1149,17 @@ static void buildWaterfront(MeshBuilder& b, const World& w, int a, int s, bool l
         // Seawall face down to the water and an iron railing along the edge
         float x0 = maxf(st.x0, c[0]), x1 = minf(st.x1, c[2]), z0 = maxf(st.z0, c[1]), z1 = minf(st.z1, c[3]);
         if (x1 <= x0 || z1 <= z0) continue;
-        b.color(104, 100, 92);
         if (st.water == 0) {
-            // leave the bridge's mouth open
-            float za[2] = {z0, bz + bh}, zb[2] = {bz - bh, z1};
-            for (int k = 0; k < 2; ++k) {
-                if (zb[k] <= za[k]) continue;
-                b.quad(Vec3(st.x1, -0.6f, zb[k]), Vec3(st.x1, -0.6f, za[k]), Vec3(st.x1, top, za[k]), Vec3(st.x1, top, zb[k]));
-                b.color(30, 34, 32);
-                b.box(Vec3(st.x1 - 0.35f, top, za[k]), Vec3(st.x1 - 0.25f, top + 1.05f, zb[k]), true);
-                for (float z = za[k] + 1.0f; z < zb[k]; z += 3.0f) b.box(Vec3(st.x1 - 0.38f, top, z), Vec3(st.x1 - 0.22f, top + 1.1f, z + 0.12f), true);
-                b.color(104, 100, 92);
-            }
+            if (st.x1 >= c[0] && st.x1 < c[2]) seawallX(b, w, st.x1, z0, z1, top, 1);
         } else if (st.water == 1) {
-            float za[2] = {z0, bz + bh}, zb[2] = {bz - bh, z1};
-            for (int k = 0; k < 2; ++k) {
-                if (zb[k] <= za[k]) continue;
-                b.quad(Vec3(st.x0, -0.6f, za[k]), Vec3(st.x0, -0.6f, zb[k]), Vec3(st.x0, top, zb[k]), Vec3(st.x0, top, za[k]));
-                b.color(30, 34, 32);
-                b.box(Vec3(st.x0 + 0.25f, top, za[k]), Vec3(st.x0 + 0.35f, top + 1.05f, zb[k]), true);
-                b.color(104, 100, 92);
-            }
+            if (st.x0 >= c[0] && st.x0 < c[2]) seawallX(b, w, st.x0, z0, z1, top, -1);
         } else if (st.water == 3) {
+            b.color(104, 100, 92);
             b.quad(Vec3(x0, -0.6f, st.z0), Vec3(x1, -0.6f, st.z0), Vec3(x1, top, st.z0), Vec3(x0, top, st.z0));
             b.color(30, 34, 32);
             b.box(Vec3(x0, top, st.z0 + 0.25f), Vec3(x1, top + 1.05f, st.z0 + 0.35f), true);
         } else {
+            b.color(104, 100, 92);
             b.quad(Vec3(x1, -0.6f, st.z1), Vec3(x0, -0.6f, st.z1), Vec3(x0, top, st.z1), Vec3(x1, top, st.z1));
             b.color(30, 34, 32);
             b.box(Vec3(x0, top, st.z1 - 0.35f), Vec3(x1, top + 1.05f, st.z1 - 0.25f), true);
@@ -1162,12 +1167,15 @@ static void buildWaterfront(MeshBuilder& b, const World& w, int a, int s, bool l
     }
 }
 
-// ---- Kingsbridge: a steel deck on stone towers over the East River, ramps at both ends.
-static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) {
+static void buildTruss(MeshBuilder& b, const World& w, float bz, float xa, float xb, const float* c, bool lod);
+
+// ---- The two East River bridges. Kingsbridge: a steel deck on stone towers with cables.
+// The Northport Bridge: the same deck inside a riveted steel truss.
+static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod, int which) {
     float c[4];
     chunkRect(w, a, s, &c[0], &c[1], &c[2], &c[3]);
     const float R = World::ROAD_HALF, H = World::BRIDGE_HALF;
-    float bz = w.streetZ(World::BRIDGE_S);
+    float bz = w.streetZ(which == 1 ? World::BRIDGE_S : World::BRIDGE2_S);
     if (bz < c[1] || bz >= c[3]) return;
     float edge = R + World::SIDEWALK + 2.0f;
     float xa = w.avenueX(World::RIVER_COL) + edge, xb = w.avenueX(World::RIVER_COL + 1) - edge;
@@ -1215,6 +1223,7 @@ static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) 
             }
         }
     }
+    if (which == 2) { buildTruss(b, w, bz, xa, xb, c, lod); return; }
     // Two stone towers with steel cables (the river's landmark)
     float t[2] = {xa + (xb - xa) * 0.3f, xa + (xb - xa) * 0.7f};
     for (int k = 0; k < 2; ++k) {
@@ -1275,6 +1284,57 @@ static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) 
                     prev = cur;
                 }
             }
+        }
+    }
+}
+
+// Steel truss over the Northport Bridge deck: two side trusses (top chord, posts, diagonals),
+// overhead cross bracing, piers in the water and red warning lights. LOD keeps the chords and lights.
+static void buildTruss(MeshBuilder& b, const World& w, float bz, float xa, float xb, const float* c, bool lod) {
+    const float H = World::BRIDGE_HALF, panel = 16.0f;
+    // The truss is tallest over the middle (a gentle camelback) and covers the deck between the piers.
+    float t0 = xa + 50.0f, t1 = xb - 50.0f;
+    int panels = (int)((t1 - t0) / panel);
+    float pw = (t1 - t0) / panels;
+    for (int i = 0; i < panels; ++i) {
+        float x0 = t0 + i * pw, x1 = x0 + pw, mid = (x0 + x1) * 0.5f;
+        if (mid < c[0] || mid >= c[2]) continue;
+        float y0 = w.groundHeight(Vec2(x0, bz)), y1 = w.groundHeight(Vec2(x1, bz));
+        float u0 = (x0 - t0) / (t1 - t0), u1 = (x1 - t0) / (t1 - t0);
+        float h0 = 10.0f + 4.0f * sinf(u0 * PI), h1 = 10.0f + 4.0f * sinf(u1 * PI);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H + 0.4f);
+            b.color(92, 70, 58);                                 // rust-red painted steel
+            Vec3 bl(x0, y0 - 0.4f, z), br(x1, y1 - 0.4f, z), tl(x0, y0 + h0, z), tr(x1, y1 + h1, z);
+            b.beam(bl, br, lod ? 0.6f : 0.4f);                   // bottom chord
+            b.beam(tl, tr, lod ? 0.6f : 0.45f);                  // top chord
+            if (lod) continue;
+            b.beam(bl, tl, 0.3f);                                // post
+            if (i == panels - 1) b.beam(br, tr, 0.3f);
+            b.beam(i < panels / 2 ? bl : br, i < panels / 2 ? tr : tl, 0.22f);   // diagonal (Pratt pattern)
+        }
+        if (lod) continue;
+        // Overhead sway bracing between the two trusses
+        b.color(80, 62, 52);
+        float zl = bz - H - 0.4f, zr = bz + H + 0.4f;
+        b.beam(Vec3(x0, y0 + h0, zl), Vec3(x0, y0 + h0, zr), 0.2f);
+        b.beam(Vec3(x0, y0 + h0, zl), Vec3(x1, y1 + h1, zr), 0.12f);
+        b.beam(Vec3(x0, y0 + h0, zr), Vec3(x1, y1 + h1, zl), 0.12f);
+    }
+    // Piers and their warning lights (also on the far version, so the bridge reads at night)
+    for (int k = 0; k <= 4; ++k) {
+        float x = t0 + (t1 - t0) * k / 4.0f;
+        if (x < c[0] || x >= c[2]) continue;
+        float deck = w.groundHeight(Vec2(x, bz));
+        if (k > 0 && k < 4) {
+            b.color(118, 112, 100);
+            b.box(Vec3(x - 3.5f, -0.6f, bz - H - 2.0f), Vec3(x + 3.5f, deck - 1.6f, bz + H + 2.0f), true, false, !lod);
+        }
+        float u = (x - t0) / (t1 - t0), top = deck + 10.0f + 4.0f * sinf(u * PI);
+        b.color(255, 60, 40, MAT_HEADLIGHT);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H + 0.4f);
+            b.box(Vec3(x - 0.35f, top + 0.4f, z - 0.35f), Vec3(x + 0.35f, top + 1.0f, z + 0.35f));
         }
     }
 }
@@ -1366,12 +1426,15 @@ static void buildOutskirts(MeshBuilder& b, const World& w) {
     float eastShore = w.avenueX(World::RIVER_COL) + R + S + 2.0f;            // Manhattan's east edge
     float boroW = w.avenueX(World::RIVER_COL + 1) - R - S - 2.0f;           // Brookfield's west edge
     float boroS = w.streetZ(World::BORO_S0) - R - S - 2.0f, boroN = w.streetZ(World::BORO_S1) + R + S + 2.0f;
+    float northS = w.streetZ(World::NORTH_S0) - R - S - 2.0f, northN = w.streetZ(World::NORTH_S1) + R + S + 2.0f;
     b.color(88, 86, 80);
     // Manhattan ground
     b.quad(Vec3(w.minX() - 30.0f, -0.05f, cz + far), Vec3(eastShore, -0.05f, cz + far),
            Vec3(eastShore, -0.05f, cz - far), Vec3(w.minX() - 30.0f, -0.05f, cz - far));
     // Brookfield ground (a peninsula reaching out east)
     b.quad(Vec3(boroW, -0.05f, boroN), Vec3(cx + far, -0.05f, boroN), Vec3(cx + far, -0.05f, boroS), Vec3(boroW, -0.05f, boroS));
+    // Northport ground (the second peninsula, further uptown)
+    b.quad(Vec3(boroW, -0.05f, northN), Vec3(cx + far, -0.05f, northN), Vec3(cx + far, -0.05f, northS), Vec3(boroW, -0.05f, northS));
     // Water: the Hudson to the west, the East River and the bay around Brookfield
     b.color(40, 62, 72, MAT_WATER);
     b.quad(Vec3(cx - far, -0.6f, cz + far), Vec3(w.minX() - 6.0f, -0.6f, cz + far),
@@ -1387,16 +1450,18 @@ static void buildOutskirts(MeshBuilder& b, const World& w) {
     b.box(Vec3(w.minX(), 0, w.minZ() - 1.0f), Vec3(eastShore - S, 0.85f, w.minZ() - 0.4f));
     b.box(Vec3(w.minX(), 0, w.maxZ() + 0.4f), Vec3(eastShore - S, 0.85f, w.maxZ() + 1.0f));
     b.box(Vec3(w.maxX() + 0.4f, 0, boroS + 2.0f), Vec3(w.maxX() + 1.0f, 0.85f, boroN - 2.0f));
+    b.box(Vec3(w.maxX() + 0.4f, 0, northS + 2.0f), Vec3(w.maxX() + 1.0f, 0.85f, northN - 2.0f));
     // Distant skyline blocks (fog hides their simplicity): uptown, downtown and further into Brookfield
     Rng rng(777);
     for (int i = 0; i < 260 && !b.full(); ++i) {
         float x, z;
-        int zone = i % 3;
+        int zone = i % 4;
         if (zone == 0) { x = rng.range(w.minX(), eastShore - 30.0f); z = w.maxZ() + rng.range(60.0f, 900.0f); }
         else if (zone == 1) { x = rng.range(w.minX(), eastShore - 30.0f); z = w.minZ() - rng.range(60.0f, 900.0f); }
-        else { x = w.maxX() + rng.range(60.0f, 900.0f); z = rng.range(boroS + 30.0f, boroN - 30.0f); }
+        else if (zone == 2) { x = w.maxX() + rng.range(60.0f, 900.0f); z = rng.range(boroS + 30.0f, boroN - 30.0f); }
+        else { x = w.maxX() + rng.range(60.0f, 900.0f); z = rng.range(northS + 30.0f, northN - 30.0f); }
         float sz = rng.range(14.0f, 40.0f);
-        float h = zone == 2 ? rng.range(10.0f, 40.0f) : rng.range(30.0f, 200.0f);
+        float h = zone >= 2 ? rng.range(10.0f, zone == 3 ? 70.0f : 40.0f) : rng.range(30.0f, 200.0f);
         float g = rng.range(0.35f, 0.6f);
         b.colorf(g * 0.9f, g * 0.95f, g, h > 90.0f ? MAT_CURTAIN : MAT_WINDOWS);
         b.box(Vec3(x - sz, 0, z - sz), Vec3(x + sz, h, z + sz), true, false, true);
@@ -1405,7 +1470,7 @@ static void buildOutskirts(MeshBuilder& b, const World& w) {
     b.color(70, 78, 62);
     b.box(Vec3(w.minX() - 700.0f, -0.6f, cz - far), Vec3(w.minX() - 560.0f, 25.0f, cz + far));
     b.color(78, 80, 74);
-    b.box(Vec3(boroW, -0.6f, boroN + 650.0f), Vec3(cx + far, 6.0f, boroN + 800.0f));
+    b.box(Vec3(boroW + 400.0f, -0.6f, northN + 650.0f), Vec3(cx + far, 6.0f, northN + 800.0f));
     b.box(Vec3(boroW, -0.6f, boroS - 800.0f), Vec3(cx + far, 6.0f, boroS - 650.0f));
 }
 
@@ -1415,7 +1480,8 @@ static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
     buildChunkGround(b, world, a, s);
     buildParkPiece(b, world, a, s, false);
     buildWaterfront(b, world, a, s, false);
-    buildBridge(b, world, a, s, false);
+    buildBridge(b, world, a, s, false, 1);
+    buildBridge(b, world, a, s, false, 2);
     Node node = {a, s};
     if (world.validNode(node)) {
         Vec2 n = world.nodePos(node);
@@ -1426,7 +1492,7 @@ static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
         // Traffic signals on two opposite corners: avenues green, cross streets red.
         float cc = World::ROAD_HALF + 0.9f;
         bool cross = (armExists(world, a, s, 0) || armExists(world, a, s, 1)) && (armExists(world, a, s, 2) || armExists(world, a, s, 3));
-        bool bridgeEnd = s == World::BRIDGE_S && (a == World::RIVER_COL || a == World::RIVER_COL + 1);   // always signalled
+        bool bridgeEnd = World::isBridgeStreet(s) && (a == World::RIVER_COL || a == World::RIVER_COL + 1);   // always signalled
         if (cross && (bridgeEnd || world.walkableBlock(a, s - 1) || world.blockType(a, s - 1) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(cc, -cc), 3, true);
         if (cross && (bridgeEnd || world.walkableBlock(a - 1, s) || world.blockType(a - 1, s) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(-cc, cc), 0, false);
         // Corner furniture, varied by a hash of the intersection
@@ -1497,7 +1563,8 @@ static void buildChunkLod(MeshBuilder& b, const World& world, int a, int s) {
         }
     buildParkPiece(b, world, a, s, true);
     buildWaterfront(b, world, a, s, true);
-    buildBridge(b, world, a, s, true);
+    buildBridge(b, world, a, s, true, 1);
+    buildBridge(b, world, a, s, true, 2);
     // Buildings as plain boxes with the same wall material (the shader still draws windows)
     for (int i = 0; i < world.buildingCount; ++i) {
         const Building& bd = world.buildings[i];

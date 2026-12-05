@@ -311,7 +311,7 @@ Vec2 Game::pathPoint(int kind, float s, float side) const {
     float x0 = world.avenueX(World::RIVER_COL) + World::ROAD_HALF + 1.5f;
     float L = pathLength(2);
     s = clampf(s, 0.0f, L);
-    return Vec2(x0 + s, world.streetZ(World::BRIDGE_S) + side);
+    return Vec2(x0 + s, world.streetZ(kind == 3 ? World::BRIDGE2_S : World::BRIDGE_S) + side);
 }
 
 int Game::spawnPathPed(int kind) {
@@ -357,11 +357,13 @@ void Game::manageAmbientPeds() {
             if (peds[i].active && peds[i].state == PED_PATH) { if (peds[i].pathKind == 1) joggers++; else walkers++; }
         float parkD = (world.parkDrive[0] - me).len();
         for (int k = 0; k < World::DRIVE_POINTS; k += 4) parkD = minf(parkD, (world.parkDrive[k] - me).len());
-        Vec2 bridgeMid((world.avenueX(World::RIVER_COL) + world.avenueX(World::RIVER_COL + 1)) * 0.5f, world.streetZ(World::BRIDGE_S));
-        float bridgeD = maxf(0.0f, absf(me.x - bridgeMid.x) - 240.0f) + absf(me.z - bridgeMid.z);
+        float midX = (world.avenueX(World::RIVER_COL) + world.avenueX(World::RIVER_COL + 1)) * 0.5f;
+        float dz1 = absf(me.z - world.streetZ(World::BRIDGE_S)), dz2 = absf(me.z - world.streetZ(World::BRIDGE2_S));
+        int bridgeKind = dz1 < dz2 ? 2 : 3;
+        float bridgeD = maxf(0.0f, absf(me.x - midX) - 240.0f) + minf(dz1, dz2);
         float fewer = (lateNight() ? 0.3f : 1.0f) * (1.0f - 0.7f * weather.rain);
         if (parkD < 160.0f && joggers < (int)(7 * fewer)) { int j = spawnPathPed(1); if (j >= 0 && (peds[j].pos - me).len() > 175.0f) peds[j].active = false; }
-        if (bridgeD < 160.0f && walkers < (int)(4 * fewer)) { int j = spawnPathPed(2); if (j >= 0 && (peds[j].pos - me).len() > 175.0f) peds[j].active = false; }
+        if (bridgeD < 160.0f && walkers < (int)(4 * fewer)) { int j = spawnPathPed(bridgeKind); if (j >= 0 && (peds[j].pos - me).len() > 175.0f) peds[j].active = false; }
     }
     // Fewer people out late at night or in the rain
     float crowd = (lateNight() ? 0.45f : 1.0f) * (1.0f - 0.5f * weather.rain);
@@ -489,7 +491,7 @@ void Game::updateAmbientPed(int i, float dt) {
         }
         // Follow the path; bridge walkers turn around at the ends
         p.pathPos += p.loopDir * p.walkSpeed * dt;
-        if (p.pathKind == 2) {
+        if (p.pathKind >= 2) {
             float L = pathLength(2);
             if (p.pathPos < 0.0f || p.pathPos > L) { p.loopDir = -p.loopDir; p.pathPos = clampf(p.pathPos, 0.0f, L); }
         }
