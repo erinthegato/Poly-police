@@ -18,7 +18,7 @@ TouchControls::Target TouchControls::hitTest(const Scene& s, const Game& g, floa
         int ci = s.screenCanvas[cabin::CONSOLE];
         if (s.canvasPoint(ci, x, y, &cu, &cv)) {
             const cabin::Screen& sc = cabin::screen(cabin::CONSOLE);
-            int b = Scene::consoleButtonAt((float)sc.canvasW, (float)sc.canvasH, cu, cv);
+            int b = Scene::consoleButtonAt((float)sc.canvasW, (float)sc.canvasH, cu, cv);   // 0..6
             if (b >= 0) { *index = b; return T_CONSOLE; }
         }
         // The laptop and the GPS: a little margin around the glass for fat fingers
@@ -51,6 +51,7 @@ void TouchControls::tap(const Scene& s, const Game& g, Input& in) {
             case 2: in.sirenPick = SIREN_YELP; break;
             case 4: in.l1 = true; break;                  // STOP: pull over the car ahead
             case 5: in.select = true; break;              // RADIO
+            case 6: in.wiperToggle = true; break;         // WIPER
             default: break;                               // HORN is held, not tapped
         }
         break;

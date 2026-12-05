@@ -22,6 +22,8 @@ void Scene::hintOutline(const Game& g, float x, float y, float w, float h) {
 Scene::Scene() : itemCount(0), hudQuadCount(0), canvasCount(0), interiorVisible(false),
                  culledChunks(0), drawnChunks(0), clipOn(false), clipX(0), clipY(0), clipW(0), clipH(0) {
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) chunkFade[c] = 0.0f;
+    for (int k = 0; k < 8; ++k) glassWet[k] = 0.0f;
+    lastClock = 0.0f;
 }
 
 DrawItem* Scene::add(int mesh, int pass, const Mat4& m) {
@@ -440,6 +442,41 @@ void Scene::addInterior(const Game& g) {
     Mat4 wheel = carBody * Mat4::translation(cabin::WHEEL_CENTER) * Mat4::rotationX(cabin::WHEEL_TILT) *
                  Mat4::rotationZ(-car.steerAngle * 7.5f);
     add(MESH_STEERING, PASS_INTERIOR, wheel);
+
+    // Wipers and rain on the windshield. Drops build up in each sector of the glass and
+    // are wiped away as the blade passes over that sector.
+    {
+        float dt = clampf(g.clock - lastClock, 0.0f, 0.1f);
+        lastClock = g.clock;
+        float ph = car.wiperPhase;
+        float a = cabin::WIPER_MIN + (cabin::WIPER_MAX - cabin::WIPER_MIN) * (0.5f - 0.5f * cosf(ph * TWO_PI));
+        float sector = (cabin::WIPER_MAX - cabin::WIPER_MIN) / 8.0f;
+        const bool covered = false;
+        for (int k = 0; k < 8; ++k) {
+            float& wgl = glassWet[k];
+            if (light.rain > 0.02f && !covered) wgl = minf(1.0f, wgl + light.rain * dt * (0.25f + 0.08f * k));
+            else wgl = maxf(0.0f, wgl - dt * 0.03f);   // dries off slowly
+            float center = cabin::WIPER_MIN + (k + 0.5f) * sector;
+            if (ph > 0.0f && absf(a - center) < sector * 0.6f) wgl = 0.0f;
+            if (wgl > 0.01f) {
+                DrawItem* d = add(MESH_DROPS0 + k, PASS_INTERIOR_BLEND, carBody);
+                if (d) d->tint[3] = wgl * 0.75f;
+            }
+        }
+        Vec3 across, up;
+        cabin::wiperBasis(&across, &up);
+        Vec3 n = cabin::windshieldNormal();
+        for (int w = 0; w < 2; ++w) {
+            Vec3 pivot = cabin::WIPER_PIVOT + across * (w * 0.62f);
+            float ang = a - w * 0.08f;
+            Vec3 X = across * cosf(ang) + up * sinf(ang), Y = n, Z = X.cross(Y);
+            Mat4 M;
+            M.at(0, 0) = X.x; M.at(0, 1) = Y.x; M.at(0, 2) = Z.x; M.at(0, 3) = pivot.x + n.x * 0.02f;
+            M.at(1, 0) = X.y; M.at(1, 1) = Y.y; M.at(1, 2) = Z.y; M.at(1, 3) = pivot.y + n.y * 0.02f;
+            M.at(2, 0) = X.z; M.at(2, 1) = Y.z; M.at(2, 2) = Z.z; M.at(2, 3) = pivot.z + n.z * 0.02f;
+            add(MESH_WIPER, PASS_INTERIOR, carBody * M);
+        }
+    }
 
     // Screens: each is a canvas mapped onto its physical place in the cabin.
     for (int sIdx = 0; sIdx < cabin::SCREEN_COUNT; ++sIdx) {
@@ -877,29 +914,30 @@ void Scene::drawGps(const Game& g, float w, float h) {
 void Scene::drawConsole(const Game& g, float w, float h) {
     const Vehicle& car = g.vehicles[g.peds[g.playerPed].vehicle];
     rect(0, 0, w, h, RGBA(12, 12, 14));
-    struct Btn { const char* label; bool on; uint32_t color; } btns[6] = {
+    struct Btn { const char* label; bool on; uint32_t color; } btns[7] = {
         {"LIGHTS", car.lightsOn, RGBA(230, 50, 45)},
         {"WAIL", car.siren == SIREN_WAIL, RGBA(235, 160, 40)},
         {"YELP", car.siren == SIREN_YELP, RGBA(235, 160, 40)},
         {"HORN", car.horn, RGBA(220, 220, 220)},
         {"STOP", g.stopStage != STOP_NONE, RGBA(80, 150, 240)},   // pull over the car ahead (L1)
         {"RADIO", g.menu.id == MENU_RADIO, RGBA(80, 150, 240)},   // radio menu (Select)
+        {"WIPER", car.wipers, RGBA(120, 200, 120)},               // windshield wipers (D-pad up)
     };
-    float bw = (w - 16) / 3.0f, bh = (h - 14) / 2.0f;
-    for (int i = 0; i < 6; ++i) {
-        float x = 4 + (i % 3) * (bw + 4), y = 4 + (i / 3) * (bh + 6);
+    float bw = (w - 20) / 4.0f, bh = (h - 14) / 2.0f;
+    for (int i = 0; i < 7; ++i) {
+        float x = 4 + (i % 4) * (bw + 4), y = 4 + (i / 4) * (bh + 6);
         bool flashLit = btns[i].on && (i != 0 || fmodf(g.clock * 3.2f, 1.0f) < 0.6f);
         rect(x, y, bw, bh, flashLit ? btns[i].color : RGBA(34, 34, 38));
         hintOutline(g, x, y, bw, bh);
-        text(x + (bw - textWidth(btns[i].label, 0.42f)) * 0.5f, y + bh * 0.5f - 7, btns[i].label, 0.42f,
+        text(x + (bw - textWidth(btns[i].label, 0.36f)) * 0.5f, y + bh * 0.5f - 6, btns[i].label, 0.36f,
              flashLit ? RGBA(20, 20, 20) : RGBA(150, 150, 155));
     }
 }
 
 int Scene::consoleButtonAt(float w, float h, float x, float y) {
-    float bw = (w - 16) / 3.0f, bh = (h - 14) / 2.0f;
-    for (int i = 0; i < 6; ++i) {
-        float bx = 4 + (i % 3) * (bw + 4), by = 4 + (i / 3) * (bh + 6);
+    float bw = (w - 20) / 4.0f, bh = (h - 14) / 2.0f;
+    for (int i = 0; i < 7; ++i) {
+        float bx = 4 + (i % 4) * (bw + 4), by = 4 + (i / 4) * (bh + 6);
         if (x >= bx - 2 && x <= bx + bw + 2 && y >= by - 3 && y <= by + bh + 3) return i;
     }
     return -1;

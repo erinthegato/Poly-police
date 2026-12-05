@@ -12,6 +12,7 @@ void Input::clear() {
     clearTouchEvents();
     waypointPos = Vec2(0, 0);
     glance = false;
+    wiperToggle = false;
 }
 
 const char* modelName(int model) { return vehicleSpec(model).name; }
@@ -332,6 +333,7 @@ void Game::updatePlayerInCar(float dt) {
             car.siren = car.siren == cur.sirenPick ? SIREN_OFF : cur.sirenPick;
             if (car.siren != SIREN_OFF) car.lightsOn = true;
         }
+        if (cur.wiperToggle || pressed(&Input::up)) car.wipers = !car.wipers;   // D-pad up / WIPER button
         if (pressed(&Input::circle)) {
             car.lightsOn = !car.lightsOn;
             if (!car.lightsOn) car.siren = SIREN_OFF;

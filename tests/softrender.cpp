@@ -25,7 +25,7 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     Vec3 base(v.r, v.g, v.b);
     Vec3 N = v.n.normalized();
     Vec3 V = (sc.eye - v.wp).normalized();
-    *alphaOut = 1.0f;
+    *alphaOut = it.tint[3];
     if (mat <= 12) { *alphaOut = v.r * it.tint[3]; return Vec3(0, 0, 0); }
     if (mat <= 25) {  // sky gradient by direction
         float t = clampf(v.wp.y - sc.eye.y, 0, 1200) / 1200.0f;
@@ -169,7 +169,7 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
         Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1)) + Vec3(1.0f, 0.62f, 0.28f) * (L.night * wetK * 0.45f);
         c = lerp3(c, env, fres * wetRefl);
     }
-    if (it.pass != PASS_INTERIOR) {
+    if (it.pass != PASS_INTERIOR && it.pass != PASS_INTERIOR_BLEND) {
         float dist = (v.wp - sc.eye).len();
         float f = clampf((dist - L.fogStart) / L.fogRange, 0, 1) * L.fogMax;
         c = lerp3(c, L.fogColor, f);
@@ -262,8 +262,9 @@ static void clipAndRaster(const Scene& sc, const DrawItem* it, CV in[3], bool bl
 
 static void drawItem(const Scene& sc, const MeshLibrary& lib, const DrawItem& it) {
     const MeshData& m = lib.get(it.mesh);
-    Mat4 mvp = (it.pass == PASS_INTERIOR ? sc.viewProjInterior : sc.viewProj) * it.model;
-    bool blend = it.pass == PASS_BLEND;
+    bool cabinPass = it.pass == PASS_INTERIOR || it.pass == PASS_INTERIOR_BLEND;
+    Mat4 mvp = (cabinPass ? sc.viewProjInterior : sc.viewProj) * it.model;
+    bool blend = it.pass == PASS_BLEND || it.pass == PASS_INTERIOR_BLEND;
     bool dw = it.pass == PASS_OPAQUE || it.pass == PASS_INTERIOR;
     for (int i = 0; i + 2 < m.indexCount; i += 3) {
         CV v[3];
@@ -317,6 +318,7 @@ static void render(const Scene& sc, const MeshLibrary& lib, const char* path) {
     if (sc.interiorVisible) {
         for (int k = 0; k < W * H; ++k) depth[k] = 1e9f;  // clear depth, then draw the cabin
         for (int i = 0; i < sc.itemCount; ++i) if (sc.items[i].pass == PASS_INTERIOR) drawItem(sc, lib, sc.items[i]);
+        for (int i = 0; i < sc.itemCount; ++i) if (sc.items[i].pass == PASS_INTERIOR_BLEND) drawItem(sc, lib, sc.items[i]);
     }
     for (int c = 0; c < sc.canvasCount; ++c) drawCanvas(sc, sc.canvases[c]);
     FILE* f = fopen(path, "wb");
@@ -506,6 +508,18 @@ int main(int argc, char** argv) {
     in.r2 = 0; in.circle = true; game.update(in, 1.0f / 60.0f); in.circle = false;
     for (int i = 0; i < 30; ++i) game.update(in, 1.0f / 60.0f);
     shot(dir, "5_driving");
+    // Same view in the rain, wipers on: drops build up, the blades clear them
+    {
+        Weather keep = game.weather;
+        game.weather.mode = 1 + WX_RAIN; game.weather.kind = WX_RAIN;
+        game.weather.rain = 1.0f; game.weather.cloud = 1.0f; game.weather.wetness = 1.0f;
+        game.vehicles[game.playerCar].wipers = true;
+        Input none;
+        for (int f = 0; f < 200; ++f) { game.update(none, 1.0f / 60.0f); scene.build(game, lib, 16.0f / 9.0f); }
+        shot(dir, "28_driving_rain");
+        game.weather = keep;
+        game.vehicles[game.playerCar].wipers = false;
+    }
 
     // 6) Street life: a minute of simulated pedestrians, traffic and patrols, seen from a corner
     {

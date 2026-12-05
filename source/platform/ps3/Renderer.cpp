@@ -424,6 +424,12 @@ void Renderer::draw(const Scene& s, bool cullFlip) {
         rsxSetDepthWriteEnable(context, GCM_TRUE);
         rsxSetDepthFunc(context, GCM_LESS);
         drawPass(s, PASS_INTERIOR, s.viewProjInterior);
+        // Rain on the windshield: see-through, depth tested against the cabin
+        rsxSetBlendEnable(context, GCM_TRUE);
+        rsxSetDepthWriteEnable(context, GCM_FALSE);
+        rsxSetDepthFunc(context, GCM_LEQUAL);
+        drawPass(s, PASS_INTERIOR_BLEND, s.viewProjInterior);
+        rsxSetBlendEnable(context, GCM_FALSE);
     }
     // Screens in the cabin and the flat overlay
     drawCanvases(s);

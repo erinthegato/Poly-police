@@ -71,6 +71,8 @@ struct Vehicle {
     bool lightsOn;
     int siren;
     bool horn;
+    bool wipers;            // windshield wipers running
+    float wiperPhase;       // 0..1 per back-and-forth sweep
 
     // Who is inside (ped indices, -1 = empty)
     int driver;

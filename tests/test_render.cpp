@@ -185,7 +185,7 @@ int main() {
         tapAt(game, scene, lib, 0.25f, 0.75f);   // lower half of the view: glance down at the controls
         for (int f = 0; f < 60; ++f) { Input in; touch.update(0, 0, scene, game, in); game.update(in, 1.0f / 60.0f); scene.build(game, lib, 16.0f / 9.0f); }
         const cabin::Screen& con = cabin::screen(cabin::CONSOLE);
-        float bw = (con.canvasW - 16) / 3.0f, bh = (con.canvasH - 14) / 2.0f;
+        float bw = (con.canvasW - 20) / 4.0f, bh = (con.canvasH - 14) / 2.0f;   // 4 x 2 buttons
         bool ok = canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 0.5f, 4 + bh * 0.5f, &sx, &sy);
         CHECK(game.cadOpen == false, "touch: a glance doesn't open the laptop");
         printf("touch: LIGHTS button at %.2f, %.2f of the screen (in front %d, cam pitch %.2f orbit %.2f)\n", sx, sy, ok, game.camPitch, game.camOrbit);
@@ -212,7 +212,12 @@ int main() {
         tapAt(game, scene, lib, sx, sy);
         printf("touch: route set %.0f m east of the car\n", (game.waypoint - me).x);
         CHECK(game.hasWaypoint && absf((game.waypoint - me).x - 100.0f) < 25.0f, "touch: tapping the GPS map sets a route");
+        tapAt(game, scene, lib, 0.25f, 0.75f);   // glance down again
+        for (int f = 0; f < 60; ++f) { Input in; touch.update(0, 0, scene, game, in); game.update(in, 1.0f / 60.0f); scene.build(game, lib, 16.0f / 9.0f); }
         canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 2.5f + 8, 4 + bh * 1.5f + 6, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(game.vehicles[game.playerCar].wipers, "touch: WIPER starts the wipers");
+        canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 1.5f + 4, 4 + bh * 1.5f + 6, &sx, &sy);
         tapAt(game, scene, lib, sx, sy);
         CHECK(game.menu.id == MENU_RADIO, "touch: RADIO opens the radio menu");
         int closeLine = game.menu.count - 1;

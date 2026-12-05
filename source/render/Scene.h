@@ -11,7 +11,8 @@ enum DrawPass {
     PASS_SKY = 0,     // drawn first, no depth writes
     PASS_OPAQUE,      // the world
     PASS_BLEND,       // shadows, smoke (alpha blended, no depth writes)
-    PASS_INTERIOR     // car cabin: depth is cleared first, uses its own near plane
+    PASS_INTERIOR,    // car cabin: depth is cleared first, uses its own near plane
+    PASS_INTERIOR_BLEND   // see-through things in the cabin (rain on the windshield), after the cabin
 };
 
 struct DrawItem {
@@ -53,6 +54,8 @@ public:
     static bool instantFade; // previews: swap far / detailed blocks without the cross-fade
     static float touchHint;  // Vita: 0..1, outlines the screens you can tap (the first few times)
     float chunkFade[MeshLibrary::CHUNK_COUNT];   // 0 = far version .. 1 = detailed version
+    float glassWet[8];       // rain on the windshield, per wiper sector (0 dry .. 1 covered)
+    float lastClock;
 
     Scene();
     void build(const Game& game, const MeshLibrary& lib, float aspect);

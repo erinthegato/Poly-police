@@ -34,6 +34,8 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     accelLong = accelLat = 0;
     bounce = bounceVel = 0;
     groundY = slopePitch = 0;
+    wipers = false;
+    wiperPhase = 0.0f;
     health = 100.0f;
     rpm = 0; skid = 0;
     color[0] = color[1] = color[2] = 200;
@@ -80,6 +82,12 @@ void Vehicle::update(float dt, const World& world) {
     float power = health > 25.0f ? 1.0f : (health > 0.0f ? 0.45f : 0.0f);
     float throttle = clampf(controls.throttle, 0, 1) * power;
     float brake = clampf(controls.brake, 0, 1);
+
+    // Wipers sweep about once every 1.3 s, and come to rest at the bottom when switched off
+    if (wipers || wiperPhase > 0.0f) {
+        wiperPhase += dt / 1.3f;
+        if (wiperPhase >= 1.0f) wiperPhase = wipers ? wiperPhase - 1.0f : 0.0f;
+    }
 
     // Gravity on ramps: rolls back uphill, speeds up downhill.
     float slope = world.slopeAlong(pos, forward());

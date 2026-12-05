@@ -1,7 +1,7 @@
 // Touchscreen controls (Vita front touch). Touches become the same inputs the buttons
 // make, so the game logic doesn't care where they came from:
 //   in the car: tap the light controller (LIGHTS, WAIL, YELP, hold HORN, STOP = pull over,
-//   RADIO), tap the laptop to open the CAD and its tabs, tap the GPS map to set a route;
+//   RADIO, WIPER), tap the laptop to open the CAD and its tabs, tap the GPS map to set a route;
 //   anywhere: tap a menu line to choose it; drag on the view to look around;
 //   on foot: tap the view to do what the on-screen prompt says (talk, cuff, get in...).
 #pragma once

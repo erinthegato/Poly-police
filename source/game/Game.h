@@ -22,10 +22,11 @@ struct Input {
     int sirenPick;      // SIREN_WAIL / SIREN_YELP pressed on the controller (-1 = none)
     bool waypointSet;   // a route was tapped on the GPS
     bool glance;        // touch: the driver looks down at the laptop and light controller
+    bool wiperToggle;   // touch: the WIPER button
     Vec2 waypointPos;
     Input() { clear(); }
     void clear();
-    void clearTouchEvents() { menuPick = cadTabPick = sirenPick = -1; waypointSet = false; }
+    void clearTouchEvents() { menuPick = cadTabPick = sirenPick = -1; waypointSet = false; wiperToggle = false; }
 };
 
 // ---------------------------------------------------------------- people

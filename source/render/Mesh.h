@@ -108,6 +108,9 @@ enum MeshId {
     MESH_SMOKE,         // puff for wrecked cars
     MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
     MESH_RAIN,          // rain streaks in a 24 x 12 x 24 m box (drawn around the camera)
+    MESH_WIPER,         // wiper arm + blade, pivot at the origin, lying along +X
+    MESH_DROPS0,        // raindrops on the windshield, one mesh per wiper sector (8)
+    MESH_DROPS_LAST = MESH_DROPS0 + 7,
     MESH_FIXED_COUNT
 };
 
@@ -213,4 +216,10 @@ namespace cabin {
     const Screen& screen(int i);
     // Top-left corner and unit axes of a screen turned to face the driver.
     void screenBasis(int i, Vec3* origin, Vec3* right, Vec3* down, Vec3* normal);
+    // The windshield's inside surface: u -1 (left) .. 1 (right), v 0 (bottom) .. 1 (top).
+    Vec3 windshieldPoint(float u, float v);
+    Vec3 windshieldNormal();                 // pointing into the cabin
+    static const Vec3 WIPER_PIVOT(-0.52f, 0.95f, -1.07f);
+    static const float WIPER_MIN = 0.06f, WIPER_MAX = 2.05f;   // sweep angles (radians, in the glass plane)
+    void wiperBasis(Vec3* across, Vec3* up);  // unit axes in the glass plane
 }

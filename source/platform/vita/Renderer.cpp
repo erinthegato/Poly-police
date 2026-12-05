@@ -240,6 +240,11 @@ void Renderer::draw(const Scene& s, bool cullFlip) {
         glClear(GL_DEPTH_BUFFER_BIT);
         glDepthFunc(GL_LESS);
         drawPass(s, PASS_INTERIOR, s.viewProjInterior);
+        glEnable(GL_BLEND);
+        glDepthMask(GL_FALSE);
+        glDepthFunc(GL_LEQUAL);
+        drawPass(s, PASS_INTERIOR_BLEND, s.viewProjInterior);
+        glDisable(GL_BLEND);
     }
     drawCanvases(s);
 }

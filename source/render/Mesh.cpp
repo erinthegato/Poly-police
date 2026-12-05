@@ -311,8 +311,57 @@ static void buildRain(MeshData* m) {
     b.finish();
 }
 
+// Raindrops on the windshield, sorted into 8 sectors by their angle around the driver's
+// wiper pivot, so each sector can be wiped clean when the blade passes over it.
+static void buildDrops(MeshLibrary& lib) {
+    using namespace cabin;
+    MeshBuilder* mb[8];
+    for (int k = 0; k < 8; ++k) mb[k] = new MeshBuilder(&lib.edit(MESH_DROPS0 + k));
+    Vec3 across, up;
+    wiperBasis(&across, &up);
+    Vec3 n = windshieldNormal();
+    Rng rng(9191);
+    for (int i = 0; i < 700; ++i) {
+        float u = rng.range(-0.95f, 0.95f), v = rng.range(0.03f, 0.97f);
+        Vec3 c = windshieldPoint(u, v) + n * 0.012f;
+        Vec3 rel = c - WIPER_PIVOT;
+        float ang = atan2f(rel.dot(up), rel.dot(across));
+        int k = (int)((ang - WIPER_MIN) / (WIPER_MAX - WIPER_MIN) * 8.0f);
+        if (k < 0) k = 0;
+        if (k > 7) k = 7;
+        MeshBuilder& b = *mb[k];
+        float r = rng.range(0.008f, 0.022f);
+        float stretch = rng.range(1.0f, 1.8f);     // some drops run down the glass
+        uint8_t g = (uint8_t)rng.range(200.0f, 245.0f);
+        b.color(g, g, (uint8_t)minf(255.0f, g + 15.0f), MAT_GLASS);
+        const int N = 6;
+        for (int s = 0; s < N; ++s) {
+            float a0 = TWO_PI * s / N, a1 = TWO_PI * (s + 1) / N;
+            Vec3 p0 = c + across * (cosf(a0) * r) + up * (sinf(a0) * r * (sinf(a0) < 0 ? stretch : 1.0f));
+            Vec3 p1 = c + across * (cosf(a1) * r) + up * (sinf(a1) * r * (sinf(a1) < 0 ? stretch : 1.0f));
+            Vec3 cc = c + n * 0.002f;   // a little bulge
+            Vec3 nn = (p0 - cc).cross(p1 - cc);
+            if (nn.dot(n) > 0) b.tri(cc, p0, p1); else b.tri(cc, p1, p0);
+        }
+    }
+    for (int k = 0; k < 8; ++k) { mb[k]->finish(); delete mb[k]; }
+}
+
+// Wiper: a black arm and a rubber blade, lying along +X from the pivot (+Y = toward the cabin).
+static void buildWiper(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(18, 18, 20);
+    b.box(Vec3(0.0f, 0.0f, -0.012f), Vec3(0.58f, 0.018f, 0.012f));        // arm
+    b.box(Vec3(-0.02f, 0.0f, -0.02f), Vec3(0.04f, 0.03f, 0.02f));         // pivot cap
+    b.color(10, 10, 11);
+    b.box(Vec3(0.08f, -0.004f, -0.008f), Vec3(0.62f, 0.006f, 0.008f));    // blade
+    b.finish();
+}
+
 static void buildEffects(MeshLibrary& lib) {
     buildRain(&lib.edit(MESH_RAIN));
+    buildDrops(lib);
+    buildWiper(&lib.edit(MESH_WIPER));
     {   // Soft round shadow: a disc whose red channel fades to the edge.
         MeshData* m = &lib.edit(MESH_SHADOW_BLOB);
         MeshBuilder b(m);
@@ -1482,6 +1531,20 @@ static const Screen SCREENS[SCREEN_COUNT] = {
     {Vec3(0.06f, 0.70f, -0.50f), 0.150f, 0.080f, 225, 120},   // lightbar / siren controller
 };
 const Screen& screen(int i) { return SCREENS[i]; }
+Vec3 windshieldPoint(float u, float v) {
+    Vec3 bottom(u * 0.86f, 0.94f, -1.09f), top(u * 0.70f, 1.39f, -0.42f);
+    return bottom + (top - bottom) * v;
+}
+void wiperBasis(Vec3* across, Vec3* up) {
+    *across = Vec3(1, 0, 0);
+    *up = (windshieldPoint(0, 1) - windshieldPoint(0, 0)).normalized();
+}
+Vec3 windshieldNormal() {
+    Vec3 a, u;
+    wiperBasis(&a, &u);
+    Vec3 n = a.cross(u);
+    return n.z > 0 ? n : n * -1.0f;   // into the cabin (toward +z, the driver)
+}
 void screenBasis(int i, Vec3* origin, Vec3* right, Vec3* down, Vec3* normal) {
     const Screen& s = SCREENS[i];
     Vec3 n = (EYE - s.center).normalized();
