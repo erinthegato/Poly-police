@@ -81,7 +81,8 @@ struct Vehicle {
     // Who is inside (ped indices, -1 = empty)
     int driver;
     int rearPassenger;
-    int passenger;          // front passenger (the partner officer)
+    int passenger;          // front passenger (the partner officer, or a civilian)
+    int rearPassenger2;     // second prisoner seat
 
     VehicleControls controls;
     float lastImpact;  // strength of the last crash (for sounds / effects)

@@ -83,6 +83,7 @@ void Game::steerToward(int v, const Vec2& target, float targetSpeed, float dt) {
     }
 
     c.steer = clampf(angle * 2.2f, -1.0f, 1.0f);
+    const float wanted = targetSpeed;   // before slowing for the steering angle (for stuck detection)
     // Slow down for sharp steering.
     float sharp = absf(angle);
     if (sharp > 0.5f) targetSpeed = minf(targetSpeed, maxf(4.0f, 14.0f - sharp * 10.0f));
@@ -99,11 +100,16 @@ void Game::steerToward(int v, const Vec2& target, float targetSpeed, float dt) {
     car.controls = c;
 
     // Stuck detection (blocked by a wall or a car).
-    if (targetSpeed > 4.0f && car.speed() < 0.8f) {
+    if (wanted > 3.0f && car.speed() < 0.8f) {
         d.stuckTimer += dt;
-        if (d.stuckTimer > (d.mode == DRIVE_FLEE ? 1.0f : 3.0f)) { d.reverseTimer = 1.3f; d.stuckTimer = 0; }
+        if (d.stuckTimer > (d.mode == DRIVE_FLEE ? 1.0f : 3.0f)) {
+            d.reverseTimer = 1.3f + 0.6f * minf((float)d.stuckCount, 3.0f);   // back out further each try
+            d.stuckTimer = 0;
+            d.stuckCount++;
+        }
     } else {
         d.stuckTimer = 0.0f;
+        if (car.speed() > 3.0f) d.stuckCount = 0;
     }
 }
 
@@ -193,7 +199,11 @@ void Game::updateAi(int v, float dt) {
     bool turning = dir.dot(dir2) < 0.5f;
 
     float t2 = (car.pos - B).dot(dir2);
-    if (remaining < 2.0f || (turning && t2 > -World::ROAD_HALF + 1.0f && remaining < World::ROAD_HALF + 4.0f)) {
+    // Long vehicles swing wide on right turns (the near lane is a tight corner): start the turn later.
+    bool rightTurn = turning && dir2.dot(dir.right()) > 0.5f;
+    float turnIn = World::ROAD_HALF + 4.0f;
+    if (rightTurn && car.spec().length > 6.0f) turnIn = World::ROAD_HALF + 4.0f - (car.spec().length - 5.0f) * 0.9f;
+    if (remaining < 2.0f || (turning && t2 > -World::ROAD_HALF + 1.0f && remaining < turnIn)) {
         d.from = d.to;
         d.to = d.next;
         d.next = pickNextNode(v, d.from, d.to);
@@ -286,6 +296,16 @@ void Game::updateAi(int v, float dt) {
         if (rel.lenSq() > 40.0f * 40.0f) continue;
         float along = rel.dot(fwd), lat = rel.dot(rgt);
         float laneHalf = emergency ? 1.6f : 2.4f;
+        // Oncoming car in our path while we're out of our lane: once we're back in the lane we
+        // pass each other, so creep forward and steer over (a stopped car can't steer).
+        if (!emergency && along > 0.0f && absf(lat) < laneHalf && vehicles[o].forward().dot(fwd) < -0.5f) {
+            float shift = d.targetOffset - (car.pos - A).dot(dir.right());
+            float clearance = (car.spec().width + vehicles[o].spec().width) * 0.5f + 0.4f;
+            if (absf(lat - shift) > clearance) {
+                if (along < 14.0f) speed = minf(speed, 2.5f);
+                continue;
+            }
+        }
         if (along > 0.0f && absf(lat) < laneHalf) {
             if (emergency) {
                 if (along < 25.0f && d.chaseTarget != o) d.targetOffset = lat > 0 ? -3.0f : 3.0f;
@@ -295,6 +315,9 @@ void Game::updateAi(int v, float dt) {
                 speed = minf(speed, maxf(vehicles[o].forwardSpeed(), 0.0f) + safe * 0.5f);
                 if (gap < 3.0f) speed = 0.0f;
                 if (along < blockerAlong) { blockerAlong = along; blocker = o; }
+                // Nose to nose with a car that faces us: whoever is off its route backs up.
+                if (gap < 4.0f && vehicles[o].forward().dot(fwd) < -0.5f && car.speed() < 0.5f &&
+                    d.blockedTimer > 3.0f && fwd.dot(dir) < 0.6f && d.reverseTimer <= 0.0f) d.reverseTimer = 2.5f;
             }
         }
     }

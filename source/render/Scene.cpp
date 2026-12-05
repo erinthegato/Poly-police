@@ -292,6 +292,7 @@ void Scene::addPeds(const Game& g) {
             walk = run = 0.0f;
             flail = 0.25f;
         }
+        crouch = maxf(crouch, p.crouch);   // behind cover
         float lying = absf(tilt) / (PI * 0.5f);
 
         // ---- pelvis: bob down at mid-stance, sway side to side when walking

@@ -445,6 +445,11 @@ void Game::updatePolice(float dt) {
                 if (stopPed == target) {
                     bool cal = stopPed == calloutPed || (stopVehicle >= 0 && stopVehicle == calloutVehicle);
                     if (stopVehicle >= 0) ai[stopVehicle].mode = DRIVE_PARKED;  // car left at the curb
+                    // A passenger in the car: the partner gets them out and runs them
+                    if (stopVehicle >= 0 && vehicles[stopVehicle].passenger >= 0 && partnerPed >= 0) {
+                        partnerTask = PT_PASSENGER;
+                        partnerTaskCar = stopVehicle;
+                    }
                     stopVehicle = -1; stopPed = -1; stopStage = STOP_NONE;
                     if (menu.id == MENU_STOP) menu.id = MENU_NONE;
                     (void)cal;
@@ -456,7 +461,11 @@ void Game::updatePolice(float dt) {
     }
 
     // ---- Transport to the precinct
-    if (custodyPed >= 0 && peds[custodyPed].state == PED_IN_CUSTODY) {
+    bool seated = (custodyPed >= 0 && peds[custodyPed].state == PED_IN_CUSTODY) ||
+                  (partnerCustodyPed >= 0 && peds[partnerCustodyPed].state == PED_IN_CUSTODY);
+    bool walking = (custodyPed >= 0 && peds[custodyPed].state == PED_CUFFED) ||
+                   (partnerCustodyPed >= 0 && peds[partnerCustodyPed].state == PED_CUFFED);
+    if (seated && !walking) {
         hasWaypoint = true;
         waypoint = world.precinctDropoff();
         if (playerInCar() && peds[playerPed].vehicle == playerCar) {
@@ -470,11 +479,23 @@ void Game::updatePolice(float dt) {
 }
 
 void Game::bookSuspect() {
-    Ped& s = peds[custodyPed];
+    bool wasCallout = false;
+    // Everyone in custody gets booked: in the back seat, or walked up to the front desk
+    int who[2] = {custodyPed, partnerCustodyPed};
+    for (int k = 0; k < 2; ++k)
+        if (who[k] >= 0 && peds[who[k]].active && (peds[who[k]].state == PED_IN_CUSTODY || peds[who[k]].state == PED_CUFFED))
+            bookOne(who[k], &wasCallout);
+    custodyPed = partnerCustodyPed = -1;
+    hasWaypoint = false;
+    snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
+    if (wasCallout) endCallout("Call closed with an arrest.");
+}
+
+void Game::bookOne(int idx, bool* closesCallout) {
+    Ped& s = peds[idx];
     char name[40];
     s.profile.fullName(name, sizeof(name));
-    bool wasCallout = custodyPed == calloutPed;
-    if (s.homeCar >= 0 && s.homeCar == calloutVehicle) wasCallout = true;
+    if (idx == calloutPed || (s.homeCar >= 0 && s.homeCar == calloutVehicle)) *closesCallout = true;
     if (s.arrestJustified) {
         int pts = 100;
         if (s.profile.warrant == WARRANT_FELONY) pts += 50;
@@ -490,12 +511,9 @@ void Game::bookSuspect() {
         notice(3, "Wrongful arrest: you had no probable cause. Charges dropped. -150");
         addCadLog(2, "%s released: no PC for arrest", name);
     }
-    if (vehicles[playerCar].rearPassenger == custodyPed) vehicles[playerCar].rearPassenger = -1;
+    if (vehicles[playerCar].rearPassenger == idx) vehicles[playerCar].rearPassenger = -1;
+    if (vehicles[playerCar].rearPassenger2 == idx) vehicles[playerCar].rearPassenger2 = -1;
     s.active = false;
-    custodyPed = -1;
-    hasWaypoint = false;
-    snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
-    if (wasCallout) endCallout("Call closed with an arrest.");
 }
 
 // ================================================================== menus

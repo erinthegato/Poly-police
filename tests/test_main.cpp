@@ -79,6 +79,7 @@ static void startFresh(uint32_t seed) {
     static Game game;
     G = &game;
     held.clear();
+    G->partnerOn = true;   // (a saved option: testPartner turns it off)
     G->init(seed);
 }
 
@@ -1293,6 +1294,131 @@ static void testPartner() {
     tap(&Input::start);
 }
 
+// The partner takes cover from an armed suspect, deals with passengers and seats prisoners.
+static int addPassenger(int v, bool wanted) {
+    int q = -1;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (!G->peds[i].active) { q = i; break; }
+    Ped& p = G->peds[q];
+    p = Ped();
+    p.active = true; p.vehicle = v; p.homeCar = v; p.state = PED_IN_VEHICLE; p.stamina = 1.0f; p.interior = -1;
+    Rng r(123);
+    p.profile.generate(r, 0.0f);
+    cleanProfile(p.profile);
+    if (wanted) p.profile.warrant = WARRANT_MISDEMEANOR;
+    G->vehicles[v].passenger = q;
+    return q;
+}
+
+static void arrestDriverWithPassenger(uint32_t seed, bool wanted, int* driverOut, int* passengerOut) {
+    startFresh(seed);
+    tap(&Input::triangle);
+    run(1.0f);
+    int v = placeCarAhead(18.0f);
+    int pi = G->vehicles[v].driver;
+    cleanProfile(G->peds[pi].profile);
+    G->peds[pi].profile.warrant = WARRANT_FELONY;
+    G->peds[pi].profile.idRan = true;   // the warrant came up on the radio
+    int q = addPassenger(v, wanted);
+    doStop(v);
+    selectAction(ACT_ARREST);
+    Ped& d = G->peds[pi];
+    walkPlayerTo(d.pos + Vec2(1.0f, 0.0f));
+    held.square = true; run(1.5f); held.square = false;
+    CHECK(d.state == PED_CUFFED, "driver cuffed");
+    CHECK(G->partnerTask == PT_PASSENGER, "the partner goes to deal with the passenger");
+    *driverOut = pi; *passengerOut = q;
+}
+
+static void testSmartPartner() {
+    printf("[smarter partner]\n");
+    // ---- A passenger with a warrant: the partner cuffs them, both prisoners go in the back
+    int pi, q;
+    arrestDriverWithPassenger(60, true, &pi, &q);
+    Vehicle& cop = G->vehicles[G->playerCar];
+    Ped& pass = G->peds[q];
+    Ped& drv = G->peds[pi];
+    for (int i = 0; i < 60 * 40 && !(pass.state == PED_IN_CUSTODY && drv.state == PED_IN_CUSTODY); ++i) {
+        // the officer follows the partner back to the car with the driver
+        if (i % 30 == 0 && drv.state == PED_CUFFED && drv.escortedBy == 0)
+            walkPlayerTo(G->peds[G->playerPed].pos + (cop.rearDoorPos() + cop.right() * -1.5f - G->peds[G->playerPed].pos) * 0.3f);
+        run(1.0f / 60.0f);
+    }
+    printf("  passenger %s, driver %s, rear seats %d / %d\n", pass.state == PED_IN_CUSTODY ? "in the back" : "not seated",
+           drv.state == PED_IN_CUSTODY ? "in the back" : "not seated", cop.rearPassenger, cop.rearPassenger2);
+    CHECK(G->partnerCustodyPed == q && pass.state == PED_IN_CUSTODY, "the partner cuffs the wanted passenger and seats them");
+    CHECK(drv.state == PED_IN_CUSTODY, "the partner also walks the driver to the back seat");
+    CHECK((cop.rearPassenger == q || cop.rearPassenger2 == q) && (cop.rearPassenger == pi || cop.rearPassenger2 == pi), "two prisoners in the back");
+    walkPlayerTo(cop.driverDoorPos());
+    tap(&Input::triangle);
+    cop.pos = G->world.precinctDropoff(); cop.vel = Vec2(0, 0);
+    run(1.5f);
+    printf("  booked: %d arrests, %d mistakes\n", G->arrests, G->mistakes);
+    CHECK(G->arrests == 2 && G->custodyPed < 0 && G->partnerCustodyPed < 0, "both prisoners booked at the precinct");
+
+    // ---- A clean passenger walks away
+    arrestDriverWithPassenger(61, false, &pi, &q);
+    Ped& clean = G->peds[q];
+    for (int i = 0; i < 60 * 25 && clean.state == PED_IN_VEHICLE; ++i) run(1.0f / 60.0f);
+    run(2.0f);
+    CHECK(clean.active && clean.state >= PED_WALK && G->partnerCustodyPed < 0, "a clean passenger is let go");
+
+    // ---- Armed suspect: the partner takes cover behind the cruiser
+    startFresh(25);
+    run(1.5f);   // the partner climbs out
+    forceCallout(CALLOUT_SHOTS);
+    Ped& sh = G->peds[G->calloutPed];
+    sh.profile.contraband = ITEM_GUN; sh.profile.twist = TWIST_NONE; sh.profile.fleeChance = 0.0f; sh.profile.searched = false;
+    Vehicle& car = G->vehicles[G->playerCar];
+    Ped& pt = G->peds[G->partnerPed];
+    sh.pos = car.pos + car.forward() * 22.0f;
+    sh.state = PED_LOITER;
+    walkPlayerTo(car.driverDoorPos() + car.forward() * 1.0f);
+    for (int i = 0; i < 60 * 8; ++i) { sh.pos = car.pos + car.forward() * 22.0f; run(1.0f / 60.0f); }
+    float dThreatPartner = (pt.pos - sh.pos).len(), dThreatCar = (car.pos - sh.pos).len();
+    printf("  armed suspect: threat %d, partner crouch %.2f, partner %.1f m from the gun (car %.1f m)\n",
+           G->armedThreat(), pt.crouch, dThreatPartner, dThreatCar);
+    CHECK(G->armedThreat() == G->calloutPed, "an armed suspect is a threat");
+    CHECK(pt.crouch > 0.5f && dThreatPartner > dThreatCar, "the partner crouches behind the cruiser");
+    sh.profile.searched = true;   // gun found and taken
+    run(1.5f);
+    CHECK(G->armedThreat() < 0 && pt.crouch < 0.2f, "the partner stands up once the gun is taken");
+}
+
+// Traffic keeps flowing at the bridge ends: no car sits still (away from a red light) for long.
+static void testBridgeTraffic() {
+    printf("[bridge traffic]\n");
+    static Game g;
+    int worstAll = 0, crossings = 0;
+    for (int seed = 3; seed <= 23; seed += 20) {
+        g.init(seed);
+        const World& w = g.world;
+        if (g.playerInCar()) { Input in; in.triangle = true; g.update(in, 1.0f / 60.0f); }
+        float mid = (w.avenueX(World::RIVER_COL) + w.avenueX(World::RIVER_COL + 1)) * 0.5f;
+        for (int leg = 0; leg < 4; ++leg) {
+            float bz = w.streetZ(leg < 2 ? World::BRIDGE_S : World::BRIDGE2_S);
+            float x = (leg & 1) ? w.avenueX(World::RIVER_COL + 1) + 12.0f : w.avenueX(World::RIVER_COL) - 12.0f;
+            static float still[Game::MAX_VEHICLES], lastX[Game::MAX_VEHICLES];
+            for (int v = 0; v < Game::MAX_VEHICLES; ++v) { still[v] = 0; lastX[v] = g.vehicles[v].pos.x; }
+            for (int f = 0; f < 60 * 150; ++f) {
+                g.peds[g.playerPed].pos = Vec2(x, bz + World::ROAD_HALF + 2.5f);
+                Input in; g.update(in, 1.0f / 60.0f);
+                for (int v = 0; v < Game::MAX_VEHICLES; ++v) {
+                    const Vehicle& c = g.vehicles[v];
+                    if (!c.active || v == g.playerCar) { still[v] = 0; continue; }
+                    if ((lastX[v] - mid) * (c.pos.x - mid) < 0 && absf(c.pos.z - bz) < 12.0f) crossings++;
+                    lastX[v] = c.pos.x;
+                    bool watched = (c.pos - Vec2(x, bz)).len() < 160.0f;
+                    if (watched && c.speed() < 0.3f && g.ai[v].mode == DRIVE_CRUISE) still[v] += 1.0f / 60.0f; else still[v] = 0;
+                    if ((int)still[v] > worstAll) worstAll = (int)still[v];
+                }
+            }
+        }
+    }
+    printf("  longest wait near a bridge end %d s (a red light is ~25 s), %d crossings\n", worstAll, crossings);
+    CHECK(worstAll < 35, "no gridlock at the bridge ends");
+    CHECK(crossings >= 12, "traffic crosses both bridges");
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1321,6 +1447,8 @@ int main() {
     testParkAndBridgeLife();
     testSaving();
     testPartner();
+    testSmartPartner();
+    testBridgeTraffic();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -73,7 +73,8 @@ void Game::init(uint32_t seed) {
     partnerPed = -1;
     partnerTimer = 0.0f;
     partnerChatter = 90.0f;
-    partnerSaidStop = partnerSaidRun = false;
+    partnerSaidStop = partnerSaidRun = partnerSaidCover = false;
+    partnerTask = PT_NONE; partnerTaskCar = -1; partnerCustodyPed = -1;
     if (partnerOn) spawnPartner();
     menu.id = MENU_NONE; menu.count = 0;
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
@@ -411,11 +412,11 @@ void Game::tryEnterOrExit() {
     // Placing a cuffed suspect in the back seat takes priority.
     if (custodyPed >= 0 && peds[custodyPed].state == PED_CUFFED) {
         Vehicle& car = vehicles[playerCar];
-        if ((p.pos - car.rearDoorPos()).len() < 2.6f && car.rearPassenger < 0) {
+        if ((p.pos - car.rearDoorPos()).len() < 2.6f && (car.rearPassenger < 0 || car.rearPassenger2 < 0)) {
             Ped& s = peds[custodyPed];
             s.state = PED_IN_CUSTODY;
             s.vehicle = playerCar;
-            car.rearPassenger = custodyPed;
+            if (car.rearPassenger < 0) car.rearPassenger = custodyPed; else car.rearPassenger2 = custodyPed;
             events.doorSlams++;
             notice(0, "Suspect secured in the back seat.");
             snprintf(objective, sizeof(objective), "Transport the suspect to the precinct (marked on the map).");
@@ -645,6 +646,98 @@ void Game::updatePartner(float dt) {
     }
     // ---- On foot
     p.state = PED_PARTNER;
+    p.crouch = maxf(0.0f, p.crouch - dt * 3.0f);
+
+    // Armed suspect facing us: get behind the cruiser, on the far side from the gun.
+    int threat = armedThreat();
+    if (threat >= 0 && (peds[threat].pos - p.pos).len() < 50.0f) {
+        const Ped& t = peds[threat];
+        if (!partnerSaidCover) {
+            partnerSaidCover = true;
+            say("%s: \"Gun! He's got a gun! Get behind the car!\"", who);
+            notice(1, "Armed suspect. Your partner is taking cover. Order him to drop it (Cross).");
+        }
+        Vec2 spot = p.pos;
+        if ((car.pos - p.pos).len() < 35.0f) {
+            Vec2 away = (car.pos - t.pos).normalized();
+            spot = car.pos + away * (car.spec().width * 0.5f + 0.9f) + away.right() * (car.spec().length * 0.25f);
+        }
+        p.target = spot;
+        float dist = (spot - p.pos).len();
+        p.walkSpeed = dist > 1.0f ? 5.2f : 0.0f;
+        if (dist < 1.2f) p.crouch = minf(0.85f, p.crouch + dt * 6.0f);
+        p.heading = dirHeading(t.pos - p.pos);
+        return;
+    }
+    if (partnerSaidCover) { partnerSaidCover = false; say("%s: \"Clear. Good job, partner.\"", who); }
+
+    // Leading a prisoner to the back seat
+    int escort = -1;
+    if (partnerCustodyPed >= 0 && peds[partnerCustodyPed].active && peds[partnerCustodyPed].state == PED_CUFFED) escort = partnerCustodyPed;
+    else if (custodyPed >= 0 && peds[custodyPed].active && peds[custodyPed].state == PED_CUFFED && !footChase) {
+        Ped& s = peds[custodyPed];
+        if (s.escortedBy == 0 && (s.pos - p.pos).len() < 30.0f && partnerTask == PT_NONE) {
+            s.escortedBy = partnerPed + 1;
+            say("%s: \"I've got him. I'll put him in the car.\"", who);
+        }
+        if (s.escortedBy == partnerPed + 1) escort = custodyPed;
+    }
+    if (escort >= 0 && partnerTask != PT_PASSENGER) {
+        Ped& s = peds[escort];
+        Vec2 door = car.rearDoorPos();
+        bool holding = (s.pos - p.pos).len() < 2.2f;
+        p.target = holding ? door : s.pos;
+        p.walkSpeed = holding ? 1.7f : 3.5f;
+        if (holding && car.speed() < 1.0f && (p.pos - door).len() < 1.6f && (s.pos - door).len() < 2.8f && (car.rearPassenger < 0 || car.rearPassenger2 < 0)) {
+            s.state = PED_IN_CUSTODY;
+            s.vehicle = playerCar;
+            s.escortedBy = 0;
+            if (car.rearPassenger < 0) car.rearPassenger = escort; else car.rearPassenger2 = escort;
+            events.doorSlams++;
+            notice(0, "Your partner put the prisoner in the back seat.");
+            snprintf(objective, sizeof(objective), "Transport to the precinct (marked on the map).");
+            hasWaypoint = true;
+            waypoint = world.precinctDropoff();
+        }
+        return;
+    }
+
+    // The passenger of a car whose driver we just arrested: get them out and run them
+    if (partnerTask == PT_PASSENGER) {
+        int cv = partnerTaskCar;
+        int q = (cv >= 0 && vehicles[cv].active) ? vehicles[cv].passenger : -1;
+        if (q < 0 || q == partnerPed) { partnerTask = PT_NONE; return; }
+        Vec2 door = vehicles[cv].passengerDoorPos();
+        p.target = door + (door - vehicles[cv].pos).normalized() * 0.8f;
+        p.walkSpeed = (p.target - p.pos).len() > 6.0f ? 4.6f : 1.6f;
+        if ((p.target - p.pos).len() < 1.0f) {
+            exitVehicle(q);
+            Ped& s = peds[q];
+            char name[40];
+            s.profile.fullName(name, sizeof(name));
+            s.profile.searched = true;
+            bool contra = s.profile.contraband == ITEM_DRUGS || s.profile.contraband == ITEM_GUN || s.profile.contraband == ITEM_STOLEN_GOODS;
+            if (s.profile.warrant != WARRANT_NONE || contra) {
+                s.state = PED_CUFFED;
+                s.stateTimer = 0.0f;
+                s.escortedBy = partnerPed + 1;
+                s.arrestJustified = true;
+                partnerCustodyPed = q;
+                events.cuffs++;
+                if (s.profile.warrant != WARRANT_NONE) say("%s: \"Passenger %s has a %s warrant. He's coming with us.\"", who, name, warrantText(s.profile.warrant));
+                else say("%s: \"Passenger had %s on him. Cuffing him.\"", who, contrabandText(s.profile.contraband));
+                addCadLog(1, "Partner: passenger %s in custody", name);
+            } else {
+                say("%s: \"Passenger's clean. You're free to go, %s.\"", who, s.female ? "ma'am" : "sir");
+                s.ambient = true;
+                s.homeCar = -1;
+                attachToSidewalk(s);
+            }
+            partnerTask = PT_NONE;
+        }
+        return;
+    }
+
     if (playerInCar()) {
         // Back to the passenger door; hop in. If the car pulls away, jump in when close.
         Vec2 door = car.passengerDoorPos();
@@ -687,6 +780,17 @@ void Game::updatePartner(float dt) {
     if (stopStage != STOP_NONE && stopPed >= 0) spot = me.pos + (me.pos - peds[stopPed].pos).normalized() * 1.5f + back.right() * 2.2f;
     if ((spot - p.pos).len() > 1.2f) p.target = spot;
     p.walkSpeed = (p.target - p.pos).len() > 6.0f ? 4.5f : 1.6f;
+}
+
+// An armed suspect who hasn't surrendered, close to the officers: the shots-fired gunman.
+int Game::armedThreat() const {
+    if (calloutState != CO_ACTIVE || calloutType != CALLOUT_SHOTS || !calloutSpotted || calloutPed < 0) return -1;
+    const Ped& s = peds[calloutPed];
+    if (!s.active || s.profile.contraband != ITEM_GUN || s.profile.searched) return -1;
+    if (s.state == PED_CUFFED || s.state == PED_IN_CUSTODY || s.state == PED_TACKLED || s.state == PED_HANDS_UP ||
+        s.state == PED_FLEEING) return -1;
+    if ((s.pos - peds[playerPed].pos).len() > 60.0f) return -1;
+    return calloutPed;
 }
 
 // ---- Ambulances and fire engines
@@ -835,6 +939,15 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
         if (isHeavyModel(model)) ai[v].cruiseSpeed = minf(ai[v].cruiseSpeed, SPEED_LIMIT - 1.0f);   // trucks and buses take it easy
         ai[v].drunk = peds[pi].profile.bac >= 0.1f;
         if (isPoliceModel(model)) makeCop(peds[pi]);
+        // Some private cars carry a front passenger
+        if (!isPoliceModel(model) && !isHeavyModel(model) && model != MODEL_TAXI && !isEmergencyModel(model) && rng.chance(0.18f)) {
+            int freeSlots = 0;   // passengers only when there are people to spare (drivers come first)
+            for (int k = 0; k < MAX_PEDS; ++k) if (!peds[k].active) freeSlots++;
+            if (freeSlots >= 16) {
+            int qi = spawnPed(pos, car.heading, crimeLevel);
+            if (qi >= 0) { peds[qi].vehicle = v; peds[qi].homeCar = v; peds[qi].state = PED_IN_VEHICLE; car.passenger = qi; }
+            }
+        }
     }
     return v;
 }
@@ -846,6 +959,7 @@ void Game::despawnVehicle(int v) {
         if (peds[i].active && !peds[i].isPlayer && peds[i].vehicle < 0 && peds[i].homeCar == v && peds[i].isCop) peds[i].active = false;
     if (car.driver >= 0) peds[car.driver].active = false;
     if (car.rearPassenger >= 0) peds[car.rearPassenger].active = false;
+    if (car.passenger >= 0 && car.passenger != partnerPed) peds[car.passenger].active = false;
     car.active = false;
     ai[v].mode = DRIVE_NONE;
 }
@@ -867,6 +981,10 @@ void Game::manageTraffic(float dt) {
         if (d > 380.0f && !isInvolved(v)) { despawnVehicle(v); continue; }
         // Remove wrecks that nobody cares about once they're out of sight.
         if (vehicles[v].disabled() && d > 150.0f && !isInvolved(v)) { despawnVehicle(v); continue; }
+        // A car wedged for good (or in a jam that won't clear) quietly leaves once you can't see it.
+        bool jammed = ai[v].stuckCount >= 4 || ai[v].blockedTimer > 40.0f;
+        if (jammed && v != playerCar && !isInvolved(v) && ai[v].role == ROLE_CIVILIAN &&
+            (d > 140.0f || (d > 25.0f && world.lineBlocked(pp, vehicles[v].pos)))) { despawnVehicle(v); continue; }
         if (v != playerCar && ai[v].mode == DRIVE_CRUISE && ai[v].role == ROLE_CIVILIAN) count++;
     }
     if (count >= TRAFFIC_TARGET) return;

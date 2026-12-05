@@ -142,6 +142,49 @@ int main() {
         CHECK(bad == 0, "Vita people winding matches normals");
     }
 
+    // Memory check: worst spot on the whole map (both boroughs, both bridges, the park, midtown)
+    // for each streaming budget. GPU memory = always-resident meshes + the detailed chunks around you.
+    {
+        int fixedBytes = 0;
+        for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {
+            if (MeshLibrary::isChunkMesh(i)) continue;
+            const MeshData& m = lib.get(i);
+            fixedBytes += m.vertexCount * (int)sizeof(Vertex) + m.indexCount * 2;
+        }
+        const World& w = game.world;
+        float riverMid = (w.avenueX(World::RIVER_COL) + w.avenueX(World::RIVER_COL + 1)) * 0.5f;
+        Vec2 spots[] = {w.nodePos(Node{6, 8}), w.nodePos(Node{5, 22}), w.nodePos(Node{9, 12}),
+                        Vec2(riverMid, w.streetZ(World::BRIDGE_S)), Vec2(riverMid, w.streetZ(World::BRIDGE2_S)),
+                        w.nodePos(Node{World::RIVER_COL + 2, 12}), w.nodePos(Node{World::RIVER_COL + 2, World::NORTH_S0 + 3}),
+                        w.nodePos(Node{World::RIVER_COL + 1, World::NORTH_S0 + 1}), w.precinctDropoff()};
+        const int SPOTS = sizeof(spots) / sizeof(spots[0]);
+        struct Budget { const char* name; float build, evict; int limitMB; } budgets[3] = {
+            {"PS3", 470.0f, 640.0f, 96}, {"Vita", 320.0f, 460.0f, 64}, {"Vita smoother", 250.0f, 380.0f, 48}};
+        float saveB = MeshLibrary::BUILD_RADIUS, saveE = MeshLibrary::EVICT_RADIUS;
+        for (int k = 0; k < 3; ++k) {
+            MeshLibrary::BUILD_RADIUS = budgets[k].build; MeshLibrary::EVICT_RADIUS = budgets[k].evict;
+            int peak = 0, peakSpot = 0, peakChunks = 0;
+            for (int i = 0; i < SPOTS; ++i) {
+                int ev[MeshLibrary::CHUNK_COUNT];
+                int n = lib.chunksToEvict(w, spots[i], ev, MeshLibrary::CHUNK_COUNT);
+                for (int e = 0; e < n; ++e) lib.dropChunk(ev[e]);
+                lib.streamSync(w, spots[i], MeshLibrary::CHUNK_COUNT);
+                // the worst case is everything inside the evict radius still resident
+                int bytes = fixedBytes + lib.residentChunkBytes(), chunks = 0;
+                for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c) if (lib.chunkState[c] == MeshLibrary::CH_READY) chunks++;
+                if (bytes > peak) { peak = bytes; peakSpot = i; peakChunks = chunks; }
+            }
+            printf("memory %-13s: fixed %.1f MB, peak %.1f MB with %d detailed chunks (spot %d)\n", budgets[k].name,
+                   fixedBytes / 1048576.0f, peak / 1048576.0f, peakChunks, peakSpot);
+            CHECK(peak < budgets[k].limitMB * 1024 * 1024, "mesh memory stays within the platform budget everywhere on the map");
+        }
+        MeshLibrary::BUILD_RADIUS = saveB; MeshLibrary::EVICT_RADIUS = saveE;
+        int ev[MeshLibrary::CHUNK_COUNT];
+        int n = lib.chunksToEvict(w, game.playerPos(), ev, MeshLibrary::CHUNK_COUNT);
+        for (int e = 0; e < n; ++e) lib.dropChunk(ev[e]);
+        lib.streamSync(w, game.playerPos(), MeshLibrary::CHUNK_COUNT);
+    }
+
     static Scene scene;
     Input in;
     int maxItems = 0, maxQuads = 0, maxFrameTris = 0;

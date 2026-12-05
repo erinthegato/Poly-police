@@ -59,9 +59,11 @@ void Game::exitVehicle(int pedIdx) {
     Vehicle& car = vehicles[p.vehicle];
     if (car.driver == pedIdx) car.driver = -1;
     if (car.rearPassenger == pedIdx) car.rearPassenger = -1;
+    bool front = car.passenger == pedIdx;
     if (car.passenger == pedIdx) car.passenger = -1;
-    p.pos = car.driverDoorPos();
-    p.heading = car.heading - PI * 0.5f;
+    if (car.rearPassenger2 == pedIdx) car.rearPassenger2 = -1;
+    p.pos = front ? car.passengerDoorPos() : car.driverDoorPos();
+    p.heading = car.heading + (front ? PI * 0.5f : -PI * 0.5f);
     p.vel = Vec2(0, 0);
     p.vehicle = -1;
     p.state = PED_STANDING;
@@ -184,8 +186,9 @@ void Game::updatePeds(float dt) {
             break;
 
         case PED_CUFFED: {
-            // Walk behind the officer.
-            Vec2 spot = player.pos - headingDir(player.heading) * 1.2f + headingDir(player.heading).right() * 0.4f;
+            // Walk behind the officer holding the arm (the player or the partner).
+            const Ped& lead = (p.escortedBy > 0 && peds[p.escortedBy - 1].active) ? peds[p.escortedBy - 1] : player;
+            Vec2 spot = lead.pos - headingDir(lead.heading) * 1.0f + headingDir(lead.heading).right() * 0.4f;
             Vec2 to = routeVia(p.pos, spot) - p.pos;
             float d = to.len();
             float speed = d > 0.4f ? minf(6.0f, d * 2.5f) : 0.0f;

@@ -91,6 +91,8 @@ struct Ped {
     float pathSide;       // which walkway / how far off the drive's center line
     float waveTimer;      // > 0: waving hello (joggers greet the officer)
     bool waved;
+    int escortedBy;       // PED_CUFFED: who leads them (0 = the player, k + 1 = ped k)
+    float crouch;         // 0 standing .. 1 crouched behind cover
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
     uint8_t pose;         // 0 standing, 1 seated
@@ -111,6 +113,8 @@ enum HairStyle { HAIR_SHORT = 0, HAIR_LONG, HAIR_CAP, HAIR_BALD, HAIR_BUZZ, HAIR
 enum ShoeStyle { SHOES_DRESS = 0, SHOES_SNEAKER, SHOES_BOOT, SHOES_FLAT, SHOES_COUNT };
 
 // ---------------------------------------------------------------- AI driving
+enum PartnerTask { PT_NONE = 0, PT_PASSENGER, PT_ESCORT };
+
 enum DriveMode {
     DRIVE_NONE = 0,
     DRIVE_CRUISE,     // normal traffic
@@ -156,6 +160,7 @@ struct AiDriver {
     bool sawRedLightRun;   // set on the car that ran a red in front of the player
     Vec2 respondPos;       // DRIVE_RESPOND: where they're going
     float sceneTimer;      // time spent on scene after arriving
+    int stuckCount;        // back-out attempts in a row (a wedged car gives up after a few)
 };
 
 // ---------------------------------------------------------------- UI
@@ -315,7 +320,12 @@ public:
     int partnerPed;              // -1 when riding alone
     float partnerTimer;          // exits / chatter timing
     float partnerChatter;
-    bool partnerSaidStop, partnerSaidRun;
+    bool partnerSaidStop, partnerSaidRun, partnerSaidCover;
+    int partnerTask;             // PT_NONE / PT_PASSENGER (deal with a stopped car's passenger)
+    int partnerTaskCar;          // the car whose passenger the partner is handling
+    int partnerCustodyPed;       // a second arrestee (the passenger), cuffed by the partner
+    int armedThreat() const;     // an armed suspect facing the officers right now, or -1
+    void bookOne(int pedIdx, bool* closesCallout);
     void updatePartner(float dt);
     void spawnPartner();
     void removePartner();

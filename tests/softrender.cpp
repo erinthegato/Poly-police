@@ -619,6 +619,18 @@ int main(int argc, char** argv) {
         me.pos = np;
         look(Vec3(np.x - 60.0f, 1.7f, np.z + World::ROAD_HALF + 2.0f), Vec3(np.x + 20.0f, 6.0f, np.z));
         shot(dir, "33_northport");
+        // Sign gantry and truss portal, from the driver's seat height on the Manhattan side
+        float gx = w.avenueX(World::RIVER_COL) + World::ROAD_HALF + World::SIDEWALK + 2.0f;
+        me.pos = Vec2(gx - 30.0f, bz2);
+        look(Vec3(gx - 40.0f, 1.3f, bz2 + World::LANE_OFFSET), Vec3(gx + 60.0f, 5.5f, bz2 + 2.0f));
+        shot(dir, "35_bridge_sign");
+        me.pos = Vec2(gx - 30.0f, bz);
+        look(Vec3(gx - 40.0f, 1.3f, bz + World::LANE_OFFSET), Vec3(gx + 60.0f, 5.5f, bz + 2.0f));
+        shot(dir, "36_kingsbridge_sign");
+        float tpx = gx + 50.0f;
+        float tpy = w.groundHeight(Vec2(tpx - 30.0f, bz2));
+        look(Vec3(tpx - 30.0f, tpy + 1.3f, bz2 + World::LANE_OFFSET), Vec3(tpx + 10.0f, tpy + 8.0f, bz2));
+        shot(dir, "37_truss_portal");
         me.pos = game.vehicles[game.playerCar].driverDoorPos();
     }
 

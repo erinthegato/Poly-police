@@ -47,6 +47,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     horn = false;
     driver = -1;
     rearPassenger = -1;
+    rearPassenger2 = -1;
     passenger = -1;
     controls = VehicleControls();
     lastImpact = 0;

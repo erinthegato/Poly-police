@@ -1,4 +1,5 @@
 #include "Mesh.h"
+#include "FontData.h"
 #include "../game/Vehicle.h"
 #include "Models.h"
 #include <stdlib.h>
@@ -1105,6 +1106,117 @@ static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lo
     }
 }
 
+// ---- Sign lettering from the HUD font: each glyph is sampled on a coarse grid and every
+// horizontal run of "ink" becomes one quad. 'origin' is the bottom-left of the first letter,
+// 'along' the reading direction (unit), letters 'height' meters tall. Returns the text width.
+static float signTextWidth(const char* text, float height) {
+    float px = height / font::CELL_H, w = 0;
+    for (const char* c = text; *c; ++c) { int i = (unsigned char)*c - 32; if (i >= 0 && i < 96) w += font::advance[i] * px; }
+    return w;
+}
+static void signText(MeshBuilder& b, Vec3 origin, Vec3 along, float height, const char* text) {
+    const int G = 2;                                  // sample every 2 font pixels
+    float px = height / font::CELL_H;
+    Vec3 up(0, 1, 0);
+    for (const char* c = text; *c; ++c) {
+        int idx = (unsigned char)*c - 32;
+        if (idx < 0 || idx >= 96) continue;
+        int cx = (idx % font::COLS) * font::CELL_W, cy = (idx / font::COLS) * font::CELL_H;
+        for (int gy = 0; gy < font::CELL_H; gy += G) {
+            int run = -1;
+            for (int gx = 0; gx <= font::CELL_W; gx += G) {
+                bool ink = false;
+                if (gx < font::CELL_W) {
+                    int sum = 0;
+                    for (int yy = 0; yy < G; ++yy) for (int xx = 0; xx < G; ++xx) sum += font::alpha[(cy + gy + yy) * font::ATLAS + cx + gx + xx];
+                    ink = sum > 110 * G * G;
+                }
+                if (ink && run < 0) run = gx;
+                if (!ink && run >= 0) {
+                    float x0 = run * px, x1 = gx * px, y1 = (font::CELL_H - gy) * px, y0 = y1 - G * px;
+                    Vec3 a = origin + along * x0 + up * y0, bb = origin + along * x1 + up * y0;
+                    b.quad(a, bb, bb + up * (y1 - y0), a + up * (y1 - y0));
+                    run = -1;
+                }
+            }
+        }
+        origin = origin + along * (font::advance[idx] * px);
+    }
+}
+
+// A green guide sign: panel with a white border and up to two lines of text, facing -along x right.
+// 'left' is the panel's bottom-left corner as seen by the driver, 'along' runs to the driver's right.
+static void guideSign(MeshBuilder& b, Vec3 left, Vec3 along, float width, float height, const char* line1, const char* line2, bool lod) {
+    Vec3 up(0, 1, 0), back = Vec3(along.z, 0, -along.x);   // away from the driver
+    Vec3 a = left, c = left + along * width + up * height;
+    b.color(26, 128, 76);
+    Vec3 mn(minf(a.x, c.x), a.y, minf(a.z, c.z)), mx(maxf(a.x, c.x), c.y, maxf(a.z, c.z));
+    mn = mn + Vec3(minf(back.x * 0.1f, 0.0f), 0, minf(back.z * 0.1f, 0.0f));
+    mx = mx + Vec3(maxf(back.x * 0.1f, 0.0f), 0, maxf(back.z * 0.1f, 0.0f));
+    b.box(mn, mx, true, true);
+    if (lod) return;
+    Vec3 face = left - back * 0.01f;
+    // White retroreflective border and lettering (MAT_GLOW: reads under headlights at night)
+    b.color(236, 238, 232, MAT_GLOW);
+    const float bw = 0.07f, in = 0.1f;
+    Vec3 p0 = face + along * in + up * in;
+    float W = width - 2 * in, H = height - 2 * in;
+    b.quad(p0, p0 + along * W, p0 + along * W + up * bw, p0 + up * bw);
+    b.quad(p0 + up * (H - bw), p0 + along * W + up * (H - bw), p0 + along * W + up * H, p0 + up * H);
+    b.quad(p0, p0 + along * bw, p0 + along * bw + up * H, p0 + up * H);
+    b.quad(p0 + along * (W - bw), p0 + along * W, p0 + along * W + up * H, p0 + along * (W - bw) + up * H);
+    const char* lines[2] = {line1, line2};
+    int n = line2 ? 2 : 1;
+    float th = minf(0.85f, (height - 0.35f) / (n * 0.98f));
+    for (int k = 0; k < n; ++k) {
+        float tw = signTextWidth(lines[k], th);
+        if (tw > width - 0.4f) { th *= (width - 0.4f) / tw; tw = signTextWidth(lines[k], th); }
+        float y = height * 0.5f + (n == 2 ? (k == 0 ? -0.02f : -th * 0.98f) : -th * 0.5f) - th * 0.05f;
+        signText(b, face - back * 0.005f + along * ((width - tw) * 0.5f) + up * y, along, th, lines[k]);
+    }
+}
+
+// Sign gantry over the road at a bridge end: two posts, a truss beam, a sign over each lane
+// direction's half and a pair of lamps lighting the panel from below.
+static void buildGantry(MeshBuilder& b, const World& w, float x, float bz, bool facingWest,
+                        const char* l1, const char* l2, const float* c, bool lod) {
+    if (x < c[0] || x >= c[2] || bz < c[1] || bz >= c[3]) return;
+    const float H = World::BRIDGE_HALF;
+    float y = w.groundHeight(Vec2(x, bz));
+    float topY = y + 6.6f;
+    b.color(118, 122, 124);
+    for (int side = -1; side <= 1; side += 2) {
+        float z = bz + side * (H - 0.35f);
+        b.box(Vec3(x - 0.22f, y + 0.15f, z - 0.22f), Vec3(x + 0.22f, topY + 0.6f, z + 0.22f), true, false);
+        b.box(Vec3(x - 0.5f, y + 0.15f, z - 0.5f), Vec3(x + 0.5f, y + 0.5f, z + 0.5f));   // footing
+    }
+    // Box truss beam across the road
+    for (int k = 0; k < 2; ++k) {
+        float yy = topY + k * 0.6f;
+        b.beam(Vec3(x - 0.3f, yy, bz - H + 0.35f), Vec3(x - 0.3f, yy, bz + H - 0.35f), 0.1f);
+        b.beam(Vec3(x + 0.3f, yy, bz - H + 0.35f), Vec3(x + 0.3f, yy, bz + H - 0.35f), 0.1f);
+    }
+    if (!lod)
+        for (float z = bz - H + 0.9f; z < bz + H - 0.6f; z += 1.2f) {
+            b.beam(Vec3(x - 0.3f, topY, z), Vec3(x - 0.3f, topY + 0.6f, z + 0.6f), 0.05f);
+            b.beam(Vec3(x + 0.3f, topY, z), Vec3(x + 0.3f, topY + 0.6f, z + 0.6f), 0.05f);
+        }
+    // The sign over the lanes heading toward it (right-hand traffic)
+    float sx = facingWest ? x - 0.45f : x + 0.45f;
+    Vec3 along = facingWest ? Vec3(0, 0, 1) : Vec3(0, 0, -1);
+    float z0 = facingWest ? bz - 0.3f : bz + 0.3f;
+    guideSign(b, Vec3(sx, topY - 1.0f, z0), along, 6.6f, 2.3f, l1, l2, lod);
+    if (lod) return;
+    // Sign lights on short arms under the panel
+    for (int k = 0; k < 2; ++k) {
+        Vec3 p = Vec3(sx, topY - 1.15f, z0) + along * (1.8f + k * 3.0f) + Vec3(facingWest ? -0.5f : 0.5f, 0, 0);
+        b.color(60, 62, 64);
+        b.beam(Vec3(sx, topY - 1.0f, p.z), p, 0.04f);
+        b.color(255, 240, 210, MAT_HEADLIGHT);
+        b.box(p - Vec3(0.18f, 0.06f, 0.18f), p + Vec3(0.18f, 0.02f, 0.18f));
+    }
+}
+
 // ---- The East River waterfront: promenades with railings on every shore.
 // A seawall face plus railing along one strip, skipping the bridge mouths (on the x-facing walls).
 static void seawallX(MeshBuilder& b, const World& w, float x, float z0, float z1, float top, int dir) {
@@ -1223,6 +1335,11 @@ static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod, 
             }
         }
     }
+    // Guide signs at both ends: the borough ahead going out, Manhattan coming back
+    const char* boro = which == 1 ? "BROOKFIELD" : "NORTHPORT";
+    const char* name = which == 1 ? "KINGSBRIDGE" : "NORTHPORT BR";
+    buildGantry(b, w, xa + 14.0f, bz, true, name, boro, c, lod);
+    buildGantry(b, w, xb - 14.0f, bz, false, "MANHATTAN", which == 1 ? "53 ST" : "65 ST", c, lod);
     if (which == 2) { buildTruss(b, w, bz, xa, xb, c, lod); return; }
     // Two stone towers with steel cables (the river's landmark)
     float t[2] = {xa + (xb - xa) * 0.3f, xa + (xb - xa) * 0.7f};
@@ -1312,6 +1429,11 @@ static void buildTruss(MeshBuilder& b, const World& w, float bz, float xa, float
             b.beam(bl, tl, 0.3f);                                // post
             if (i == panels - 1) b.beam(br, tr, 0.3f);
             b.beam(i < panels / 2 ? bl : br, i < panels / 2 ? tr : tl, 0.22f);   // diagonal (Pratt pattern)
+            // Riveted gusset plates at the joints
+            b.color(84, 63, 52);
+            float o = side * 0.32f;
+            b.box(Vec3(x0 - 0.55f, y0 - 0.85f, z + o - 0.03f), Vec3(x0 + 0.55f, y0 + 0.25f, z + o + 0.03f), true, true);
+            b.box(Vec3(x0 - 0.55f, y0 + h0 - 0.75f, z + o - 0.03f), Vec3(x0 + 0.55f, y0 + h0 + 0.3f, z + o + 0.03f), true, true);
         }
         if (lod) continue;
         // Overhead sway bracing between the two trusses
@@ -1320,6 +1442,22 @@ static void buildTruss(MeshBuilder& b, const World& w, float bz, float xa, float
         b.beam(Vec3(x0, y0 + h0, zl), Vec3(x0, y0 + h0, zr), 0.2f);
         b.beam(Vec3(x0, y0 + h0, zl), Vec3(x1, y1 + h1, zr), 0.12f);
         b.beam(Vec3(x0, y0 + h0, zr), Vec3(x1, y1 + h1, zl), 0.12f);
+    }
+    // Portals at each end: a deeper cross girder with the bridge's name plate
+    for (int e = 0; e < 2; ++e) {
+        float x = e == 0 ? t0 : t1;
+        if (x < c[0] || x >= c[2]) continue;
+        float y = w.groundHeight(Vec2(x, bz)) + 10.0f;
+        b.color(92, 70, 58);
+        b.box(Vec3(x - 0.3f, y - 1.6f, bz - H - 0.4f), Vec3(x + 0.3f, y, bz + H + 0.4f), true, true);
+        if (lod) continue;
+        b.beam(Vec3(x, y - 1.6f, bz - H - 0.4f), Vec3(x, y - 4.0f, bz - H + 1.6f), 0.2f);   // knee braces
+        b.beam(Vec3(x, y - 1.6f, bz + H + 0.4f), Vec3(x, y - 4.0f, bz + H - 1.6f), 0.2f);
+        b.color(206, 196, 160, MAT_GLOW);
+        const char* plate = "NORTHPORT BRIDGE";
+        float th = 0.9f, tw = signTextWidth(plate, th);
+        if (e == 0) signText(b, Vec3(x - 0.32f, y - 1.5f, bz - tw * 0.5f), Vec3(0, 0, 1), th, plate);
+        else signText(b, Vec3(x + 0.32f, y - 1.5f, bz + tw * 0.5f), Vec3(0, 0, -1), th, plate);
     }
     // Piers and their warning lights (also on the far version, so the bridge reads at night)
     for (int k = 0; k <= 4; ++k) {
