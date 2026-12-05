@@ -159,13 +159,40 @@ static void buildHelicopter(MeshData* m) {
     b.cylinder(Vec3(0.35f, -2.25f, -1.6f), 0.18f, 0.3f, 10);
     b.color(255, 250, 235, MAT_HEADLIGHT);
     b.box(Vec3(0.22f, -2.27f, -1.73f), Vec3(0.48f, -2.25f, -1.47f));
-    // Navigation lights: red left, green right, white strobe on the tail
+    // Navigation lights: steady red left and green right; the white tail strobe and the red
+    // beacon on the belly blink (brake-light material, driven by the draw item's flash)
     b.color(255, 40, 30, MAT_HEADLIGHT);
     b.box(Vec3(-0.9f, -0.84f, 5.7f), Vec3(-0.8f, -0.74f, 5.85f));
     b.color(40, 255, 80, MAT_HEADLIGHT);
     b.box(Vec3(0.8f, -0.84f, 5.7f), Vec3(0.9f, -0.74f, 5.85f));
-    b.color(255, 255, 255, MAT_HEADLIGHT);
+    b.color(255, 255, 255, MAT_TAILLIGHT);
     b.box(Vec3(-0.06f, 0.2f, 7.0f), Vec3(0.06f, 0.3f, 7.15f));
+    b.color(255, 30, 20, MAT_TAILLIGHT);
+    b.box(Vec3(-0.09f, -1.86f, 0.3f), Vec3(0.09f, -1.76f, 0.48f));
+    b.finish();
+}
+
+// Far away: a simple pod, boom and fin, with the lights blown up so they still read as points
+static void buildHelicopterFar(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(232, 234, 236, MAT_PAINT);
+    Vec3 C[4] = {Vec3(0, -1.5f, -2.5f), Vec3(0, -1.35f, -1.2f), Vec3(0, -1.3f, 0.8f), Vec3(0, -1.0f, 2.4f)};
+    float rx[4] = {0.35f, 0.82f, 0.8f, 0.25f}, ry[4] = {0.35f, 0.82f, 0.78f, 0.22f};
+    b.tube(2, C, rx, ry, 4, 6, true, true, 0.1f);
+    b.box(Vec3(-0.15f, -1.05f, 2.3f), Vec3(0.15f, -0.75f, 7.0f), true, true);
+    b.color(28, 36, 70);
+    b.box(Vec3(-0.05f, -1.3f, 6.5f), Vec3(0.05f, 0.2f, 7.3f), true, true);
+    b.box(Vec3(-0.86f, -1.78f, -1.4f), Vec3(0.86f, -1.55f, 1.1f), true, true);
+    b.color(30, 40, 50, MAT_GLASS);
+    b.box(Vec3(-0.6f, -1.45f, -2.4f), Vec3(0.6f, -0.95f, -1.4f), true, false);
+    b.color(255, 40, 30, MAT_HEADLIGHT);
+    b.box(Vec3(-1.2f, -1.0f, 5.5f), Vec3(-0.8f, -0.6f, 6.0f));
+    b.color(40, 255, 80, MAT_HEADLIGHT);
+    b.box(Vec3(0.8f, -1.0f, 5.5f), Vec3(1.2f, -0.6f, 6.0f));
+    b.color(255, 255, 255, MAT_TAILLIGHT);
+    b.box(Vec3(-0.25f, 0.1f, 6.9f), Vec3(0.25f, 0.5f, 7.4f));
+    b.color(255, 30, 20, MAT_TAILLIGHT);
+    b.box(Vec3(-0.3f, -2.1f, 0.1f), Vec3(0.3f, -1.75f, 0.6f));
     b.finish();
 }
 
@@ -319,7 +346,47 @@ static void buildSubwayDoor(MeshData* m) {
     b.finish();
 }
 
+// A busker's acoustic guitar: two-lobed body with a sound hole, neck and headstock toward -X.
+static void buildGuitar(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(150, 92, 44);
+    int s0 = b.mark();
+    b.sphere(Vec3(0.06f, 0, 0), 0.19f, 10, 6, 1.0f);
+    b.sphere(Vec3(-0.16f, 0.0f, 0), 0.15f, 10, 6, 1.0f);
+    b.smoothFrom(s0, 70.0f);
+    // flatten: the body is a thin slab (scale the lobes via a box face plate in front)
+    b.color(198, 150, 92);
+    b.box(Vec3(-0.30f, -0.17f, -0.055f), Vec3(0.24f, 0.17f, -0.045f));
+    b.color(20, 14, 10);
+    b.cylinder(Vec3(-0.05f, 0, -0.06f), 0.05f, 0.012f, 10);
+    b.color(70, 44, 26);
+    b.box(Vec3(-0.85f, -0.025f, -0.03f), Vec3(-0.28f, 0.025f, 0.01f));       // neck
+    b.box(Vec3(-1.0f, -0.04f, -0.025f), Vec3(-0.85f, 0.04f, 0.01f));         // headstock
+    b.finish();
+}
+
+static void buildGuitarCase(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(24, 22, 22);
+    b.box(Vec3(-0.22f, 0.0f, -0.55f), Vec3(0.22f, 0.12f, 0.55f), false, false);   // shell
+    b.color(120, 30, 40);
+    b.box(Vec3(-0.19f, 0.02f, -0.5f), Vec3(0.19f, 0.06f, 0.5f));                  // velvet lining
+    b.color(60, 140, 70);
+    for (int k = 0; k < 4; ++k) b.box(Vec3(-0.12f + k * 0.06f, 0.06f, -0.2f + k * 0.09f), Vec3(-0.06f + k * 0.06f, 0.065f, -0.12f + k * 0.09f));   // a few bills
+    b.finish();
+}
+
+static void buildTubeLight(MeshData* m) {
+    MeshBuilder b(m);
+    b.color(255, 255, 246, MAT_GLOW);
+    b.box(Vec3(-0.12f, -0.06f, 0.0f), Vec3(0.12f, 0.0f, 2.4f), false, true);
+    b.finish();
+}
+
 void buildSupportUnits(MeshLibrary& lib) {
+    buildGuitar(&lib.edit(MESH_GUITAR));
+    buildGuitarCase(&lib.edit(MESH_GUITAR_CASE));
+    buildTubeLight(&lib.edit(MESH_TUBE_LIGHT));
     buildSubwayCar(&lib.edit(MESH_SUBWAY_CAR));
     buildSubwayDoor(&lib.edit(MESH_SUBWAY_DOOR));
     buildDogBody(&lib.edit(MESH_DOG_BODY));
@@ -327,6 +394,7 @@ void buildSupportUnits(MeshLibrary& lib) {
     buildDogLeg(&lib.edit(MESH_DOG_LEG));
     buildDogTail(&lib.edit(MESH_DOG_TAIL));
     buildHelicopter(&lib.edit(MESH_HELI));
+    buildHelicopterFar(&lib.edit(MESH_HELI_FAR));
     buildRotor(&lib.edit(MESH_HELI_ROTOR));
     buildDisc(&lib.edit(MESH_HELI_DISC), 1, false);
     buildTailRotor(&lib.edit(MESH_HELI_TAIL_ROTOR));

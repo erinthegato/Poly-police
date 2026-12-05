@@ -360,6 +360,7 @@ public:
     int playerStation;           // the station the officer is in (-1 on the street)
     void updateSubway(float dt);
     float pedGround(const Ped& p) const;          // floor height under someone (street, bridge, stairs, platform)
+    void describeAt(const Vec2& p, bool underground, char* out, int outSize) const;   // "49 St - 7 Av station" below ground
     Vec2 levelRoute(const Ped& p, const Vec2& goal, bool goalUnderground) const;   // via the stairs if needed
     bool startNorthportCallout(const Node& n);
     void updateNorthportCallout(float dt);

@@ -75,7 +75,8 @@ AudioMixer::AudioMixer()
     : enginePitch(40), engineVol(0), engineTarget(40), engineVolTarget(0), sirenVol(0), sirenTarget(0), sirenMode(0),
       skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), rainVol(0), rainTarget(0), rainLP(0), rainHP(0), rainDrop(0),
       rotorVol(0), rotorTarget(0), rotorPhase(0), rotorLP(0), rotorPan(0),
-      trainVol(0), trainTarget(0), trainLP(0), squealVol(0), squealTarget(0), squealPhase(0), subT(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
+      trainVol(0), trainTarget(0), trainLP(0), squealVol(0), squealTarget(0), squealPhase(0), subT(0),
+      ksNext(0), buskVol(0), buskTarget(0), buskPan(0), buskClock(0), buskStep(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
@@ -90,6 +91,8 @@ AudioMixer::AudioMixer()
     engineV = sirenV = otherV = skidV = cityV = none;
     otherV.pos = 1.7f * 22050.0f;   // backup sirens start out of step with ours
     for (int i = 0; i < 32; ++i) doorWasOpen[i] = 0;
+    for (int i = 0; i < 3; ++i) { ksLen[i] = ksPos[i] = 0; }
+    memset(ksBuf, 0, sizeof(ksBuf));
 }
 
 void AudioMixer::play(int snd, float vol, float pitch, float pan) {
@@ -195,6 +198,18 @@ void AudioMixer::update(const Game& g) {
     skidTarget = car.skid * 0.35f * carAtt;
     bool below = me.underground;
     rainTarget = g.weather.rain * ((g.world.interiorAt(listener) >= 0 || below) ? 0.03f : 0.22f);
+    // The busker on the platform
+    buskTarget = 0.0f;
+    if (below) {
+        for (int i = 0; i < Game::MAX_PEDS; ++i) {
+            const Ped& b = g.peds[i];
+            if (!b.active || b.state != PED_COMMUTER || b.pathKind != 3) continue;
+            Vec2 rel = b.pos - listener;
+            float d = rel.len();
+            buskTarget = clampf(1.0f - d / 45.0f, 0.0f, 1.0f) * 0.22f;
+            buskPan = d > 0.5f ? clampf(rel.normalized().dot(headingDir(g.camYaw).right()), -1.0f, 1.0f) * 0.5f : 0.0f;
+        }
+    }
     // The subway: a train rumbling through the tunnel and the brakes squealing as it stops
     trainTarget = squealTarget = 0.0f;
     if (below && g.playerStation >= 0) {
@@ -373,6 +388,35 @@ void AudioMixer::render(float* out, int frames) {
             }
             float sl = (rainLP + drops * 0.6f) * rainVol, sr = (rainLP * 0.9f + rnd() * 0.08f + drops * 0.6f) * rainVol;
             L += sl; R += sr;
+        }
+        // ---- Busker: pluck the next note of the arpeggio every 0.21 s; three strings ring together
+        buskVol += (buskTarget - buskVol) * 0.0004f;
+        if (buskVol > 0.001f) {
+            buskClock += dt;
+            if (buskClock > 0.21f) {
+                buskClock -= 0.21f;
+                static const float CH[4][4] = {{110.0f, 164.8f, 220.0f, 261.6f}, {87.3f, 174.6f, 220.0f, 261.6f},
+                                              {130.8f, 196.0f, 261.6f, 329.6f}, {98.0f, 146.8f, 196.0f, 246.9f}};
+                static const int PAT[8] = {0, 2, 1, 3, 2, 1, 3, 2};
+                int chord = (buskStep / 8) % 4;
+                float f = CH[chord][PAT[buskStep % 8]];
+                int s = ksNext; ksNext = (ksNext + 1) % 3;
+                ksLen[s] = clampi((int)(RATE / f), 16, KS_LEN - 1);
+                ksPos[s] = 0;
+                for (int k = 0; k < ksLen[s]; ++k) ksBuf[s][k] = (rnd() - 0.5f) * (buskStep % 8 == 0 ? 1.0f : 0.7f);
+                buskStep++;
+            }
+            float out = 0.0f;
+            for (int s = 0; s < 3; ++s) {
+                if (ksLen[s] <= 0) continue;
+                int i0 = ksPos[s], i1 = (ksPos[s] + 1) % ksLen[s];
+                float v = ksBuf[s][i0];
+                ksBuf[s][i0] = 0.5f * (v + ksBuf[s][i1]) * 0.996f;
+                ksPos[s] = i1;
+                out += v;
+            }
+            out *= buskVol;
+            L += out * (1.0f - buskPan); R += out * (1.0f + buskPan);
         }
         // ---- Subway train: deep filtered rumble with the clack of the rail joints; brake squeal
         trainVol += (trainTarget - trainVol) * 0.0003f;

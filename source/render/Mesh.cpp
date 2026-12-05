@@ -1631,6 +1631,7 @@ static void buildStation(MeshBuilder& b, const World& w, int st) {
         // Fluorescent strips over the platform, benches against the wall, the hanging direction sign
         for (float z = z0 + 3.0f; z < z1 - 2.0f; z += 4.5f) {
             float lx = x + sd * 7.3f;
+            if (sd < 0 && absf(z - (z0 + 21.0f)) < 0.1f) continue;   // the flickering one is drawn live
             b.color(255, 255, 246, MAT_GLOW);
             b.box(Vec3(lx - 0.12f, C - 0.08f, z), Vec3(lx + 0.12f, C - 0.02f, z + 2.4f), false, true);
         }

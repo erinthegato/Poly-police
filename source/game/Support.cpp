@@ -78,7 +78,7 @@ void Game::updateAirSupport(float dt) {
             if (pursuitVehicle >= 0) ai[pursuitVehicle].hideTimer = 0.0f;
             if (fmodf(airTimer, 9.0f) < dt) {
                 char where[64];
-                world.describeLocation(target, where, sizeof(where));
+                describeAt(target, pursuitPed >= 0 && peds[pursuitPed].underground, where, sizeof(where));
                 notice(1, "Air 3: Suspect at %s.", where);
             }
         }

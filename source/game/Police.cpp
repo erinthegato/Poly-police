@@ -329,7 +329,7 @@ void Game::updatePolice(float dt) {
                     incidentNumber++;
                     callPriority = 3;
                     char where[64];
-                    world.describeLocation(p.pos, where, sizeof(where));
+                    describeAt(p.pos, p.underground, where, sizeof(where));
                     snprintf(callNarrative[0], sizeof(callNarrative[0]), "Self-initiated pedestrian stop");
                     callNarrative[1][0] = 0;
                     addCadLog(0, "#%d Ped stop, %s", incidentNumber, where);

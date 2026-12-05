@@ -71,7 +71,13 @@ private:
     float hornVol, hornTarget;
     float rainVol, rainTarget, rainLP, rainHP, rainDrop;   // rain: hiss outside, drumming on the roof inside
     float rotorVol, rotorTarget, rotorPhase, rotorLP, rotorPan;   // Air 3 overhead: the blade "whop"
-    float trainVol, trainTarget, trainLP, squealVol, squealTarget, squealPhase, subT;   // subway: rumble, brake squeal
+    float trainVol, trainTarget, trainLP, squealVol, squealTarget, squealPhase, subT;
+    // The subway busker: plucked strings (Karplus-Strong), an arpeggio around Am-F-C-G
+    static const int KS_LEN = 640;
+    float ksBuf[3][KS_LEN];
+    int ksLen[3], ksPos[3], ksNext;
+    float buskVol, buskTarget, buskPan, buskClock;
+    int buskStep;   // subway: rumble, brake squeal
     float otherSirenVol, otherSirenTarget, otherSirenPan;
     float ambienceVol;
     bool inCar;

@@ -118,6 +118,7 @@ enum MeshId {
     MESH_DOG_LEG,       // pivot at the shoulder / hip, paw at y = -0.42
     MESH_DOG_TAIL,      // pivot at the tail base
     MESH_HELI,          // Air 3 fuselage, nose toward -Z, rotor mast top at y = 0
+    MESH_HELI_FAR,      // Air 3 seen from far away: a few hundred triangles, lights kept big enough to read
     MESH_HELI_ROTOR,    // four main blades around the origin
     MESH_HELI_DISC,     // blurred rotor disc (blended)
     MESH_HELI_TAIL_ROTOR,
@@ -125,6 +126,9 @@ enum MeshId {
     MESH_SPOT_CONE,     // searchlight beam: apex at the origin, unit disc at y = -1 (blended)
     MESH_SUBWAY_CAR,    // one stainless subway car, 15.5 m, origin at rail top (floor 1.1 m up), along Z
     MESH_SUBWAY_DOOR,   // one sliding door leaf, 0.65 x 1.95 m, origin at its bottom center
+    MESH_GUITAR,        // acoustic guitar held across the chest: body at the origin, neck toward -X
+    MESH_GUITAR_CASE,   // open guitar case on the floor (busker's tips)
+    MESH_TUBE_LIGHT,    // one fluorescent tube fixture, 2.4 m along Z (tinted: flickers)
     MESH_FIXED_COUNT
 };
 

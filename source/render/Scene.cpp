@@ -312,6 +312,14 @@ void Scene::addSupportUnits(const Game& g) {
     const Ped& me = g.peds[g.playerPed];
     if (me.underground) nearSt = g.world.stationAt(me.pos, 3.0f);
     else if (g.world.inStair(me.pos, &h, &nearSt)) {}
+    if (nearSt >= 0) {
+        // One tired fluorescent tube in every station
+        const SubwayStation& s = g.world.stations[nearSt];
+        float ph = fmodf(g.clock + nearSt * 2.3f, 7.3f);
+        float fl = ph < 0.9f ? (fmodf(g.clock * 19.0f, 1.0f) < 0.45f ? 0.15f : 1.0f) : 1.0f;
+        DrawItem* tube = add(MESH_TUBE_LIGHT, PASS_OPAQUE, Mat4::translation(Vec3(s.x - 7.3f, World::SUB_CEIL - 0.02f, s.z0 + 21.0f)));
+        if (tube) tube->tint[0] = tube->tint[1] = tube->tint[2] = fl;
+    }
     if (nearSt >= 0 && g.trains[nearSt].phase != 0) {
         const SubwayStation& s = g.world.stations[nearSt];
         const Game::Train& t = g.trains[nearSt];
@@ -326,7 +334,13 @@ void Scene::addSupportUnits(const Game& g) {
             Vec3 c(tx, World::SUB_TRACK, mid + dz * along);
             Mat4 m = Mat4::trs(c, heading);
             DrawItem* it = add(MESH_SUBWAY_CAR, PASS_OPAQUE, m);
-            if (it) it->flash[2] = 1.0f;
+            if (it) {
+                it->flash[2] = 1.0f;
+                // Old cars: the interior lights stutter now and then
+                float ph = fmodf(g.clock * 0.37f + car * 0.29f + nearSt * 0.17f, 1.0f);
+                float fl = (ph < 0.05f && fmodf(g.clock * 17.0f + car, 1.0f) < 0.5f) ? 0.35f : 1.0f;
+                it->tint[0] = it->tint[1] = it->tint[2] = fl;
+            }
             for (int d = 0; d < 2; ++d) {
                 float doorZ = d == 0 ? -3.8f : 3.8f;
                 for (int leaf = -1; leaf <= 1; leaf += 2) {
@@ -345,13 +359,21 @@ void Scene::addSupportUnits(const Game& g) {
     float speed = g.airVel.len();
     float pitch = -clampf(speed / 45.0f, 0.0f, 1.0f) * 0.16f;   // nose down when flying fast
     Mat4 body = Mat4::trs(hp, g.airHeading, pitch, sinf(g.clock * 0.7f) * 0.03f);
-    if ((hp - eye).len() < MeshLibrary::FAR_DRAW + 300.0f && visible(hp, 9.0f)) {
-        DrawItem* it = add(MESH_HELI, PASS_OPAQUE, body);
-        if (it) { it->flash[2] = 1.0f; it->flash[3] = fmodf(g.clock, 1.2f) < 0.08f ? 3.0f : 0.0f; }
-        add(MESH_HELI_ROTOR, PASS_OPAQUE, body * Mat4::rotationY(g.clock * 27.0f));
+    float hd = (hp - eye).len();
+    if (hd < MeshLibrary::FAR_DRAW + 600.0f && visible(hp, 9.0f)) {
+        bool far = hd > 150.0f;
+        DrawItem* it = add(far ? MESH_HELI_FAR : MESH_HELI, PASS_OPAQUE, body);
+        if (it) {
+            it->flash[2] = 0.35f + light.night * 1.4f;                                     // red / green nav lights
+            float strobe = fmodf(g.clock, 1.1f);
+            it->flash[3] = (strobe < 0.07f || (strobe > 0.18f && strobe < 0.24f)) ? 3.5f : 0.0f;   // double flash
+        }
+        if (!far) {
+            add(MESH_HELI_ROTOR, PASS_OPAQUE, body * Mat4::rotationY(g.clock * 27.0f));
+            add(MESH_HELI_TAIL_ROTOR, PASS_OPAQUE, body * Mat4::translation(Vec3(0.2f, -0.8f, 6.95f)) * Mat4::rotationX(g.clock * 55.0f));
+        }
         DrawItem* d = add(MESH_HELI_DISC, PASS_BLEND, body * Mat4::scale(Vec3(5.3f, 1.0f, 5.3f)));
-        if (d) { d->tint[0] = d->tint[1] = 0.12f; d->tint[2] = 0.14f; d->tint[3] = 0.22f; }
-        add(MESH_HELI_TAIL_ROTOR, PASS_OPAQUE, body * Mat4::translation(Vec3(0.2f, -0.8f, 6.95f)) * Mat4::rotationX(g.clock * 55.0f));
+        if (d) { d->tint[0] = d->tint[1] = 0.12f; d->tint[2] = 0.14f; d->tint[3] = far ? 0.3f : 0.22f; }
     }
     if (!g.airSpotlight) return;
     // The searchlight: a faint beam down to a bright pool on the ground
@@ -421,7 +443,7 @@ void Scene::addPeds(const Game& g) {
         float bob = (cosf(ph * 2.0f) * 0.022f - 0.01f) * walk * (1.0f + run);
         float sway = sinf(ph) * 0.028f * walk * (1.0f - run);
         float hipY = lerpf(0.93f + bob - crouch * 0.35f, 0.16f, lying);
-        if ((p.state == PED_STAFF && p.pose == 1) || rider) hipY = 0.52f;
+        if ((p.state == PED_STAFF && p.pose == 1) || (p.state == PED_COMMUTER && p.pose == 1) || rider) hipY = 0.52f;
         Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading) * Mat4::scale(Vec3(p.height, p.height, p.height));
         if (rider) {
             base = vehicleBody(g.vehicles[p.vehicle]) * Mat4::translation(Vec3(0.44f, 0.08f, 0.06f)) *
@@ -500,7 +522,8 @@ void Scene::addPeds(const Game& g) {
             }
         }
 
-        bool seated = (p.state == PED_STAFF && p.pose == 1) || rider;
+        bool seated = (p.state == PED_STAFF && p.pose == 1) || (p.state == PED_COMMUTER && p.pose == 1) || rider;
+        bool busker = p.state == PED_COMMUTER && p.pathKind == 3;
         for (int s = -1; s <= 1; s += 2) {
             // ---- legs: thigh swing + knee bend that peaks during the swing phase
             float legPh = ph + (s < 0 ? 0.0f : PI);
@@ -537,6 +560,16 @@ void Scene::addPeds(const Game& g) {
                 float wv = sinf(tPerson * 12.0f) * 0.35f;
                 upper = shoulder * Mat4::rotationZ(s * 2.5f) * Mat4::rotationX(0.2f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationZ(-s * (0.5f + wv));
+            } else if (busker) {
+                // Guitar: left hand up on the neck, right hand strumming over the sound hole
+                if (s < 0) {
+                    upper = shoulder * Mat4::rotationX(0.75f) * Mat4::rotationZ(s * 0.35f);
+                    fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.1f) * Mat4::rotationZ(-s * 0.35f);
+                } else {
+                    float strum = sinf(tPerson * 7.5f) * 0.18f;
+                    upper = shoulder * Mat4::rotationX(0.35f) * Mat4::rotationZ(s * 0.15f);
+                    fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.25f + strum) * Mat4::rotationZ(-s * 0.95f);
+                }
             } else if (seated) {
                 upper = shoulder * Mat4::rotationX(0.45f) * Mat4::rotationZ(s * 0.10f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.15f) * Mat4::rotationZ(-s * 0.25f);
@@ -554,6 +587,10 @@ void Scene::addPeds(const Game& g) {
             PART(forePart, fore * armScale, shirt);
         }
 #undef PART
+        if (busker) {
+            add(MESH_GUITAR, PASS_OPAQUE, torso * Mat4::translation(Vec3(0.02f, 0.2f, -0.2f)) * Mat4::rotationZ(0.32f));
+            add(MESH_GUITAR_CASE, PASS_OPAQUE, base * Mat4::translation(Vec3(0.0f, 0.0f, -0.95f)) * Mat4::rotationY(1.4f));
+        }
         if (!rider) {
             DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND, base * Mat4::translation(Vec3(0, 0.02f, 0)) *
                                                                  Mat4::scale(Vec3(0.45f + lying * 0.3f, 1, 0.45f + lying * 0.6f)));
@@ -818,7 +855,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
             text(cx, cy + 10, "No active incident", 0.65f, white);
             text(cx, cy + 44, "Unit is available for calls.", 0.48f, muted);
             char loc[64];
-            g.world.describeLocation(g.playerPos(), loc, sizeof(loc));
+            g.describeAt(g.playerPos(), g.peds[g.playerPed].underground, loc, sizeof(loc));
             cy += 96;
             FIELD("LOCATION", loc, white);
             snprintf(buf, sizeof(buf), "%d pts   %d arrests   %d tickets", g.score, g.arrests, g.citations);
@@ -1017,6 +1054,16 @@ void Scene::drawGps(const Game& g, float w, float h) {
             if (!wd.linkExists(n0, n1)) continue;
             rect(GX(wd.avenueX(a) - World::ROAD_HALF), GY(wd.streetZ(s) - World::ROAD_HALF),
                  (wd.avenueX(a + 1) - wd.avenueX(a) + World::ROAD_HALF * 2) * scale, World::ROAD_HALF * 2 * scale, road);
+        }
+    // Subway entrances: green dots (the globe lamps) with a white S
+    for (int st = 0; st < wd.stationCount; ++st)
+        for (int i = 0; i < 2; ++i) {
+            Vec2 e = wd.stairTop(st, i);
+            float ex = GX(e.x), ey = GY(e.z);
+            if (ex < -10 || ex > w + 10 || ey < mapTop - 10 || ey > mapTop + mapH + 10) continue;
+            rect(ex - 6, ey - 6, 12, 12, RGBA(14, 40, 24));
+            rect(ex - 5, ey - 5, 10, 10, RGBA(60, 190, 110));
+            text(ex - textWidth("S", 0.3f) * 0.5f, ey - 6.5f, "S", 0.3f, RGBA(250, 250, 250));
         }
     // Precinct
     Vec2 pc = wd.precinctDropoff();

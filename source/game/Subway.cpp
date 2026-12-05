@@ -12,6 +12,12 @@ float Game::pedGround(const Ped& p) const {
     return world.groundHeight(p.pos) + (world.onRoad(p.pos) ? 0.0f : 0.15f);
 }
 
+void Game::describeAt(const Vec2& p, bool underground, char* out, int outSize) const {
+    int st = underground ? world.stationAt(p, 3.0f) : -1;
+    if (st >= 0) { snprintf(out, outSize, "%s station", world.stations[st].name); return; }
+    world.describeLocation(p, out, outSize);
+}
+
 // The way toward 'goal' for someone who may be on the other level: to the stairs first.
 Vec2 Game::levelRoute(const Ped& p, const Vec2& goal, bool goalUnderground) const {
     float h;
@@ -99,10 +105,34 @@ void Game::updateSubway(float dt) {
     if (playerStation >= 0) {
         const SubwayStation& s = world.stations[playerStation];
         const Train& t = trains[playerStation];
-        // Keep a few people waiting
-        if (count < 6 && rng.chance(dt * 0.8f)) {
+        // A busker by the west stairs, playing for tips
+        bool busker = false;
+        for (int i = 0; i < MAX_PEDS; ++i)
+            if (peds[i].active && peds[i].state == PED_COMMUTER && peds[i].pathKind == 3) busker = true;
+        if (!busker) {
+            Vec2 spot(s.x - World::HALL_HALF + 1.2f, s.z0 + 17.0f);
+            int k = spawnPed(spot, PI * 0.5f, 0.05f);
+            if (k >= 0) {
+                Ped& c = peds[k];
+                c.underground = true; c.ambient = true; c.state = PED_COMMUTER; c.pathKind = 3;
+                c.target = spot; c.danger = Vec2(s.x, spot.z); c.walkSpeed = 1.0f;
+                if (c.outfit == OUTFIT_SUIT) c.outfit = OUTFIT_HOODIE;
+            }
+        }
+        // Keep people waiting: standing near the edge, or sitting on the benches
+        if (count < 10 && rng.chance(dt * 1.0f)) {
             float side = rng.chance(0.5f) ? -1.0f : 1.0f;
-            Vec2 spot(s.x + side * rng.range(World::PLATFORM_EDGE + 1.2f, World::HALL_HALF - 1.0f), rng.range(s.z0 + 14.0f, s.z1 - 14.0f));
+            Vec2 spot(s.x + side * rng.range(World::PLATFORM_EDGE + 1.2f, World::HALL_HALF - 1.6f), rng.range(s.z0 + 14.0f, s.z1 - 14.0f));
+            uint8_t pose = 0;
+            if (rng.chance(0.35f)) {
+                // a free seat on one of this side's benches
+                int bench = rng.rangeInt(0, 1), seat = rng.rangeInt(0, 2);
+                Vec2 seatPos(s.x + side * (World::HALL_HALF - 0.42f), s.z0 + (s.z1 - s.z0) * (0.38f + 0.24f * bench) + (seat - 1) * 0.75f);
+                bool taken = false;
+                for (int i = 0; i < MAX_PEDS; ++i)
+                    if (peds[i].active && peds[i].state == PED_COMMUTER && (peds[i].pos - seatPos).len() < 0.5f) taken = true;
+                if (!taken) { spot = seatPos; pose = 1; }
+            }
             int k = spawnPed(spot, side < 0 ? PI * 0.5f : -PI * 0.5f, 0.1f);
             if (k >= 0) {
                 Ped& c = peds[k];
@@ -110,6 +140,7 @@ void Game::updateSubway(float dt) {
                 c.ambient = true;
                 c.state = PED_COMMUTER;
                 c.pathKind = 0;
+                c.pose = pose;
                 c.target = spot;
                 c.danger = Vec2(s.x, spot.z);   // looks toward the tracks
                 c.walkSpeed = 1.3f;
@@ -123,8 +154,9 @@ void Game::updateSubway(float dt) {
         bool justOpened = t.doorsOpen && !wasOpen[playerStation];
         wasOpen[playerStation] = t.doorsOpen;
         if (justOpened) {
-            for (int n = 0; n < 2; ++n) {
-                float doorZ = midZ + dirZ * (-15.5f + n * 15.5f + 4.0f);
+            int off = rng.rangeInt(2, 4);
+            for (int n = 0; n < off; ++n) {
+                float doorZ = midZ + dirZ * ((n % 3 - 1) * 15.5f + (n < 3 ? 3.8f : -3.8f));
                 Vec2 door(s.x + trackSide * (World::PLATFORM_EDGE + 0.4f), doorZ);
                 int k = spawnPed(door, trackSide < 0 ? -PI * 0.5f : PI * 0.5f, 0.1f);
                 if (k < 0) continue;
@@ -139,6 +171,8 @@ void Game::updateSubway(float dt) {
         for (int i = 0; i < MAX_PEDS; ++i) {
             Ped& c = peds[i];
             if (!c.active || c.state != PED_COMMUTER || c.pathKind != 0 || !t.doorsOpen) continue;
+            if (c.pose == 1 && (i & 1)) continue;   // some benchers wait for the next one
+            c.pose = 0;
             if ((c.pos.x - s.x) * trackSide <= 0.0f || world.stationAt(c.pos) != playerStation) continue;
             c.pathKind = 1;   // boarding
             float best = 1e9f;

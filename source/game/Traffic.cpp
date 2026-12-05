@@ -206,6 +206,9 @@ void Game::updateAi(int v, float dt) {
     bool rightTurn = turning && dir2.dot(dir.right()) > 0.5f;
     float turnIn = World::ROAD_HALF + 4.0f;
     if (rightTurn && car.spec().length > 6.0f) turnIn = World::ROAD_HALF + 4.0f - (car.spec().length - 5.0f) * 0.9f;
+    // Left turns cross the oncoming lane: pull well into the intersection first instead of cutting the corner
+    bool leftTurn = turning && dir2.dot(dir.right()) < -0.5f;
+    if (leftTurn) turnIn = World::ROAD_HALF + 1.5f;
     if (remaining < 2.0f || (turning && t2 > -World::ROAD_HALF + 1.0f && remaining < turnIn)) {
         d.from = d.to;
         d.to = d.next;
@@ -306,6 +309,10 @@ void Game::updateAi(int v, float dt) {
             float clearance = (car.spec().width + vehicles[o].spec().width) * 0.5f + 0.4f;
             if (absf(lat - shift) > clearance) {
                 if (along < 14.0f) speed = minf(speed, 2.5f);
+                // Too close to straighten out by creeping (e.g. caught mid-turn across their lane):
+                // back up a little first, then come again
+                if (along < 8.0f && vehicles[o].speed() < 0.5f && car.speed() < 0.5f && fwd.dot(dir) < 0.92f && d.reverseTimer <= 0.0f)
+                    d.reverseTimer = 1.6f;
                 continue;
             }
         }
@@ -319,8 +326,9 @@ void Game::updateAi(int v, float dt) {
                 if (gap < 3.0f) speed = 0.0f;
                 if (along < blockerAlong) { blockerAlong = along; blocker = o; }
                 // Nose to nose with a car that faces us: whoever is off its route backs up.
+                float laneErr = absf(d.targetOffset - (car.pos - A).dot(dir.right()));
                 if (gap < 4.0f && vehicles[o].forward().dot(fwd) < -0.5f && car.speed() < 0.5f &&
-                    d.blockedTimer > 3.0f && fwd.dot(dir) < 0.6f && d.reverseTimer <= 0.0f) d.reverseTimer = 2.5f;
+                    d.blockedTimer > 3.0f && (fwd.dot(dir) < 0.6f || laneErr > 1.5f) && d.reverseTimer <= 0.0f) d.reverseTimer = 2.5f;
             }
         }
     }
@@ -388,6 +396,7 @@ void Game::updateAi(int v, float dt) {
         for (int i = 0; i < MAX_PEDS; ++i) {
             const Ped& p = peds[i];
             if (!p.active || p.vehicle >= 0 || p.underground) continue;
+            if (!world.onRoad(p.pos)) continue;   // people waiting on the corner aren't in the way
             Vec2 rel = p.pos - car.pos;
             if (rel.lenSq() > 400.0f) continue;
             float along = rel.dot(fwd), lat = rel.dot(rgt);

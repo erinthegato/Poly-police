@@ -185,6 +185,11 @@ int main() {
         lib.streamSync(w, game.playerPos(), MeshLibrary::CHUNK_COUNT);
     }
 
+    {
+        int nearT = lib.get(MESH_HELI).indexCount / 3, farT = lib.get(MESH_HELI_FAR).indexCount / 3;
+        printf("Air 3: %d triangles up close, %d far away\n", nearT, farT);
+        CHECK(farT > 0 && farT < 400 && farT * 4 < nearT, "the far helicopter is light");
+    }
     static Scene scene;
     Input in;
     int maxItems = 0, maxQuads = 0, maxFrameTris = 0;

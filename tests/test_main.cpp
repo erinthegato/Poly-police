@@ -1679,6 +1679,33 @@ static void testSubway() {
     CHECK(doors, "a train pulls in and opens its doors");
     CHECK(partnerDown, "the partner follows you down the stairs");
     CHECK(commuters >= 2, "people wait on the platform");
+    int seated = 0, buskers = 0;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) {
+        const Ped& c = G->peds[i];
+        if (!c.active || c.state != PED_COMMUTER) continue;
+        if (c.pose == 1) seated++;
+        if (c.pathKind == 3) buskers++;
+    }
+    printf("  %d on the benches, %d busker\n", seated, buskers);
+    CHECK(buskers == 1, "a busker plays on the platform");
+    CHECK(seated >= 1, "some people sit on the benches");
+    {
+        // and you can hear him from across the platform
+        static AudioMixer mixer;
+        const Ped* bk = 0;
+        for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].state == PED_COMMUTER && G->peds[i].pathKind == 3) bk = &G->peds[i];
+        Vec2 keep = me.pos;
+        if (bk) me.pos = bk->pos + Vec2(4.0f, 2.0f);
+        G->trains[st].phase = 0;   // no train noise
+        mixer.update(*G);
+        static float abuf[AudioMixer::RATE * 2];
+        float peak = 0.0f;
+        for (int k = 0; k < 6; ++k) { mixer.render(abuf, AudioMixer::RATE / 4); mixer.update(*G); }
+        for (int i = 0; i < AudioMixer::RATE / 2; ++i) peak = maxf(peak, absf(abuf[i]));
+        printf("  busker guitar level %.3f\n", peak);
+        CHECK(peak > 0.01f && peak < 1.0f, "the busker's guitar is audible");
+        me.pos = keep;
+    }
     // Back up to the street
     me.pos = w.stairTop(st, 0) + dn * (World::STAIR_LEN + 1.0f);
     G->camYaw = dirHeading(dn * -1.0f);
@@ -1725,6 +1752,31 @@ static void testBridgeTraffic() {
     printf("  longest wait near a bridge end %d s (a red light is ~25 s), %d crossings\n", worstAll, crossings);
     CHECK(worstAll < 35, "no gridlock at the bridge ends");
     CHECK(crossings >= 12, "traffic crosses both bridges");
+    // The boroughs' corners too (a patrol unit's traffic stop can hold a lane for a while)
+    int worstBoro = 0;
+    for (int seed = 7; seed <= 19; seed += 12) {
+        g.init(seed);
+        const World& w = g.world;
+        if (g.playerInCar()) { Input in; in.triangle = true; g.update(in, 1.0f / 60.0f); }
+        Node spots[2] = {{World::RIVER_COL + 1, World::NORTH_S0 + 1}, {World::RIVER_COL + 2, World::BORO_S0 + 5}};
+        for (int k = 0; k < 2; ++k) {
+            Vec2 c = w.nodePos(spots[k]);
+            static float still[Game::MAX_VEHICLES];
+            for (int v = 0; v < Game::MAX_VEHICLES; ++v) still[v] = 0;
+            for (int f = 0; f < 60 * 150; ++f) {
+                g.peds[g.playerPed].pos = c + Vec2(World::ROAD_HALF + 2.5f, World::ROAD_HALF + 2.5f);
+                Input in; g.update(in, 1.0f / 60.0f);
+                for (int v = 0; v < Game::MAX_VEHICLES; ++v) {
+                    const Vehicle& car = g.vehicles[v];
+                    if (!car.active || v == g.playerCar) { still[v] = 0; continue; }
+                    if ((car.pos - c).len() < 160.0f && car.speed() < 0.3f && g.ai[v].mode == DRIVE_CRUISE) still[v] += 1.0f / 60.0f; else still[v] = 0;
+                    if ((int)still[v] > worstBoro) worstBoro = (int)still[v];
+                }
+            }
+        }
+    }
+    printf("  longest wait at Brookfield / Northport corners %d s\n", worstBoro);
+    CHECK(worstBoro < 45, "no gridlock in the boroughs");
 }
 
 int main() {
