@@ -158,7 +158,10 @@ public:
     bool gpuManaged;                                // PS3: chunks are drawable only once uploaded
     static float chunkDistance(const World& w, int c, const Vec2& p);
     void buildChunk(const World& world, int c);     // CPU build (safe on a worker thread)
-    int nextChunkToBuild(const World& world, const Vec2& p) const;
+    // The closest missing chunk, measured from 'look' (a point ahead of the player) so the
+    // road in front is built first.
+    int nextChunkToBuild(const World& world, const Vec2& p, const Vec2& look) const;
+    int nextChunkToBuild(const World& world, const Vec2& p) const { return nextChunkToBuild(world, p, p); }
     int chunksToEvict(const World& world, const Vec2& p, int* out, int maxOut) const;
     void dropChunk(int c);                          // frees the CPU copy and marks it empty
     void releaseChunkCpu(int c);                    // after upload: keep counts and bounds only

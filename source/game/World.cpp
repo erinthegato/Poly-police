@@ -5,7 +5,7 @@
 #include <math.h>
 
 World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1),
-    solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
+    solidCount(0), parkTreeCount(0), rockCount(0), pathCount(0), benchCount(0), parkWallStart(0), parkWallEnd(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {}
 
@@ -38,6 +38,17 @@ bool World::linkExists(const Node& p, const Node& q) const {
     int lo = ds > 0 ? p.s : q.s;
     if (p.a > PARK_A0 && p.a < PARK_A1 && lo >= PARK_S0 && lo < PARK_S1) return false;
     return true;
+}
+
+bool World::nearPath(const Vec2& p, float r) const {
+    for (int i = 0; i < pathCount; ++i) {
+        Vec2 ab = paths[i].b - paths[i].a;
+        float L = ab.dot(ab);
+        if (L < 1e-4f) continue;
+        float t = clampf((p - paths[i].a).dot(ab) / L, 0.0f, 1.0f);
+        if ((paths[i].a + ab * t - p).len() < r) return true;
+    }
+    return false;
 }
 
 BlockType World::blockType(int a, int s) const {
@@ -375,7 +386,42 @@ void World::buildCentralPark(Rng& rng) {
         Rock& r = rocks[rockCount++];
         r.pos = p; r.radius = rng.range(3.0f, 8.0f); r.height = rng.range(1.2f, 3.5f); r.seed = rng.next();
     }
-    // Trees everywhere except the drive, the lake, the meadow and the rocks
+    // Footpaths: from every gate in the wall to the nearest point of the loop drive, with a bend
+    pathCount = 0;
+    benchCount = 0;
+    const float gapW = 6.0f;
+    {
+        Vec2 gates[48];
+        int gateCount = 0;
+        for (int a = PARK_A0 + 1; a < PARK_A1; ++a) {
+            gates[gateCount++] = Vec2(avenueX(a), z0 + 2.0f);
+            gates[gateCount++] = Vec2(avenueX(a), z1 - 2.0f);
+            gates[gateCount++] = Vec2(avenueX(a), tz0 - 2.0f);
+            gates[gateCount++] = Vec2(avenueX(a), tz1 + 2.0f);
+        }
+        for (int st = PARK_S0 + 1; st < PARK_S1 && gateCount < 46; st += 2) {
+            if (absf(streetZ(st) - tz) < inset + 8.0f) continue;
+            gates[gateCount++] = Vec2(x0 + 2.0f, streetZ(st));
+            gates[gateCount++] = Vec2(x1 - 2.0f, streetZ(st));
+        }
+        for (int g = 0; g < gateCount && pathCount + 2 <= MAX_PATH_SEGS; ++g) {
+            Vec2 best = parkDrive[0];
+            float bd = 1e30f;
+            for (int k = 0; k < DRIVE_POINTS; ++k) {
+                // stay on the same side of the transverse road
+                if ((parkDrive[k].z < tz) != (gates[g].z < tz)) continue;
+                float d = (parkDrive[k] - gates[g]).len();
+                if (d < bd) { bd = d; best = parkDrive[k]; }
+            }
+            if (bd > 1e29f) continue;
+            Vec2 mid = (gates[g] + best) * 0.5f + (best - gates[g]).normalized().right() * rng.range(-14.0f, 14.0f);
+            paths[pathCount].a = gates[g]; paths[pathCount].b = mid; pathCount++;
+            paths[pathCount].a = mid; paths[pathCount].b = best; pathCount++;
+        }
+    }
+    (void)gapW;
+
+    // Trees everywhere except the drive, the paths, the lake, the meadow and the rocks
     float lawnX0 = mx + 10.0f, lawnX1 = x1 - 60.0f, lawnZ0 = z0 + 70.0f, lawnZ1 = tz0 - 50.0f;   // the Great Lawn
     for (int i = 0; i < 9000 && treeCount < 1300; ++i) {
         Vec2 p(rng.range(x0 + 6, x1 - 6), rng.range(z0 + 6, z1 - 6));
@@ -391,6 +437,7 @@ void World::buildCentralPark(Rng& rng) {
             if ((a + ab * t - p).len() < 9.0f) blocked = true;
         }
         for (int k = 0; k < rockCount && !blocked; ++k) if ((rocks[k].pos - p).len() < rocks[k].radius + 3.0f) blocked = true;
+        if (!blocked && nearPath(p, 5.0f)) blocked = true;
         // keep the drive's gates and the paths into the park clear
         if (absf(p.x - avenueX(5)) < 8.0f && p.z < z0 + 45.0f) blocked = true;
         if (absf(p.x - avenueX(6)) < 8.0f && p.z > z1 - 45.0f) blocked = true;
@@ -419,9 +466,41 @@ void World::buildCentralPark(Rng& rng) {
             z = next + gap * 2.0f;
         }
     };
+    parkWallStart = solidCount;
     wallX(x0, x1, z0); wallX(x0, x1, z1);
     wallX(x0, x1, tz0); wallX(x0, x1, tz1);
     wallZ(z0, tz0, x0); wallZ(tz1, z1, x0); wallZ(z0, tz0, x1); wallZ(tz1, z1, x1);
+    parkWallEnd = solidCount;
+    // Benches along the paths and the drive (low obstacles), lamps along the paths
+    for (int i = 0; i < pathCount; ++i) {
+        Vec2 a = paths[i].a, b = paths[i].b;
+        Vec2 d = (b - a).normalized(), side = d.right();
+        float len = (b - a).len();
+        for (float u = 14.0f; u < len - 8.0f && benchCount < MAX_BENCHES; u += 28.0f) {
+            float sgn = ((int)(u / 28.0f) + i) % 2 ? 1.0f : -1.0f;
+            Vec2 p = a + d * u + side * (sgn * 2.6f);
+            benches[benchCount].pos = p;
+            benches[benchCount].heading = dirHeading(side * -sgn);
+            benchCount++;
+            if (lampCount < MAX_LAMPS && rng.chance(0.5f)) {
+                LampPost& l = lamps[lampCount++];
+                l.pos = a + d * (u + 9.0f) - side * (sgn * 2.2f);
+                l.heading = dirHeading(side * sgn);
+            }
+        }
+    }
+    for (int k = 1; k < DRIVE_POINTS && benchCount < MAX_BENCHES; k += 3) {
+        Vec2 a = parkDrive[k], b = parkDrive[(k + 1) % DRIVE_POINTS];
+        Vec2 side = (b - a).normalized().right();
+        benches[benchCount].pos = (a + b) * 0.5f - side * 6.0f;
+        benches[benchCount].heading = dirHeading(side);
+        benchCount++;
+    }
+    for (int i = 0; i < benchCount; ++i) {
+        Vec2 f = headingDir(benches[i].heading), r = f.right();
+        Vec2 c0 = benches[i].pos - r * 0.9f - f * 0.3f, c1 = benches[i].pos + r * 0.9f + f * 0.3f;
+        addSolid(minf(c0.x, c1.x), minf(c0.z, c1.z), maxf(c0.x, c1.x), maxf(c0.z, c1.z), true);
+    }
     // Lamps along the drive
     for (int k = 0; k < DRIVE_POINTS; k += 2) {
         if (lampCount >= MAX_LAMPS) break;

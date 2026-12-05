@@ -108,7 +108,7 @@ public:
 
     static constexpr float AVENUE_SPACING = 160.0f;  // meters between avenues (x)
     static constexpr float STREET_SPACING = 80.0f;   // meters between streets (z)
-    static constexpr float RIVER_WIDTH = 520.0f;     // avenue 10 to avenue 11 (across the river)
+    static constexpr float RIVER_WIDTH = 480.0f;   // avenue 10 to 11 across the river; keeps Brookfield on the 160 m avenue rhythm
     static constexpr float ROAD_HALF = 7.0f;         // half width of asphalt
     static constexpr float SIDEWALK = 4.0f;          // sidewalk width
     static constexpr float LANE_OFFSET = 2.6f;       // center of driving lane from road center
@@ -197,6 +197,17 @@ public:
     Vec2 lakeCenter; float lakeRx, lakeRz;
     static const int DRIVE_POINTS = 40;
     Vec2 parkDrive[DRIVE_POINTS];
+    // Footpaths from the gates to the drive, benches, and which solids are the park wall
+    struct PathSeg { Vec2 a, b; };
+    static const int MAX_PATH_SEGS = 64;
+    PathSeg paths[MAX_PATH_SEGS];
+    int pathCount;
+    struct Bench { Vec2 pos; float heading; };   // heading = the way a sitter faces
+    static const int MAX_BENCHES = 140;
+    Bench benches[MAX_BENCHES];
+    int benchCount;
+    int parkWallStart, parkWallEnd;              // solids [start, end) are the stone wall
+    bool nearPath(const Vec2& p, float r) const;
 
     // Spatial lookup: 40 m cells listing the solids and round obstacles (trees, steam stacks) in them
     static constexpr float CELL = 40.0f;

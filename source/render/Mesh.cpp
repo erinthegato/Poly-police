@@ -977,21 +977,50 @@ static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lo
         Vec3 nrm = (A1 - A0).cross(B0 - A0);
         if (nrm.y > 0) b.quad(A0, A1, B1, B0); else b.quad(A0, B0, B1, A1);
     }
-    // Stone wall pieces (the low solids along the park's edge)
-    b.color(118, 112, 100);
-    float rr[2][4];
-    parkRects(w, rr);
-    for (int i = 0; i < w.solidCount; ++i) {
+    // Footpaths (gravel)
+    for (int i = 0; i < w.pathCount; ++i) {
+        Vec2 a = w.paths[i].a, e = w.paths[i].b;
+        Vec2 mid = (a + e) * 0.5f;
+        if (mid.x < c[0] || mid.x >= c[2] || mid.z < c[1] || mid.z >= c[3]) continue;
+        Vec2 sd = (e - a).normalized().right() * 1.6f, d = (e - a).normalized() * 1.6f;
+        a = a - d; e = e + d;   // overlap at the bends
+        const float y = top + 0.025f;
+        b.color(176, 164, 140);
+        Vec3 A0(a.x - sd.x, y, a.z - sd.z), A1(a.x + sd.x, y, a.z + sd.z), B0(e.x - sd.x, y, e.z - sd.z), B1(e.x + sd.x, y, e.z + sd.z);
+        Vec3 nrm = (B0 - A0).cross(A1 - A0);
+        if (nrm.y > 0) b.quad(A0, B0, B1, A1); else b.quad(A0, A1, B1, B0);
+    }
+    // Benches: wooden slats on cast-iron legs
+    for (int i = 0; i < w.benchCount; ++i) {
+        const World::Bench& bn = w.benches[i];
+        if (bn.pos.x < c[0] || bn.pos.x >= c[2] || bn.pos.z < c[1] || bn.pos.z >= c[3]) continue;
+        Vec2 f = headingDir(bn.heading), r = f.right();
+        Vec3 o(bn.pos.x, top, bn.pos.z), F(f.x, 0, f.z), Rr(r.x, 0, r.z);
+        b.color(24, 30, 26);
+        for (int k = -1; k <= 1; k += 2) {
+            Vec3 leg = o + Rr * (k * 0.8f);
+            b.beam(leg + F * 0.2f, leg + F * 0.2f + Vec3(0, 0.45f, 0), 0.06f);
+            b.beam(leg - F * 0.2f, leg - F * 0.25f + Vec3(0, 0.85f, 0), 0.06f);
+        }
+        b.color(118, 82, 50);
+        for (int k = 0; k < 3; ++k) {
+            Vec3 sc = o + F * (0.18f - k * 0.13f) + Vec3(0, 0.46f, 0);
+            b.beam(sc - Rr * 0.95f, sc + Rr * 0.95f, 0.05f);
+        }
+        for (int k = 0; k < 2; ++k) {
+            Vec3 bc = o - F * (0.24f + k * 0.02f) + Vec3(0, 0.62f + k * 0.16f, 0);
+            b.beam(bc - Rr * 0.95f, bc + Rr * 0.95f, 0.05f);
+        }
+    }
+    // The stone wall around the park
+    for (int i = w.parkWallStart; i < w.parkWallEnd; ++i) {
         const Solid& sd = w.solids[i];
-        if (!sd.low) continue;
         float mx = (sd.minX + sd.maxX) * 0.5f, mz = (sd.minZ + sd.maxZ) * 0.5f;
-        if (mx < rr[0][0] - 1 || mx > rr[0][2] + 1 || mz < rr[0][1] - 1 || mz > rr[1][3] + 1) continue;
-        if (sd.maxX - sd.minX > 400.0f || sd.maxZ - sd.minZ > 900.0f) continue;   // the river
         if (mx < c[0] || mx >= c[2] || mz < c[1] || mz >= c[3]) continue;
+        b.color(118, 112, 100);
         b.box(Vec3(sd.minX, top, sd.minZ), Vec3(sd.maxX, top + 0.85f, sd.maxZ), true);
         b.color(140, 134, 122);
         b.box(Vec3(sd.minX - 0.08f, top + 0.85f, sd.minZ - 0.08f), Vec3(sd.maxX + 0.08f, top + 0.95f, sd.maxZ + 0.08f), true);
-        b.color(118, 112, 100);
     }
     // Rock outcrops (Manhattan schist)
     for (int i = 0; i < w.rockCount; ++i) {
@@ -1291,8 +1320,9 @@ static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
         // Traffic signals on two opposite corners: avenues green, cross streets red.
         float cc = World::ROAD_HALF + 0.9f;
         bool cross = (armExists(world, a, s, 0) || armExists(world, a, s, 1)) && (armExists(world, a, s, 2) || armExists(world, a, s, 3));
-        if (cross && (world.walkableBlock(a, s - 1) || world.blockType(a, s - 1) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(cc, -cc), 3, true);
-        if (cross && (world.walkableBlock(a - 1, s) || world.blockType(a - 1, s) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(-cc, cc), 0, false);
+        bool bridgeEnd = s == World::BRIDGE_S && (a == World::RIVER_COL || a == World::RIVER_COL + 1);   // always signalled
+        if (cross && (bridgeEnd || world.walkableBlock(a, s - 1) || world.blockType(a, s - 1) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(cc, -cc), 3, true);
+        if (cross && (bridgeEnd || world.walkableBlock(a - 1, s) || world.blockType(a - 1, s) == BLOCK_PARK)) buildTrafficSignal(b, n + Vec2(-cc, cc), 0, false);
         // Corner furniture, varied by a hash of the intersection
         uint32_t h = (uint32_t)(a * 73856093u) ^ (uint32_t)(s * 19349663u);
         float side = World::ROAD_HALF + 2.0f;
@@ -1680,13 +1710,15 @@ void MeshLibrary::buildChunk(const World& world, int c) {
     weldAndTrim(meshes[id]);
 }
 
-int MeshLibrary::nextChunkToBuild(const World& world, const Vec2& p) const {
+int MeshLibrary::nextChunkToBuild(const World& world, const Vec2& p, const Vec2& look) const {
     int best = -1;
-    float bestD = BUILD_RADIUS;
+    float bestD = 1e30f;
     for (int c = 0; c < CHUNK_COUNT; ++c) {
         if (chunkState[c] != CH_EMPTY) continue;
         float d = chunkDistance(world, c, p);
-        if (d < bestD) { bestD = d; best = c; }
+        if (d >= BUILD_RADIUS) continue;
+        float score = minf(d * 1.6f, chunkDistance(world, c, look));   // ahead first, but not at any cost
+        if (score < bestD) { bestD = score; best = c; }
     }
     return best;
 }

@@ -78,7 +78,10 @@ static void streamChunks() {
     }
     // Next job: the closest missing chunk
     if (jobIn < 0 && jobDone < 0) {
-        int c = meshes.nextChunkToBuild(game.world, p);
+        Vec2 vel = game.playerInCar() ? game.vehicles[game.playerCar].vel : game.peds[game.playerPed].vel;
+        Vec2 ahead = vel * 4.0f;
+        if (ahead.len() > 220.0f) ahead = ahead.normalized() * 220.0f;
+        int c = meshes.nextChunkToBuild(game.world, p, p + ahead);
         if (c >= 0) {
             meshes.chunkState[c] = MeshLibrary::CH_BUILDING;
             __sync_synchronize();

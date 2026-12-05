@@ -91,6 +91,10 @@ void Game::steerToward(int v, const Vec2& target, float targetSpeed, float dt) {
     else if (vLong < 2.0f) c.handbrake = true;  // gentle stop without engaging reverse
     else c.brake = clampf(-err * 0.18f, 0.0f, 1.0f);
     if (targetSpeed < 0.3f && absf(vLong) < 0.6f) c.throttle = 0.0f;
+    // Bridge ramps: more gas going up, cover the brake coming down.
+    float slope = world.slopeAlong(car.pos, car.forward());
+    if (slope > 0.01f && err > -0.5f) c.throttle = clampf(c.throttle + slope * 4.0f, 0.0f, 1.0f);
+    if (slope < -0.01f && err < 1.5f && vLong > 2.0f) { c.throttle = 0.0f; c.brake = maxf(c.brake, clampf(-slope * 3.0f, 0.0f, 0.5f)); }
     car.controls = c;
 
     // Stuck detection (blocked by a wall or a car).
@@ -332,6 +336,18 @@ void Game::updateAi(int v, float dt) {
             }
             if (past) { d.overtaking = false; d.blockedTimer = 0.0f; }
         }
+    }
+
+    // Steer around steam stacks standing on the center line (chases and overtakes drive there).
+    for (int i = 0; i < world.ventCount; ++i) {
+        Vec2 rel = world.steamVents[i] - car.pos;
+        float along = rel.dot(dir);
+        if (along < -2.0f || along > 35.0f) continue;
+        float latC = (world.steamVents[i] - A).dot(dir.right());
+        if (absf(latC) > World::ROAD_HALF) continue;   // on the cross street
+        float clearance = car.spec().width * 0.5f + 1.0f;
+        if (absf(latC - d.targetOffset) < clearance)
+            d.targetOffset = latC + (d.targetOffset >= latC ? clearance : -clearance);
     }
 
     // Don't run over people in the road (unless fleeing).

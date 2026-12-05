@@ -974,6 +974,11 @@ static void testOpenWorld() {
         float err = (bz + World::LANE_OFFSET) - car.pos.z;
         held.lx = clampf(-err * 0.15f + car.vel.z * 0.08f, -1.0f, 1.0f);
         run(1.0f / 60.0f);
+        for (int o = 0; o < Game::MAX_VEHICLES; ++o)   // this test is about the bridge, not traffic
+            if (o != G->playerCar && G->vehicles[o].active && (G->vehicles[o].pos - car.pos).len() < 60.0f) {
+                if (G->vehicles[o].driver >= 0) G->peds[G->vehicles[o].driver].active = false;
+                G->vehicles[o].active = false;
+            }
         peak = maxf(peak, car.groundY);
         if (car.groundY > 5.0f && car.slopePitch > 0.02f) minSpeedUp = minf(minSpeedUp, car.speed());
     }
