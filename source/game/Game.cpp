@@ -31,7 +31,7 @@ void colorName(const uint8_t c[3], char* out, int size) {
     snprintf(out, size, "%s", n);
 }
 
-Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPerfOption(false), perfMode(false), inputEaten(false), accumulator(0) {}
+Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPerfOption(false), perfMode(false), inputEaten(false), accumulator(0) { partnerOn = true; }
 
 void Game::init(uint32_t seed) {
     rng = Rng(seed);
@@ -70,6 +70,11 @@ void Game::init(uint32_t seed) {
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     emsUnit = fireUnit = -1;
     nextAmbientEms = 150.0f;
+    partnerPed = -1;
+    partnerTimer = 0.0f;
+    partnerChatter = 90.0f;
+    partnerSaidStop = partnerSaidRun = false;
+    if (partnerOn) spawnPartner();
     menu.id = MENU_NONE; menu.count = 0;
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
     callNarrative[0][0] = callNarrative[1][0] = 0;
@@ -201,36 +206,38 @@ static uint32_t get32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 1
 
 uint32_t Game::statsHash() const {
     uint32_t h = 2166136261u;
-    const int v[12] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
-                       haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode};
-    for (int i = 0; i < 12; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
+    const int v[13] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
+                       haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0};
+    for (int i = 0; i < 13; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
     return h;
 }
 
 void Game::writeSave(uint8_t* out) const {
     memset(out, 0, SAVE_SIZE);
     memcpy(out, "PPSV", 4);
-    put32(out + 4, 1);   // version
-    const int32_t v[13] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
-                           haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode};
-    for (int i = 0; i < 13; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
+    put32(out + 4, 2);   // version
+    const int32_t v[14] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
+                           haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0};
+    for (int i = 0; i < 14; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + out[i];
     put32(out + SAVE_SIZE - 4, sum);
 }
 
 bool Game::readSave(const uint8_t* in, int size) {
-    if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0 || get32(in + 4) != 1) return false;
+    if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0 || get32(in + 4) != 2) return false;
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + in[i];
     if (sum != get32(in + SAVE_SIZE - 4)) return false;
-    int32_t v[13];
-    for (int i = 0; i < 13; ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
+    int32_t v[14];
+    for (int i = 0; i < 14; ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
     score = v[0]; arrests = v[1]; citations = v[2]; warnings = v[3]; mistakes = v[4]; escapes = v[5];
     shiftsWorked = v[6] + 1;   // this is a new shift
     careerSeconds = (float)v[7];
     haptics.enabled = v[8] != 0; musicOn = v[9] != 0; cullFlip = v[10] != 0; perfMode = v[11] != 0;
     weather.mode = (v[12] >= 0 && v[12] <= WX_KINDS) ? v[12] : 0;
+    bool wantPartner = v[13] != 0;
+    if (wantPartner != partnerOn) { partnerOn = wantPartner; if (partnerOn) spawnPartner(); else removePartner(); }
     savedHash = statsHash();
     saveRequested = true;   // record the new shift
     return true;
@@ -305,6 +312,7 @@ void Game::step(float dt) {
     manageInteriors(dt);
     managePatrols(dt);
     manageEmergencyUnits(dt);
+    updatePartner(dt);
     radioChatter(dt);
     updateCamera(dt);
     updateNotices(dt);
@@ -556,6 +564,129 @@ void Game::makeCop(Ped& p) {
     p.hairStyle = p.female ? HAIR_BUN : HAIR_SHORT;
     p.shirt[0] = 28; p.shirt[1] = 36; p.shirt[2] = 64;   // navy uniform
     p.pants[0] = 22; p.pants[1] = 26; p.pants[2] = 44;
+}
+
+// ---- Partner officer
+void Game::spawnPartner() {
+    if (partnerPed >= 0 && peds[partnerPed].active) return;
+    Vehicle& car = vehicles[playerCar];
+    int i = spawnPed(car.passengerDoorPos(), car.heading, 0.0f);
+    if (i < 0) return;
+    Ped& p = peds[i];
+    makeCop(p);
+    p.profile.firstName[0] = 0;
+    snprintf(p.profile.firstName, sizeof(p.profile.firstName), "%s", p.female ? "Reyes" : "Kowalski");
+    p.vehicle = playerCar;
+    p.state = PED_IN_VEHICLE;
+    car.passenger = i;
+    partnerPed = i;
+}
+
+void Game::removePartner() {
+    if (partnerPed < 0) return;
+    Ped& p = peds[partnerPed];
+    if (p.vehicle >= 0 && vehicles[p.vehicle].passenger == partnerPed) vehicles[p.vehicle].passenger = -1;
+    p.active = false;
+    partnerPed = -1;
+}
+
+void Game::updatePartner(float dt) {
+    if (!partnerOn || partnerPed < 0) return;
+    Ped& p = peds[partnerPed];
+    if (!p.active) { partnerPed = -1; spawnPartner(); return; }
+    Vehicle& car = vehicles[playerCar];
+    Ped& me = peds[playerPed];
+    const char* who = p.female ? "Reyes" : "Kowalski";
+    bool inCar = p.vehicle >= 0;
+    partnerTimer += dt;
+
+    // ---- Things to say
+    bool footChase = pursuit && pursuitPed >= 0 && peds[pursuitPed].state == PED_FLEEING;
+    if (pursuit && !partnerSaidRun) {
+        partnerSaidRun = true;
+        if (footChase) say("%s: \"Runner! I'm on him!\"", who);
+        else say("%s: \"He's running! Stay on him, I'll call it in.\"", who);
+    }
+    if (!pursuit) partnerSaidRun = false;
+    if (stopStage != STOP_NONE && !partnerSaidStop && !playerInCar()) {
+        partnerSaidStop = true;
+        say("%s: \"%s\"", who, stopVehicle >= 0 ? "I've got the passenger side." : "I'll hang back and watch his hands.");
+    }
+    if (stopStage == STOP_NONE) partnerSaidStop = false;
+    partnerChatter -= dt;
+    if (partnerChatter <= 0.0f && playerInCar() && inCar && stopStage == STOP_NONE && !pursuit && menu.id == MENU_NONE) {
+        partnerChatter = rng.range(120.0f, 240.0f);
+        static const char* L[8] = {"\"You see the game last night? Don't answer that.\"",
+                                   "\"Coffee after this call. I'm buying, you're driving.\"",
+                                   "\"Sarge says we're short again. Big surprise.\"",
+                                   "\"My kid wants to be a cop. I told her to be a dentist.\"",
+                                   "\"Watch the bike lane on 9th, they come out of nowhere.\"",
+                                   "\"Quiet. Too quiet. I hate when it's quiet.\"",
+                                   "\"That bodega on 47th makes the best egg sandwich in the city.\"",
+                                   "\"Remember: plates, then person. Every time.\""};
+        say("%s: %s", who, L[rng.next() % 8]);
+    }
+
+    // ---- In the car: ride along; get out after the officer does
+    if (inCar) {
+        p.pos = car.pos; p.heading = car.heading;
+        if (!playerInCar() && partnerTimer > 0.6f && car.speed() < 2.5f) {
+            car.passenger = -1;
+            p.vehicle = -1;
+            p.pos = car.passengerDoorPos();
+            p.heading = car.heading + PI * 0.5f;
+            p.state = PED_PARTNER;
+            p.target = p.pos;
+            partnerTimer = 0.0f;
+            events.doorSlams++;
+        }
+        if (playerInCar()) partnerTimer = 0.0f;
+        return;
+    }
+    // ---- On foot
+    p.state = PED_PARTNER;
+    if (playerInCar()) {
+        // Back to the passenger door; hop in. If the car pulls away, jump in when close.
+        Vec2 door = car.passengerDoorPos();
+        p.target = door;
+        p.walkSpeed = (door - p.pos).len() > 8.0f ? 5.0f : 1.8f;
+        bool close = (door - p.pos).len() < 1.4f || ((car.pos - p.pos).len() < 30.0f && car.speed() > 3.0f) || (car.pos - p.pos).len() > 150.0f;
+        if (close && car.passenger < 0) {
+            p.vehicle = playerCar;
+            p.state = PED_IN_VEHICLE;
+            car.passenger = partnerPed;
+            partnerTimer = 0.0f;
+            if ((car.pos - p.pos).len() < 30.0f) events.doorSlams++;
+        }
+        return;
+    }
+    if (footChase) {
+        Ped& s = peds[pursuitPed];
+        p.target = s.pos;
+        p.walkSpeed = 6.3f;   // nearly as fast as the player's sprint
+        if ((s.pos - p.pos).len() < 1.4f) {
+            s.state = PED_TACKLED;
+            s.stateTimer = 0.0f;
+            s.vel = Vec2(0, 0);
+            events.tackles++;
+            say("%s: \"Got him! Cuff him, cuff him!\"", who);
+            notice(2, "Your partner tackled the suspect. Hold Square to handcuff.");
+        }
+        return;
+    }
+    if (stopStage != STOP_NONE && stopVehicle >= 0) {
+        // Cover position: passenger side, a step behind the front door
+        const Vehicle& sv = vehicles[stopVehicle];
+        p.target = sv.pos + sv.right() * (sv.spec().width * 0.5f + 1.2f) + sv.forward() * (-sv.spec().length * 0.12f);
+        p.walkSpeed = (p.target - p.pos).len() > 8.0f ? 4.6f : ((p.target - p.pos).len() > 3.0f ? 2.6f : 1.5f);
+        return;
+    }
+    // Follow a couple of steps behind and to the right
+    Vec2 back = headingDir(camYaw);
+    Vec2 spot = me.pos - back * 1.8f + back.right() * 1.4f;
+    if (stopStage != STOP_NONE && stopPed >= 0) spot = me.pos + (me.pos - peds[stopPed].pos).normalized() * 1.5f + back.right() * 2.2f;
+    if ((spot - p.pos).len() > 1.2f) p.target = spot;
+    p.walkSpeed = (p.target - p.pos).len() > 6.0f ? 4.5f : 1.6f;
 }
 
 // ---- Ambulances and fire engines

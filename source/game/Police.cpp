@@ -569,6 +569,8 @@ void Game::openRadioMenu() {
                                       stopPed >= 0 && !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
     if (pursuit) addMenuItem("Request backup", ACT_BACKUP, backupCount < 2);
     if (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) addMenuItem("Request EMS", ACT_REQUEST_EMS, !emsRequested);
+    if (partnerPed >= 0 && stopVehicle >= 0 && stopPed >= 0) addMenuItem("Partner: run that plate", ACT_PARTNER_PLATE,
+                                                                       !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
     if (stopStage != STOP_NONE) addMenuItem("Code 4 - end the stop", ACT_CODE4, true);
     addMenuItem("Close", ACT_CLOSE, true);
 }
@@ -590,6 +592,7 @@ void Game::openPauseMenu() {
         else snprintf(wx, sizeof(wx), "Weather: always %s", weatherName(weather.mode - 1));
         addMenuItem(wx, ACT_WEATHER, true);
     }
+    addMenuItem(partnerOn ? "Partner: riding with you" : "Partner: riding alone", ACT_TOGGLE_PARTNER, true);
     addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
     addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
     addMenuItem("Car: R2 gas  L2 brake/reverse  Square handbrake", ACT_NONE, false);
@@ -792,6 +795,16 @@ void Game::doAction(int action) {
         menu.id = MENU_NONE;
         return;
     }
+    case ACT_TOGGLE_PARTNER:
+        partnerOn = !partnerOn;
+        if (partnerOn) spawnPartner(); else removePartner();
+        openPauseMenu();
+        selectMenuAction(ACT_TOGGLE_PARTNER);
+        return;
+    case ACT_PARTNER_PLATE:
+        say("%s: \"I'll run it. Give me a sec.\"", partnerPed >= 0 && peds[partnerPed].female ? "Reyes" : "Kowalski");
+        doAction(ACT_RUN_PLATE);
+        return;
     case ACT_WEATHER:
         weather.mode = (weather.mode + 1) % (WX_KINDS + 1);   // changes, clear, overcast, rain, fog
         if (weather.mode == 0) weather.timer = 300.0f;

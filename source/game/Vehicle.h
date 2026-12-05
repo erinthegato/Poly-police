@@ -81,6 +81,7 @@ struct Vehicle {
     // Who is inside (ped indices, -1 = empty)
     int driver;
     int rearPassenger;
+    int passenger;          // front passenger (the partner officer)
 
     VehicleControls controls;
     float lastImpact;  // strength of the last crash (for sounds / effects)
@@ -95,6 +96,7 @@ struct Vehicle {
     // Door positions for getting in and out.
     Vec2 driverDoorPos() const;
     Vec2 rearDoorPos() const;
+    Vec2 passengerDoorPos() const;
 
     void update(float dt, const World& world);
     static float surfaceGrip;   // 1 dry, less on wet roads (set from the weather)

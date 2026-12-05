@@ -51,7 +51,8 @@ enum PedState {
     PED_PANIC,          // running away from danger (crash, pursuit)
     PED_WATCH,          // gawking at a police scene
     PED_GOTO,           // walking to a point (patrol officers at a stop)
-    PED_PATH            // jogging the park drive / walking the bridge (pathKind, pathPos)
+    PED_PATH,           // jogging the park drive / walking the bridge (pathKind, pathPos)
+    PED_PARTNER         // the player's partner officer on foot (moves to target)
 };
 
 struct Ped {
@@ -166,7 +167,8 @@ enum MenuAction {
     ACT_CITE, ACT_ARREST, ACT_WARN, ACT_CLOSE,
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
-    ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS
+    ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
+    ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -308,6 +310,15 @@ public:
     int calloutRoom;             // burglary: the shop being broken into
     int calloutExtra[3];         // bystanders, the second wreck, ...
     int emsUnit, fireUnit;       // ambulance / fire engine sent to the call
+    // ---- Partner officer: rides along, covers stops, chases runners, talks
+    bool partnerOn;              // pause menu option (saved)
+    int partnerPed;              // -1 when riding alone
+    float partnerTimer;          // exits / chatter timing
+    float partnerChatter;
+    bool partnerSaidStop, partnerSaidRun;
+    void updatePartner(float dt);
+    void spawnPartner();
+    void removePartner();
     float nextAmbientEms;        // seconds until an ambulance or fire engine passes by
     bool emsRequested;
     float emsTimer;
@@ -344,6 +355,10 @@ public:
     void offerCallout(int forceType = 0);   // 0 = pick by chance
     void startCallout();
     void endCallout(const char* reason);
+    void exitVehicle(int pedIdx);
+    void startPursuit(int v, int pedIdx);
+    void endPursuit(bool caught);
+    void endStop();
     void resolveStop(int action);
     float timeOffsetMinutes;
     Weather weather;
@@ -365,7 +380,7 @@ public:
     int score, arrests, citations, warnings, mistakes, escapes;
     // ---- Saving: career stats and settings survive between sessions. The platform code
     // writes the bytes to a file whenever saveRequested is set, then clears it.
-    static const int SAVE_SIZE = 64;
+    static const int SAVE_SIZE = 96;
     void writeSave(uint8_t* out) const;          // SAVE_SIZE bytes
     bool readSave(const uint8_t* in, int size);  // false if it isn't a valid save
     bool saveRequested;
@@ -434,15 +449,11 @@ private:
     void panicNear(const Vec2& where, float radius);
     bool crossingAllowed(const Vec2& from, const Vec2& to) const;
     void movePed(Ped& p, const Vec2& wish, float speed, float dt);
-    void exitVehicle(int pedIdx);
     void enterVehicleAsDriver(int pedIdx, int v);
 
     // Police.cpp
     void updatePolice(float dt);
     void beginTrafficStop(int v);
-    void startPursuit(int v, int pedIdx);
-    void endPursuit(bool caught);
-    void endStop();
     void openStopMenu();
     void openRadioMenu();
     void openPauseMenu();

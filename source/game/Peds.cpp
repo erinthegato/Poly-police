@@ -59,6 +59,7 @@ void Game::exitVehicle(int pedIdx) {
     Vehicle& car = vehicles[p.vehicle];
     if (car.driver == pedIdx) car.driver = -1;
     if (car.rearPassenger == pedIdx) car.rearPassenger = -1;
+    if (car.passenger == pedIdx) car.passenger = -1;
     p.pos = car.driverDoorPos();
     p.heading = car.heading - PI * 0.5f;
     p.vel = Vec2(0, 0);
@@ -434,7 +435,7 @@ void Game::updateAmbientPed(int i, float dt) {
         movePed(p, p.dodgeDir, 5.0f, dt);
         return;
     }
-    for (int v = 0; v < MAX_VEHICLES; ++v) {
+    for (int v = 0; v < MAX_VEHICLES && p.ambient; ++v) {
         const Vehicle& car = vehicles[v];
         if (!car.active || car.speed() < 4.0f) continue;
         Vec2 rel = p.pos - car.pos;
@@ -614,6 +615,17 @@ void Game::updateAmbientPed(int i, float dt) {
             float keep = p.loopDir;
             attachToSidewalk(p);
             p.loopDir = keep;
+        }
+        break;
+    }
+    case PED_PARTNER: {
+        Vec2 d = p.target - p.pos;
+        if (d.len() > 0.5f) movePed(p, d.normalized(), p.walkSpeed, dt);
+        else {
+            movePed(p, Vec2(0, 0), 0.0f, dt);
+            // Idle: face what matters (the stopped car / person, or where the officer looks)
+            Vec2 look = stopPed >= 0 ? peds[stopPed].pos - p.pos : headingDir(camYaw);
+            if (look.len() > 0.1f) p.heading = wrapAngle(p.heading + wrapAngle(dirHeading(look) - p.heading) * minf(1.0f, dt * 3.0f));
         }
         break;
     }

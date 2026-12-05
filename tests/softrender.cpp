@@ -515,6 +515,15 @@ int main(int argc, char** argv) {
     in.r2 = 0; in.circle = true; game.update(in, 1.0f / 60.0f); in.circle = false;
     for (int i = 0; i < 30; ++i) game.update(in, 1.0f / 60.0f);
     shot(dir, "5_driving");
+    {   // Look over at the partner in the passenger seat
+        const Vehicle& car = game.vehicles[game.playerCar];
+        Mat4 body = Mat4::trs(Vec3(car.pos, car.groundY + 0.05f), car.heading);
+        Vec3 e = body.transformPoint(cabin::EYE), t = body.transformPoint(cabin::EYE + Vec3(1.0f, -0.12f, 0.1f));
+        Input none;
+        game.update(none, 0.0f);
+        game.camPos = e; game.camTarget = t; game.camRoll = 0;
+        shot(dir, "30_partner");
+    }
     // Same view in the rain, wipers on: drops build up, the blades clear them
     {
         Weather keep = game.weather;

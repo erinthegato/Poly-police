@@ -1230,6 +1230,54 @@ static void testSaving() {
     CHECK(!third.readSave(buf, sizeof(buf)) && third.score == 0, "a damaged save is ignored");
 }
 
+static void testPartner() {
+    printf("[partner officer]\n");
+    startFresh(50);
+    CHECK(G->partnerPed >= 0 && G->peds[G->partnerPed].vehicle == G->playerCar, "the partner rides in the cruiser");
+    Ped& pt = G->peds[G->partnerPed];
+    CHECK(pt.isCop, "the partner is a cop");
+    tap(&Input::triangle);   // into the car
+    CHECK(G->playerInCar() && G->vehicles[G->playerCar].passenger == G->partnerPed, "riding together");
+    // Traffic stop: the partner gets out after you and covers the passenger side
+    int v = placeCarAhead(18.0f);
+    int pi = G->vehicles[v].driver;
+    cleanProfile(G->peds[pi].profile);
+    tap(&Input::circle);
+    tap(&Input::l1);
+    run(6.0f);
+    tap(&Input::triangle);   // officer out
+    run(10.0f);
+    CHECK(pt.vehicle < 0 && pt.state == PED_PARTNER, "the partner gets out too");
+    const Vehicle& sv = G->vehicles[v];
+    Vec2 rel = pt.pos - sv.pos;
+    printf("  partner %.1f m to the side of the stopped car (stop stage %d), %.1f m from the cover spot, along %.1f\n", rel.dot(sv.right()), G->stopStage, (pt.target - pt.pos).len(), rel.dot(sv.forward()));
+    CHECK(rel.dot(sv.right()) > 0.8f && rel.len() < 6.0f, "the partner covers the passenger side");
+    // Foot chase: the partner runs the suspect down
+    Ped& d = G->peds[pi];
+    G->exitVehicle(pi);
+    d.state = PED_FLEEING;
+    d.stamina = 1.0f;
+    G->startPursuit(-1, pi);
+    bool tackled = false;
+    for (int i = 0; i < 60 * 35 && !tackled; ++i) {
+        run(1.0f / 60.0f); tackled = d.state == PED_TACKLED;
+    }
+    printf("  partner tackled the runner: %s\n", tackled ? "yes" : "no");
+    CHECK(tackled, "the partner chases down and tackles a runner");
+    // Back to the car together
+    G->endPursuit(false);
+    G->endStop();
+    walkPlayerTo(G->vehicles[G->playerCar].driverDoorPos());
+    tap(&Input::triangle);
+    for (int i = 0; i < 60 * 30 && pt.vehicle < 0; ++i) run(1.0f / 60.0f);
+    CHECK(pt.vehicle == G->playerCar, "the partner gets back in");
+    // Ride alone from the pause menu
+    tap(&Input::start);
+    selectAction(ACT_TOGGLE_PARTNER);
+    CHECK(!G->partnerOn && G->partnerPed < 0 && G->vehicles[G->playerCar].passenger < 0, "you can ride alone");
+    tap(&Input::start);
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1257,6 +1305,7 @@ int main() {
     testNewCallouts();
     testParkAndBridgeLife();
     testSaving();
+    testPartner();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

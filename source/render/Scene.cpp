@@ -263,9 +263,12 @@ void Scene::addPeds(const Game& g) {
     const Vec2 playerPos = g.peds[g.playerPed].pos;
     for (int i = 0; i < Game::MAX_PEDS; ++i) {
         const Ped& p = g.peds[i];
-        if (!p.active || p.vehicle >= 0 || p.isPlayer) continue;   // first person: never draw yourself
+        // The partner riding in the player's car sits in the passenger seat, drawn with the cabin
+        bool rider = i == g.partnerPed && p.vehicle >= 0 && p.vehicle == g.playerCar && g.playerInCar();
+        if (!p.active || (p.vehicle >= 0 && !rider) || p.isPlayer) continue;   // first person: never draw yourself
         Vec3 c(p.pos, 1.0f);
-        if ((c - eye).len() > 160.0f || !visible(c, 1.2f)) continue;
+        if (!rider && ((c - eye).len() > 160.0f || !visible(c, 1.2f))) continue;
+        int pass = rider ? PASS_INTERIOR : PASS_OPAQUE;
         float ground = g.world.groundHeight(p.pos) + (g.world.onRoad(p.pos) ? 0.0f : 0.15f);
         float spd = p.vel.len();
         float walk = clampf(spd / 1.4f, 0.0f, 1.0f);             // 0 standing .. 1 walking
@@ -295,8 +298,13 @@ void Scene::addPeds(const Game& g) {
         float bob = (cosf(ph * 2.0f) * 0.022f - 0.01f) * walk * (1.0f + run);
         float sway = sinf(ph) * 0.028f * walk * (1.0f - run);
         float hipY = lerpf(0.93f + bob - crouch * 0.35f, 0.16f, lying);
-        if (p.state == PED_STAFF && p.pose == 1) hipY = 0.52f;
+        if ((p.state == PED_STAFF && p.pose == 1) || rider) hipY = 0.52f;
         Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading) * Mat4::scale(Vec3(p.height, p.height, p.height));
+        if (rider) {
+            base = vehicleBody(g.vehicles[p.vehicle]) * Mat4::translation(Vec3(0.44f, 0.08f, 0.06f)) *
+                   Mat4::scale(Vec3(p.height, p.height, p.height));
+            walk = run = 0.0f;
+        }
         // Lean into turns, like a person carrying momentum.
         float bank = clampf(-p.turnRate * spd * 0.035f, -0.25f, 0.25f);
         Mat4 hip = base * Mat4::translation(Vec3(sway, hipY, 0)) * Mat4::rotationZ(bank) * Mat4::rotationX(tilt);
@@ -313,7 +321,7 @@ void Scene::addPeds(const Game& g) {
         setColor(skin, p.skin);
         setColor(hair, p.hair);
         // Close people get the high-detail body; the rest the light one.
-        int lod = (c - eye).len() < 18.0f ? 0 : 1;
+        int lod = rider || (c - eye).len() < 18.0f ? 0 : 1;
         bool fem = p.female;
         int outfit = p.outfit;
         bool skirt = outfit == OUTFIT_F_SKIRT;
@@ -337,7 +345,7 @@ void Scene::addPeds(const Game& g) {
         // Inside a room, people are lit by its ceiling lights instead of the sun (flash.w = 2 tells the shader)
         skin[3] = g.world.interiorAt(p.pos) >= 0 ? 2.0f : 1.0f;
         DrawItem* it;
-#define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), PASS_OPAQUE, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
+#define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), pass, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
         PART(torsoPart, torso * torsoScale, shirt);
         if (outfit != OUTFIT_F_COAT) {
             if (skirt) { PART(PP_SKIRT, hip, pants); }
@@ -369,7 +377,7 @@ void Scene::addPeds(const Game& g) {
             }
         }
 
-        bool seated = p.state == PED_STAFF && p.pose == 1;
+        bool seated = (p.state == PED_STAFF && p.pose == 1) || rider;
         for (int s = -1; s <= 1; s += 2) {
             // ---- legs: thigh swing + knee bend that peaks during the swing phase
             float legPh = ph + (s < 0 ? 0.0f : PI);
@@ -423,9 +431,11 @@ void Scene::addPeds(const Game& g) {
             PART(forePart, fore * armScale, shirt);
         }
 #undef PART
-        DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND, base * Mat4::translation(Vec3(0, 0.02f, 0)) *
-                                                             Mat4::scale(Vec3(0.45f + lying * 0.3f, 1, 0.45f + lying * 0.6f)));
-        if (sh) sh->tint[3] = 0.5f;
+        if (!rider) {
+            DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND, base * Mat4::translation(Vec3(0, 0.02f, 0)) *
+                                                                 Mat4::scale(Vec3(0.45f + lying * 0.3f, 1, 0.45f + lying * 0.6f)));
+            if (sh) sh->tint[3] = 0.5f;
+        }
     }
 }
 

@@ -47,6 +47,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     horn = false;
     driver = -1;
     rearPassenger = -1;
+    passenger = -1;
     controls = VehicleControls();
     lastImpact = 0;
 }
@@ -55,6 +56,11 @@ Vec2 Vehicle::driverDoorPos() const {
     // Driver sits front-left; the door is just outside the left side.
     const VehicleSpec& s = spec();
     return pos + forward() * (s.length * s.seatFwd) - right() * (s.width * 0.5f + 0.7f);
+}
+
+Vec2 Vehicle::passengerDoorPos() const {
+    const VehicleSpec& s = spec();
+    return pos + forward() * (s.length * 0.05f) + right() * (s.width * 0.5f + 0.6f);
 }
 
 Vec2 Vehicle::rearDoorPos() const {
