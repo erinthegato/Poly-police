@@ -135,9 +135,9 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     float wetK = L.wetness * clampf(N.y * 4.0f - 3.0f, 0, 1) * ((mat > 35 && mat < 52) ? 1.0f : 0.45f);
     float wetRefl = 0.0f;
     if (wetK > 0.0f) {
-        base = base * (1.0f - 0.42f * wetK);
+        base = base * (1.0f - 0.5f * wetK);
         spec = lerpf(spec, 0.9f, wetK); shin = lerpf(shin, 70.0f, wetK);
-        wetRefl = 0.5f * wetK;
+        wetRefl = 0.3f * wetK;
         if (mat > 35 && mat < 45) {
             float n = sinf(v.wp.x * 0.21f + sinf(v.wp.z * 0.13f) * 2.0f) * sinf(v.wp.z * 0.17f + sinf(v.wp.x * 0.11f) * 2.0f);
             if (n > 1.0f - L.puddles * 0.85f) { base = base * 0.4f; wetRefl = 0.92f; shin = 200.0f; spec = 1.2f; }
@@ -158,7 +158,7 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     if (wetRefl > 0.0f) {
         float fres = 0.04f + 0.96f * powf(1.0f - maxf(N.dot(V), 0.0f), 5.0f);
         Vec3 R = (V * -1.0f) + N * (2.0f * N.dot(V));
-        Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1));
+        Vec3 env = lerp3(L.horizonColor, L.skyColor, clampf(R.y * 2.0f, 0, 1)) + Vec3(1.0f, 0.62f, 0.28f) * (L.night * wetK * 0.45f);
         c = lerp3(c, env, fres * wetRefl);
     }
     if (it.pass != PASS_INTERIOR) {
@@ -560,5 +560,17 @@ int main(int argc, char** argv) {
     game.clock += 30.0f * 60.0f * 3.6f;
     look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
     shot(dir, "6_night");
+
+    // Weather: a rainy evening and a foggy morning on the same street
+    game.weather.mode = 1 + WX_RAIN; game.weather.kind = WX_RAIN;
+    game.weather.cloud = 1.0f; game.weather.rain = 1.0f; game.weather.wetness = 1.0f; game.weather.fog = 0.0f;
+    game.clock -= 30.0f * 60.0f * 2.6f;   // back to about 6 PM
+    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    shot(dir, "21_rain");
+    game.clock += 30.0f * 60.0f * 3.6f;   // night rain
+    shot(dir, "22_rain_night");
+    game.weather.rain = 0.0f; game.weather.fog = 1.0f; game.weather.cloud = 0.8f; game.weather.wetness = 0.5f;
+    game.clock += 30.0f * 60.0f * 10.5f;
+    shot(dir, "23_fog_morning");
     return 0;
 }

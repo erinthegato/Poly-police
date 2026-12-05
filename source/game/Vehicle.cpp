@@ -70,6 +70,8 @@ int Vehicle::collisionCircles(Vec2 out[MAX_CIRCLES], float* radius) const {
     return n;
 }
 
+float Vehicle::surfaceGrip = 1.0f;
+
 void Vehicle::update(float dt, const World& world) {
     const VehicleSpec& s = spec();
     lastImpact = maxf(0.0f, lastImpact - dt * 4.0f);
@@ -100,7 +102,7 @@ void Vehicle::update(float dt, const World& world) {
     float cgHeight = s.height * 0.42f;
     float inertia = s.mass * (s.length * s.length + s.width * s.width) / 11.0f;
     float g = 9.81f;
-    float mu = s.grip * 0.84f;        // a bit less grip than real life: cars slide
+    float mu = s.grip * 0.84f * surfaceGrip;   // a bit less grip than real life: cars slide
 
     float skidAccum = 0.0f;
     Vec2 velBefore = vel;
@@ -135,7 +137,9 @@ void Vehicle::update(float dt, const World& world) {
             float rearLimit = loadR * mu * 1.05f;
             if (drive > rearLimit) { skidAccum += 0.6f; fLatR *= 0.6f; drive = rearLimit + (drive - rearLimit) * 0.3f; }
             fLong += drive;
-            if (brake > 0.0f) fLong -= signf(vLong) * minf(s.brakeForce * brake, absf(vLong) * s.mass / h);
+            // Brakes can't stop the car faster than the tires grip (ABS): longer stops on wet roads
+            float brakeF = minf(s.brakeForce * brake, (loadF + loadR) * mu * 1.05f);
+            if (brake > 0.0f) fLong -= signf(vLong) * minf(brakeF, absf(vLong) * s.mass / h);
         }
         if (controls.handbrake) fLong -= signf(vLong) * minf(s.brakeForce * 0.3f, absf(vLong) * s.mass / h);
         fLong -= 0.40f * vLong * absf(vLong);     // air drag

@@ -69,6 +69,7 @@ private:
     int sirenMode;
     float skidVol, skidTarget;
     float hornVol, hornTarget;
+    float rainVol, rainTarget, rainLP, rainHP, rainDrop;   // rain: hiss outside, drumming on the roof inside
     float otherSirenVol, otherSirenTarget, otherSirenPan;
     float ambienceVol;
     bool inCar;

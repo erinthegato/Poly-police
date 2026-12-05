@@ -293,7 +293,26 @@ const CarShape& carShape(int model) {
 }
 
 // ======================================================================== effects
+// Rain: thin streaks, each two crossed double-sided quads so they read from any angle.
+static void buildRain(MeshData* m) {
+    MeshBuilder b(m);
+    Rng rng(4242);
+    b.color(175, 185, 200);
+    for (int i = 0; i < 420 && !b.full(); ++i) {
+        Vec3 p(rng.range(-12.0f, 12.0f), rng.range(0.0f, 12.0f), rng.range(-12.0f, 12.0f));
+        float len = rng.range(0.5f, 0.9f), w = 0.011f;
+        Vec3 top = p + Vec3(0.05f, len, 0.03f);   // a little wind
+        for (int k = 0; k < 2; ++k) {
+            Vec3 s = k == 0 ? Vec3(w, 0, 0) : Vec3(0, 0, w);
+            b.quad(p - s, p + s, top + s, top - s);
+            b.quad(p + s, p - s, top - s, top + s);
+        }
+    }
+    b.finish();
+}
+
 static void buildEffects(MeshLibrary& lib) {
+    buildRain(&lib.edit(MESH_RAIN));
     {   // Soft round shadow: a disc whose red channel fades to the edge.
         MeshData* m = &lib.edit(MESH_SHADOW_BLOB);
         MeshBuilder b(m);

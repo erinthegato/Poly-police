@@ -292,7 +292,19 @@ void Game::manageAmbientPeds() {
         if (!involved && (p.pos - me).len() > 175.0f) { p.active = false; continue; }
         count++;
     }
-    if (count >= AMBIENT_PEDS) return;
+    // Fewer people out late at night or in the rain
+    float crowd = (lateNight() ? 0.45f : 1.0f) * (1.0f - 0.5f * weather.rain);
+    int target = (int)(AMBIENT_PEDS * crowd + 0.5f);
+    if (count > target) {
+        // Thin the crowd: someone out of sight heads home
+        for (int i = 0; i < MAX_PEDS; ++i) {
+            Ped& p = peds[i];
+            bool involved = i == stopPed || i == pursuitPed || i == custodyPed || i == calloutPed;
+            if (!p.active || !p.ambient || involved || p.state != PED_WALK || (p.pos - me).len() < 60.0f) continue;
+            if (world.lineBlocked(me, p.pos) || (p.pos - me).len() > 110.0f) { p.active = false; break; }
+        }
+    }
+    if (count >= target) return;
     // Spawn on a block 40-150 m away (a few per frame at most).
     for (int tries = 0; tries < 6; ++tries) {
         int a = world.avenueIndexAt(me.x) + rng.rangeInt(-2, 1), s = (int)floorf(me.z / World::STREET_SPACING) + rng.rangeInt(-3, 2);

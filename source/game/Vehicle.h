@@ -91,6 +91,7 @@ struct Vehicle {
     Vec2 rearDoorPos() const;
 
     void update(float dt, const World& world);
+    static float surfaceGrip;   // 1 dry, less on wet roads (set from the weather)
     // A row of circles approximates the body for collisions (2 for cars, up to 6 for a bus).
     static const int MAX_CIRCLES = 6;
     int collisionCircles(Vec2 out[MAX_CIRCLES], float* radius) const;

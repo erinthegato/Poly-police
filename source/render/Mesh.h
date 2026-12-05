@@ -107,6 +107,7 @@ enum MeshId {
     MESH_ARROW,         // marker arrow over a suspect
     MESH_SMOKE,         // puff for wrecked cars
     MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
+    MESH_RAIN,          // rain streaks in a 24 x 12 x 24 m box (drawn around the camera)
     MESH_FIXED_COUNT
 };
 

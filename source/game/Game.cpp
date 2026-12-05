@@ -76,6 +76,9 @@ void Game::init(uint32_t seed) {
     hasWaypoint = false; radarSpeed = 0; radarTarget = -1;
     score = arrests = citations = warnings = mistakes = escapes = 0;
     clock = 0;
+    timeOffsetMinutes = 0.0f;
+    weather.kind = WX_CLEAR; weather.mode = 0; weather.timer = 300.0f;
+    weather.cloud = weather.rain = weather.fog = weather.wetness = 0.0f;
     camYaw = car.heading - 0.4f; camPitch = 0.0f; camDist = 0.0f; camOrbit = 0; camRoll = 0; headBob = 0;
     camPos = Vec3(p.pos, 1.66f);
     camTarget = camPos + Vec3(headingDir(camYaw), 0);
@@ -137,8 +140,54 @@ void Game::update(const Input& in, float dt) {
     haptics.update(*this, dt);
 }
 
+const char* weatherName(int kind) {
+    static const char* n[WX_KINDS] = {"clear", "overcast", "rain", "fog"};
+    return kind >= 0 && kind < WX_KINDS ? n[kind] : "?";
+}
+
+void Game::startShift(int minutesOfDay) {
+    float now = fmodf(gameMinutesF(), 1440.0f);
+    float ahead = fmodf((float)minutesOfDay - now + 1440.0f, 1440.0f);
+    timeOffsetMinutes += ahead;
+    weather.wetness = weather.rain;   // nobody remembers yesterday's puddles
+    notice(1, "Dispatch: Unit 27, %s shift, %02d:00. Stay safe out there.", minutesOfDay >= 20 * 60 || minutesOfDay < 5 * 60 ? "night" : "day",
+           minutesOfDay / 60);
+}
+
+// The sky drifts between clear, overcast, rain and fog every few minutes; dispatch warns you.
+void Game::updateWeather(float dt) {
+    Weather& w = weather;
+    if (w.mode > 0) w.kind = w.mode - 1;
+    else {
+        w.timer -= dt;
+        if (w.timer <= 0.0f) {
+            float r = rng.unit();
+            int next = r < 0.42f ? WX_CLEAR : r < 0.67f ? WX_OVERCAST : r < 0.9f ? WX_RAIN : WX_FOG;
+            if (next != w.kind) {
+                if (next == WX_RAIN) notice(1, "Dispatch: All units, rain moving in. Roads will be slick.");
+                else if (next == WX_FOG) notice(1, "Dispatch: Fog rolling in off the river. Visibility is down.");
+                else if (w.kind == WX_RAIN) notice(1, "Dispatch: Rain is letting up.");
+            }
+            w.kind = next;
+            w.timer = rng.range(240.0f, 480.0f);
+        }
+    }
+    float tc = w.kind == WX_OVERCAST ? 0.7f : (w.kind == WX_RAIN ? 1.0f : (w.kind == WX_FOG ? 0.8f : 0.0f));
+    float tr = w.kind == WX_RAIN ? 1.0f : 0.0f;
+    float tf = w.kind == WX_FOG ? 1.0f : 0.0f;
+    float k = minf(1.0f, dt / 25.0f);   // a change takes about a minute
+    w.cloud += (tc - w.cloud) * k;
+    w.rain += (tr - w.rain) * minf(1.0f, dt / 15.0f);
+    w.fog += (tf - w.fog) * k;
+    if (w.rain > 0.05f) w.wetness = minf(1.0f, w.wetness + w.rain * dt / 40.0f);
+    else w.wetness = maxf(0.0f, w.wetness - dt / 240.0f);
+    // Wet roads: less grip for everyone
+    Vehicle::surfaceGrip = 1.0f - 0.22f * w.wetness;
+}
+
 void Game::step(float dt) {
     clock += dt;
+    updateWeather(dt);
     prompt[0] = 0;
     signals = signalPhase(clock);
     inputEaten = false;

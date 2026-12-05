@@ -73,7 +73,7 @@ bool SoundBank::load(const uint8_t* bytes, uint32_t size) {
 
 AudioMixer::AudioMixer()
     : enginePitch(40), engineVol(0), engineTarget(40), engineVolTarget(0), sirenVol(0), sirenTarget(0), sirenMode(0),
-      skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
+      skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), rainVol(0), rainTarget(0), rainLP(0), rainHP(0), rainDrop(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
@@ -191,6 +191,7 @@ void AudioMixer::update(const Game& g) {
     sirenMode = car.siren;
     sirenTarget = car.siren != SIREN_OFF ? (inCar ? 0.32f : 0.42f * carAtt) : 0.0f;
     skidTarget = car.skid * 0.35f * carAtt;
+    rainTarget = g.weather.rain * (g.world.interiorAt(listener) >= 0 ? 0.05f : 0.22f);
     hornTarget = car.horn ? 0.3f * carAtt : 0.0f;
 
     // Loudest other siren (backup units)
@@ -291,6 +292,7 @@ void AudioMixer::render(float* out, int frames) {
         sirenVol += (sirenTarget - sirenVol) * 0.0008f;
         skidVol += (skidTarget - skidVol) * 0.002f;
         hornVol += (hornTarget - hornVol) * 0.004f;
+        rainVol += (rainTarget - rainVol) * 0.0002f;
         otherSirenVol += (otherSirenTarget - otherSirenVol) * 0.0005f;
 
         float n = rnd();
@@ -334,6 +336,19 @@ void AudioMixer::render(float* out, int frames) {
             if (otherPhase > 1.0f) otherPhase -= 1.0f;
             float s = clampf(sinf(otherPhase * TWO_PI) * 2.0f, -1.0f, 1.0f) * otherSirenVol * 0.5f;
             L += s * (1.0f - otherSirenPan * 0.6f); R += s * (1.0f + otherSirenPan * 0.6f);
+        }
+        // ---- Rain: soft noise outside; muffled with drops drumming on the roof in the car
+        if (rainVol > 0.001f) {
+            float r = rnd();
+            rainLP += (r - rainLP) * (inCar ? 0.05f : 0.35f);
+            float drops = 0.0f;
+            if (inCar) {
+                if (rnd() > 0.9985f) rainDrop = 0.8f + rnd() * 0.2f;   // a fat drop on the roof
+                rainDrop *= 0.9965f;
+                drops = rainDrop * (rnd() * 0.5f + 0.5f);
+            }
+            float sl = (rainLP + drops * 0.6f) * rainVol, sr = (rainLP * 0.9f + rnd() * 0.08f + drops * 0.6f) * rainVol;
+            L += sl; R += sr;
         }
         // ---- Horn: two detuned tones
         if (hornVol > 0.001f) {

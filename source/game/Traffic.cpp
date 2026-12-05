@@ -22,7 +22,7 @@ void Game::initAiOnLane(int v, const Node& from, const Node& to) {
     d.drunk = false;
     d.weavePhase = rng.range(0, TWO_PI);
     d.role = ROLE_CIVILIAN;
-    d.redRunner = rng.chance(0.06f);
+    d.redRunner = rng.chance(lateNight() ? 0.12f : 0.06f);   // more of them after midnight
     d.overtaking = false;
     d.blockedTimer = d.honkTimer = d.stopClock = d.hideTimer = 0.0f;
     d.stopTarget = -1;

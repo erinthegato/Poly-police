@@ -164,7 +164,7 @@ struct MenuItem { char text[64]; int action; bool enabled; };
 struct Menu {
     int id;
     char title[64];
-    MenuItem items[12];
+    MenuItem items[16];
     int count;
     int selected;
 };
@@ -223,6 +223,17 @@ struct GameEvents {
     float honkDistance;  // distance of the closest honk
     void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
+
+// ---------------------------------------------------------------- weather
+enum WeatherKind { WX_CLEAR = 0, WX_OVERCAST, WX_RAIN, WX_FOG, WX_KINDS };
+struct Weather {
+    int kind;          // what the sky is heading toward
+    int mode;          // 0 = changes on its own, 1 + kind = held there (pause menu)
+    float timer;       // seconds until the next change (auto mode)
+    float cloud, rain, fog;   // 0..1, eased toward the kind's targets
+    float wetness;     // 0..1: roads get wet in rain and dry slowly afterwards
+};
+const char* weatherName(int kind);
 
 class Game {
 public:
@@ -305,7 +316,14 @@ public:
     CadLogEntry cadLog[CAD_LOG_SIZE];   // newest first
     int cadLogCount;
     int unitStatus() const;
-    int gameMinutes() const { return 16 * 60 + 30 + (int)(clock / 30.0f); }  // starts 4:30 PM, 1 real min = 2 game min
+    // Time of day: the shift starts at 4:30 PM unless a day or night shift was chosen; 1 real min = 2 game min
+    float gameMinutesF() const { return 16.0f * 60.0f + 30.0f + timeOffsetMinutes + clock / 30.0f; }
+    int gameMinutes() const { return (int)gameMinutesF(); }
+    bool lateNight() const { int m = gameMinutes() % 1440; return m >= 22 * 60 || m < 5 * 60; }
+    void startShift(int minutesOfDay);   // jump the clock to a shift start (e.g. 22:00)
+    void updateWeather(float dt);
+    float timeOffsetMinutes;
+    Weather weather;
     void addCadLog(int kind, const char* fmt, ...);
 
     // UI

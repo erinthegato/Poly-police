@@ -1006,6 +1006,62 @@ static void testOpenWorld() {
 }
 
 
+static void testWeatherAndShifts() {
+    printf("[weather and shifts]\n");
+    startFresh(3);
+    // Rain soaks the roads and costs grip; the sky dries out slowly afterwards
+    G->weather.mode = 1 + WX_RAIN;
+    run(60.0f);
+    printf("  after a minute of rain: rain %.2f, wetness %.2f, grip %.2f\n", G->weather.rain, G->weather.wetness, Vehicle::surfaceGrip);
+    CHECK(G->weather.rain > 0.9f && G->weather.wetness > 0.5f, "rain makes the roads wet");
+    CHECK(Vehicle::surfaceGrip < 0.92f, "wet roads have less grip");
+    // Braking distance on wet roads is longer
+    float stopDist[2];
+    for (int k = 0; k < 2; ++k) {
+        G->weather.mode = 1 + (k == 0 ? WX_CLEAR : WX_RAIN);
+        G->weather.wetness = k == 0 ? 0.0f : 1.0f;
+        G->updateWeather(0.0f);
+        Vehicle car;
+        car.reset(MODEL_SEDAN, Vec2(500, 500), PI * 0.5f);
+        car.vel = car.forward() * 20.0f;
+        Vec2 start = car.pos;
+        car.controls.brake = 1.0f;
+        for (int i = 0; i < 600 && car.speed() > 0.3f; ++i) { car.controls.brake = 1.0f; car.update(1.0f / 60.0f, G->world); }
+        stopDist[k] = (car.pos - start).len();
+    }
+    printf("  stopping from 45 mph: dry %.1f m, wet %.1f m\n", stopDist[0], stopDist[1]);
+    CHECK(stopDist[1] > stopDist[0] * 1.08f, "longer braking on wet roads");
+    G->weather.mode = 1 + WX_CLEAR;
+    G->weather.wetness = 0.6f;
+    G->weather.rain = 0.0f;
+    run(30.0f);
+    CHECK(G->weather.wetness < 0.6f && G->weather.wetness > 0.3f, "roads dry slowly");
+    // Auto weather changes on its own with a radio call
+    G->weather.mode = 0;
+    G->weather.timer = 0.01f;
+    int changes = 0, last = G->weather.kind;
+    for (int i = 0; i < 40; ++i) { G->weather.timer = 0.01f; run(1.0f / 60.0f); if (G->weather.kind != last) { changes++; last = G->weather.kind; } }
+    CHECK(changes > 3, "the weather changes by itself");
+    // Night shift from the pause menu
+    tap(&Input::start);
+    CHECK(G->menu.id == MENU_PAUSE, "pause menu");
+    selectAction(ACT_SHIFT_NIGHT);
+    int m = G->gameMinutes() % 1440;
+    printf("  night shift starts at %02d:%02d\n", m / 60, m % 60);
+    CHECK(m >= 22 * 60 && m < 22 * 60 + 5, "night shift starts at 22:00");
+    CHECK(G->lateNight(), "late night");
+    run(60.0f);
+    int peds = 0;
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].ambient) peds++;
+    printf("  %d people out at night\n", peds);
+    CHECK(peds < Game::AMBIENT_PEDS * 0.7f, "fewer people out at night");
+    tap(&Input::start);
+    selectAction(ACT_SHIFT_DAY);
+    m = G->gameMinutes() % 1440;
+    CHECK(m >= 8 * 60 && m < 8 * 60 + 5, "day shift starts at 08:00");
+    G->weather.mode = 1 + WX_CLEAR; G->weather.wetness = 0; G->weather.rain = 0; G->updateWeather(0.0f);
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1029,6 +1085,7 @@ int main() {
     testHaptics();
     testSounds();
     testOpenWorld();
+    testWeatherAndShifts();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -475,7 +475,7 @@ void Game::bookSuspect() {
 
 // ================================================================== menus
 void Game::addMenuItem(const char* text, int action, bool enabled) {
-    if (menu.count >= 12) return;
+    if (menu.count >= 16) return;
     MenuItem& it = menu.items[menu.count++];
     snprintf(it.text, sizeof(it.text), "%s", text);
     it.action = action;
@@ -554,6 +554,14 @@ void Game::openPauseMenu() {
     addMenuItem(haptics.enabled ? "Vibration: ON" : "Vibration: off", ACT_TOGGLE_VIBRATION, true);
     addMenuItem(musicOn ? "Music: ON" : "Music: off", ACT_TOGGLE_MUSIC, true);
     if (hasPerfOption) addMenuItem(perfMode ? "Display: smoother frame rate" : "Display: best detail", ACT_TOGGLE_PERF, true);
+    {
+        char wx[48];
+        if (weather.mode == 0) snprintf(wx, sizeof(wx), "Weather: changes (now %s)", weatherName(weather.kind));
+        else snprintf(wx, sizeof(wx), "Weather: always %s", weatherName(weather.mode - 1));
+        addMenuItem(wx, ACT_WEATHER, true);
+    }
+    addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
+    addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
     addMenuItem("Car: R2 gas  L2 brake/reverse  Square handbrake", ACT_NONE, false);
     addMenuItem("Circle lights  L3 siren  R3 horn  L1 pull over  R1 CAD", ACT_NONE, false);
     addMenuItem("Triangle get in/out  Cross talk  Select radio", ACT_NONE, false);
@@ -727,6 +735,17 @@ void Game::doAction(int action) {
         openPauseMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
         return;
+    case ACT_WEATHER:
+        weather.mode = (weather.mode + 1) % (WX_KINDS + 1);   // changes, clear, overcast, rain, fog
+        if (weather.mode == 0) weather.timer = 300.0f;
+        openPauseMenu();
+        selectMenuAction(ACT_WEATHER);
+        return;
+    case ACT_SHIFT_DAY:
+    case ACT_SHIFT_NIGHT:
+        startShift(action == ACT_SHIFT_DAY ? 8 * 60 : 22 * 60);
+        menu.id = MENU_NONE;
+        return;
     case ACT_TOGGLE_PERF:
         perfMode = !perfMode;
         openPauseMenu();
@@ -826,6 +845,7 @@ void Game::updateCallouts(float dt) {
 
 void Game::offerCallout() {
     calloutType = rng.rangeInt(1, CALLOUT_TYPES - 1);
+    if (lateNight() && rng.chance(0.4f)) calloutType = CALLOUT_DUI;   // bars let out
     Vec2 me = playerPos();
     for (int tries = 0; tries < 40; ++tries) {
         Node n;

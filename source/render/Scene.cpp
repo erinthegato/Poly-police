@@ -46,7 +46,7 @@ static void setColor(float* out, const uint8_t c[3], float a = 1.0f) {
 
 // ------------------------------------------------------------------ lighting / time of day
 void Scene::computeLighting(const Game& g) {
-    float minutes = 16.0f * 60.0f + 30.0f + g.clock / 30.0f;
+    float minutes = g.gameMinutesF();
     float dayT = fmodf(minutes, 1440.0f);
     // Sun rises at 6:00 and sets at 19:30.
     float t = (dayT - 360.0f) / (1170.0f - 360.0f);
@@ -65,7 +65,19 @@ void Scene::computeLighting(const Game& g) {
     light.fogStart = 70.0f;
     light.fogRange = lerpf(450.0f, 650.0f, day) * fogScale;
     light.fogMax = 0.92f;
-    light.wetness = light.puddles = light.rain = 0.0f;
+    // Weather: clouds dim the sun and grey the sky, rain and fog pull the haze in
+    const Weather& w = g.weather;
+    Vec3 grey = lerp3(Vec3(0.05f, 0.055f, 0.065f), Vec3(0.50f, 0.53f, 0.57f), day);
+    light.sunColor = light.sunColor * (1.0f - 0.72f * w.cloud);
+    light.skyColor = lerp3(light.skyColor, grey * 0.9f, w.cloud * 0.85f);
+    light.horizonColor = lerp3(light.horizonColor, grey, w.cloud * 0.8f);
+    light.groundColor = lerp3(light.groundColor, grey * 0.55f, w.cloud * 0.5f);
+    light.fogColor = light.horizonColor * 0.95f;
+    light.fogRange *= lerpf(1.0f, 0.5f, w.rain) * lerpf(1.0f, 0.22f, w.fog);
+    light.fogStart *= lerpf(1.0f, 0.35f, maxf(w.fog, w.rain * 0.5f));
+    light.wetness = w.wetness;
+    light.puddles = clampf(w.wetness * 1.3f - 0.3f, 0.0f, 1.0f);
+    light.rain = w.rain;
 }
 
 // ------------------------------------------------------------------ build
@@ -104,6 +116,15 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     DrawItem* out = add(MeshLibrary::MESH_OUTSKIRTS, PASS_OPAQUE, Mat4());
     if (out) out->flash[2] = light.night;
 
+    // Rain falls in two stacked boxes that scroll down around the camera
+    if (light.rain > 0.02f && g.world.interiorAt(g.playerPos()) < 0) {
+        float fall = fmodf(g.clock * 9.0f, 12.0f);
+        Vec3 base(floorf(eye.x), eye.y - 6.0f - fall, floorf(eye.z));
+        for (int k = 0; k < 2; ++k) {
+            DrawItem* it = add(MESH_RAIN, PASS_BLEND, Mat4::translation(base + Vec3(0, k * 12.0f, 0)));
+            if (it) it->tint[3] = 0.32f * light.rain;
+        }
+    }
     culledChunks = drawnChunks = 0;
     Vec2 eye2(eye.x, eye.z);
     const float fadeStep = instantFade ? 1.0f : 1.0f / 30.0f;   // half a second at 60 fps
@@ -884,7 +905,7 @@ int Scene::menuItemAt(const Game& g, float hx, float hy) const {
     if (m.id == MENU_NONE) return -1;
     for (int i = 0; i < m.count; ++i) {
         float x0, x1, y0, y1;
-        if (m.id == MENU_PAUSE) { x0 = 110; x1 = 1180; y0 = 140 + 130 + i * 36; y1 = y0 + 34; }
+        if (m.id == MENU_PAUSE) { x0 = 110; x1 = 1180; y0 = 140 + 116 + i * 30; y1 = y0 + 30; }
         else { float y = 600 - m.count * 27.0f; x0 = 790; x1 = 1280; y0 = y + i * 27; y1 = y0 + 27; }
         if (hx >= x0 && hx <= x1 && hy >= y0 && hy < y1) return i;
     }
@@ -964,9 +985,9 @@ void Scene::drawMenu(const Game& g) {
         for (int i = 0; i < m.count; ++i) {
             const MenuItem& it = m.items[i];
             bool sel = i == m.selected;
-            float ry = y + 130 + i * 36;
-            if (sel) rect(x - 14, ry + 4, 6, 22, RGBA(240, 190, 50));
-            text(x, ry, it.text, 0.56f, sel ? RGBA(255, 255, 255) : (it.enabled ? RGBA(200, 200, 200) : RGBA(130, 134, 140)));
+            float ry = y + 116 + i * 30;
+            if (sel) rect(x - 14, ry + 4, 6, 20, RGBA(240, 190, 50));
+            text(x, ry, it.text, 0.5f, sel ? RGBA(255, 255, 255) : (it.enabled ? RGBA(200, 200, 200) : RGBA(130, 134, 140)));
         }
         return;
     }

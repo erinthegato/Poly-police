@@ -145,9 +145,9 @@ void main
     if (wetK > 0.0f) {
         float ground = (surface > 1.5f) ? 1.0f : 0.45f;
         wetK *= ground;
-        albedo *= (half)(1.0f - 0.42f * wetK);
+        albedo *= (half)(1.0f - 0.5f * wetK);
         spec = lerp(spec, 0.9f, wetK); shininess = lerp(shininess, 70.0f, wetK);
-        reflectAmt = max(reflectAmt, 0.5f * wetK);
+        reflectAmt = max(reflectAmt, 0.3f * wetK);
         if (surface > 1.5f && surface < 2.5f) {
             float n = sin(world.x * 0.21f + sin(world.z * 0.13f) * 2.0f) * sin(world.z * 0.17f + sin(world.x * 0.11f) * 2.0f);
             if (n > 1.0f - weather.y * 0.85f) { albedo *= 0.4h; reflectAmt = 0.92f; shininess = 200.0f; spec = 1.2f; }
@@ -174,6 +174,7 @@ void main
         half fres = 0.04h + 0.96h * f2 * f2 * ff;
         float ry = 2.0f * dot(N, V) * N.y - V.y;
         half3 env = lerp((half3)horizonColor, (half3)skyColor, (half)saturate(ry * 2.0f));
+        env += half3(1.0h, 0.62h, 0.28h) * (half)(fogParams.w * wetK * 0.45f);   // wet streets mirror the street lights
         c = lerp(c, env, fres * (half)reflectAmt);
     }
 
