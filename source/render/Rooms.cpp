@@ -2,7 +2,6 @@
 // The layout (and collision) comes from World::furnish; this file dresses it up.
 #include "Models.h"
 #include "../game/Ranks.h"
-#include <stdio.h>
 
 namespace {
 
@@ -414,8 +413,7 @@ static void cellInside(RoomBuilder& R, const HoldingCell& c, int idx, float d0, 
     b.color(20, 20, 24, MAT_INDOOR);
     R.box(c.barsU - 0.08f, c.barsU - 0.06f, c.d0 - 0.2f, c.d1 + 0.2f, 2.55f, 2.88f);
     b.color(240, 220, 80, MAT_INDOOR);
-    char t[16];
-    snprintf(t, sizeof(t), "CELL %c", 'A' + idx);
+    char t[8] = {'C', 'E', 'L', 'L', ' ', (char)('A' + idx), 0, 0};   // (no stdio here: it defines 'quad' on PS3/Vita)
     R.text(c.barsU - 0.085f, (c.d0 + c.d1) * 0.5f, 2.62f, R.r.across * -1.0f, 0.2f, t, true);
 }
 
