@@ -151,11 +151,14 @@ public:
 
     // ---- Streaming. Detailed chunks exist only near the player; far away the LOD mesh is drawn.
     enum ChunkState { CH_EMPTY = 0, CH_BUILDING, CH_READY, CH_ON_GPU };
-    static constexpr float BUILD_RADIUS = 470.0f;   // build detail for chunks closer than this
-    static constexpr float EVICT_RADIUS = 640.0f;   // and free it beyond this
-    static constexpr float DETAIL_DRAW = 440.0f;    // draw detail inside this, the LOD outside
+    // Distances (PS3 values; the Vita edition shortens them at startup)
+    static float BUILD_RADIUS;   // build detail for chunks closer than this
+    static float EVICT_RADIUS;   // and free it beyond this
+    static float DETAIL_DRAW;    // draw detail inside this, the LOD outside
+    static float FAR_DRAW;       // nothing beyond this (fog)
     volatile int chunkState[CHUNK_COUNT];
     bool gpuManaged;                                // PS3: chunks are drawable only once uploaded
+    bool ps1People;                                 // Vita edition: low-poly PS1-style people (set before build)
     static float chunkDistance(const World& w, int c, const Vec2& p);
     void buildChunk(const World& world, int c);     // CPU build (safe on a worker thread)
     // The closest missing chunk, measured from 'look' (a point ahead of the player) so the

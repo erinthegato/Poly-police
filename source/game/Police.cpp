@@ -561,6 +561,12 @@ void Game::openPauseMenu() {
 
 void Game::handleMenu() {
     if (menu.count == 0) { menu.id = MENU_NONE; return; }
+    if (cur.menuPick >= 0 && cur.menuPick < menu.count) {   // touch: tapped a line
+        inputEaten = true;
+        menu.selected = cur.menuPick;
+        if (menu.items[cur.menuPick].enabled) doAction(menu.items[cur.menuPick].action);
+        return;
+    }
     int dir = pressed(&Input::down) ? 1 : (pressed(&Input::up) ? -1 : 0);
     if (dir != 0) {
         int i = menu.selected;

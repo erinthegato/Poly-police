@@ -40,6 +40,33 @@ If the world looks inside-out (you can see through walls, but not out of car win
 press **Start** and turn on **Graphics fix: inside-out models**. The RSX triangle winding
 couldn't be verified without real hardware; this setting covers both cases.
 
+## PS Vita edition
+
+The same game on the Vita, built as `polypolice.vpk` (also on the release page).
+
+- **People are PS1-style** low-poly figures (about 700 triangles each, flat-shaded), with the
+  same animations. Cars keep their full models.
+- **Front touchscreen:** the in-car screens are real controls.
+  - Tap the lower half of the view and your officer glances down at the controls for a few seconds.
+  - Light controller: LIGHTS, WAIL, YELP, hold HORN, STOP (pull over the car ahead), RADIO.
+  - Laptop: tap it to open the CAD, tap the tabs, tap the page to accept a call or run a check.
+    Tap the road to put it away.
+  - GPS: tap the map to set a route there.
+  - Menus (traffic stops, radio, pause): tap a line to choose it.
+  - Drag on the view to look around. On foot, tap to do what the prompt says.
+- **Buttons:** R = gas / sprint, L = brake / reverse, Circle = lights, Select = radio,
+  Start = pause. Sticks, D-pad and the face buttons work as on the PS3. On a PS TV with a
+  DualShock the PS3 layout and rumble are used.
+- Shorter draw distance and closer haze. The CPU and GPU are clocked up while the game runs.
+
+**Install:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
+when the game starts, which needs `ur0:data/libshacccg.suprx`. Most vitaGL games need it too;
+if you don't have it, extract it once with ShaRKF00D.
+
+**Build:** `docker run --rm -v "$PWD":/src -w /src vitasdk/vitasdk:latest sh tools/build_vita.sh`
+(or `make -f Makefile.vita` with vitasdk and vitaGL installed). After editing a shader in
+`shaders/`, run `python3 tools/make_vita_shaders.py` to update the Vita copies.
+
 ## Controls
 
 | | In the car | On foot |
@@ -126,6 +153,10 @@ source/render/      procedural meshes (Models.cpp: cars, street furniture; Peopl
 assets/             ElevenLabs sound effects and soundtrack (source MP3s)
 data/sounds.bin     packed sound effects (made by tools/make_sounds.py)
 source/platform/ps3 RSX renderer, controller, audio output, main loop
+source/platform/vita vitaGL renderer, touchscreen, audio thread, main loop (Vita edition)
+source/render/Touch.cpp  touchscreen controls (shared, tested on PC)
+shaders/vita/       Vita copies of the shaders (tools/make_vita_shaders.py)
+vita/sce_sys/       Vita icon and LiveArea
 shaders/            Cg shaders (world lighting, HUD/screens)
 tests/              PC tests and the preview renderer
 tools/make_font.py  regenerates the HUD font atlas

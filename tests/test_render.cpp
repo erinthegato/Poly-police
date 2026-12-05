@@ -1,6 +1,8 @@
 // Checks the procedural meshes and the draw lists without a GPU.
 #include "../source/game/Game.h"
 #include "../source/render/Scene.h"
+#include "../source/render/Models.h"
+#include "../source/render/Touch.h"
 #include <stdio.h>
 #include <math.h>
 static int fails = 0;
@@ -26,6 +28,32 @@ static int inwardFaces(const MeshData& m, Vec3 center) {
         if ((mid - center).dot(Vec3(a.nx, a.ny, a.nz)) < -1e-4f) bad++;
     }
     return bad;
+}
+
+
+static TouchControls touch;
+// Where canvas pixel (u, v) of canvas ci lands on the screen (0..1, y down).
+static bool canvasToScreen(const Scene& s, int ci, float u, float v, float* sx, float* sy) {
+    if (ci < 0) return false;
+    const Mat4& M = s.canvases[ci].mvp;
+    float x = M.at(0, 0) * u + M.at(0, 1) * v + M.at(0, 3), y = M.at(1, 0) * u + M.at(1, 1) * v + M.at(1, 3);
+    float w = M.at(3, 0) * u + M.at(3, 1) * v + M.at(3, 3);
+    if (w <= 0) return false;
+    *sx = (x / w + 1.0f) * 0.5f; *sy = (1.0f - y / w) * 0.5f;
+    return true;
+}
+// One tap: finger down for a few frames, then up. Each frame: touch -> game -> scene.
+static void settle(Game& g, Scene& s, MeshLibrary& lib) {   // let the head turn back to the road
+    for (int f = 0; f < 150; ++f) { Input in; touch.update(0, 0, s, g, in); g.update(in, 1.0f / 60.0f); s.build(g, lib, 16.0f / 9.0f); }
+}
+static void tapAt(Game& g, Scene& s, MeshLibrary& lib, float x, float y) {
+    for (int f = 0; f < 4; ++f) {
+        Input in;
+        TouchPoint tp = {7, x, y};
+        touch.update(&tp, f < 3 ? 1 : 0, s, g, in);
+        g.update(in, 1.0f / 60.0f);
+        s.build(g, lib, 16.0f / 9.0f);
+    }
 }
 
 int main() {
@@ -101,6 +129,19 @@ int main() {
     printf("largest city chunk: %d vertices\n", biggest);
     CHECK(biggest < 60000 - 64, "chunk buffers never overflowed");
 
+    // Vita edition: PS1-style people
+    {
+        static MeshLibrary vl;
+        vl.ps1People = true;
+        buildPeople(vl);
+        int tris = 0, bad = 0;
+        for (int k = 0; k < 12; ++k) tris += vl.get(MeshLibrary::pedMesh(typical[k], 0)).indexCount / 3;
+        for (int p = 0; p < PP_COUNT; ++p) bad += badWinding(vl.get(MeshLibrary::pedMesh(p, 0)));
+        printf("PS1-style person (Vita): %d triangles, %d bad triangles\n", tris, bad);
+        CHECK(tris > 150 && tris < 800, "Vita people are PS1-light");
+        CHECK(bad == 0, "Vita people winding matches normals");
+    }
+
     static Scene scene;
     Input in;
     int maxItems = 0, maxQuads = 0, maxFrameTris = 0;
@@ -133,6 +174,52 @@ int main() {
     float w = lap.mvp.at(3, 0) * 268 + lap.mvp.at(3, 1) * 196 + lap.mvp.at(3, 3);
     printf("laptop center in clip space: x=%.2f y=%.2f w=%.2f (CAD open=%d)\n", p.x / w, p.y / w, w, game.cadOpen);
     CHECK(w > 0 && fabsf(p.x / w) < 1 && fabsf(p.y / w) < 1, "laptop visible when using the CAD");
+    // ---- Touchscreen (Vita): every in-car control by tapping the screens
+    {
+        float sx, sy;
+        tapAt(game, scene, lib, 0.5f, 0.2f);   // tap the road: puts the laptop away
+        CHECK(!game.cadOpen, "touch: tapping the view closes the CAD");
+        settle(game, scene, lib);
+        Vehicle& car = game.vehicles[game.playerCar];
+        bool lights = car.lightsOn;
+        tapAt(game, scene, lib, 0.25f, 0.75f);   // lower half of the view: glance down at the controls
+        for (int f = 0; f < 60; ++f) { Input in; touch.update(0, 0, scene, game, in); game.update(in, 1.0f / 60.0f); scene.build(game, lib, 16.0f / 9.0f); }
+        const cabin::Screen& con = cabin::screen(cabin::CONSOLE);
+        float bw = (con.canvasW - 16) / 3.0f, bh = (con.canvasH - 14) / 2.0f;
+        bool ok = canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 0.5f, 4 + bh * 0.5f, &sx, &sy);
+        CHECK(game.cadOpen == false, "touch: a glance doesn't open the laptop");
+        printf("touch: LIGHTS button at %.2f, %.2f of the screen (in front %d, cam pitch %.2f orbit %.2f)\n", sx, sy, ok, game.camPitch, game.camOrbit);
+        CHECK(ok && sx > 0 && sx < 1 && sy > 0 && sy < 1, "touch: the light controller is on screen");
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(car.lightsOn != lights, "touch: LIGHTS toggles the lightbar");
+        canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 1.5f + 4, 4 + bh * 0.5f, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(car.siren == SIREN_WAIL && car.lightsOn, "touch: WAIL starts the siren");
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(car.siren == SIREN_OFF, "touch: WAIL again stops it");
+        const cabin::Screen& lap = cabin::screen(cabin::LAPTOP);
+        canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * 0.5f, lap.canvasH * 0.6f, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(game.cadOpen, "touch: tapping the laptop opens the CAD");
+        canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * 0.875f, 54.0f, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(game.cadTab == CAD_TABS - 1, "touch: CAD tabs");
+        tapAt(game, scene, lib, 0.5f, 0.2f);
+        settle(game, scene, lib);
+        const cabin::Screen& gps = cabin::screen(cabin::GPS);
+        canvasToScreen(scene, scene.screenCanvas[cabin::GPS], gps.canvasW * 0.5f + 42.0f, (gps.canvasH - 24) * 0.5f, &sx, &sy);
+        Vec2 me = game.playerPos();
+        tapAt(game, scene, lib, sx, sy);
+        printf("touch: route set %.0f m east of the car\n", (game.waypoint - me).x);
+        CHECK(game.hasWaypoint && absf((game.waypoint - me).x - 100.0f) < 25.0f, "touch: tapping the GPS map sets a route");
+        canvasToScreen(scene, scene.screenCanvas[cabin::CONSOLE], 4 + bw * 2.5f + 8, 4 + bh * 1.5f + 6, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(game.menu.id == MENU_RADIO, "touch: RADIO opens the radio menu");
+        int closeLine = game.menu.count - 1;
+        float y0 = 600 - game.menu.count * 27.0f + closeLine * 27 + 13;
+        tapAt(game, scene, lib, 1000.0f / Scene::HUD_W, y0 / Scene::HUD_H);
+        CHECK(game.menu.id == MENU_NONE, "touch: tapping a menu line chooses it");
+    }
     printf("%s\n", fails ? "RENDER TESTS FAILED" : "render tests passed");
     return fails ? 1 : 0;
 }

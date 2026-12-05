@@ -46,6 +46,7 @@ public:
     static const int MAX_HUD_QUADS = 4000;
     static const int MAX_CANVASES = 8;
     static constexpr float HUD_W = 1280.0f, HUD_H = 720.0f;
+    static float fogScale;   // < 1 brings the haze closer (Vita edition)
 
     Scene();
     void build(const Game& game, const MeshLibrary& lib, float aspect);
@@ -62,6 +63,14 @@ public:
     Vec3 eye;
     Lighting light;
     int culledChunks, drawnChunks;
+    // Which canvas shows each cabin screen this frame (-1 = not drawn), and the flat overlay
+    int screenCanvas[cabin::SCREEN_COUNT];
+    int overlayCanvas;
+    // Touch layout helpers (same numbers the drawing code uses)
+    int menuItemAt(const Game& g, float hudX, float hudY) const;      // -1 = none
+    static int consoleButtonAt(float w, float h, float x, float y);   // 0..5 or -1
+    // Canvas pixel under a screen point (sx, sy in 0..1, y down). False if the canvas faces away.
+    bool canvasPoint(int canvas, float sx, float sy, float* u, float* v) const;
 
     // 2D drawing into the current canvas (pixels; y goes down).
     void rect(float x, float y, float w, float h, uint32_t rgba);

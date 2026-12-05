@@ -6,6 +6,7 @@ void buildCarModel(MeshData* m, int model);
 void buildAlloyWheel(MeshData* m);
 void buildSteelWheel(MeshData* m);
 void buildPeople(MeshLibrary& lib);
+void buildPs1Part(MeshBuilder& b, int part);   // PS1-style people (Vita edition)
 void buildRoom(MeshBuilder& b, const World& w, int interiorIndex);
 void buildShopDoor(MeshData* m);
 

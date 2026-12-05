@@ -6,3 +6,9 @@ shaders/compiled/
 *.pkg
 *.map
 *.o
+build-vita/
+*.elf
+*.velf
+eboot.bin
+param.sfo
+*.vpk

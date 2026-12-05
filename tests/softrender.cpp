@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include "../source/render/Models.h"
 #include <math.h>
 
 static const int W = 960, H = 540;
@@ -409,6 +410,13 @@ int main(int argc, char** argv) {
         shot(dir, "4c_faces");
         look(Vec3(sw.x - 1.6f, 1.0f, sw.z - 1.2f), Vec3(sw.x - 2.6f, 0.9f, sw.z));
         shot(dir, "4d_hands");
+        // Vita edition: the same people as PS1-style low-poly figures
+        lib.ps1People = true; buildPeople(lib);
+        look(Vec3(sw.x, 1.45f, sw.z - 4.6f), Vec3(sw.x, 1.0f, sw.z));
+        shot(dir, "20_vita_people");
+        look(Vec3(sw.x - 2.15f, 1.62f, sw.z - 1.1f), Vec3(sw.x - 1.75f, 1.55f, sw.z));
+        shot(dir, "20b_vita_faces");
+        lib.ps1People = false; buildPeople(lib);
         for (int i = 0; i < Game::MAX_PEDS; ++i) if (i != game.playerPed && game.peds[i].active && game.peds[i].vehicle < 0 && (game.peds[i].pos - sw).len() < 25.0f) game.peds[i].active = false;
         game.peds[game.playerPed].pos = game.vehicles[game.playerCar].driverDoorPos();
     }

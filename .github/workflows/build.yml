@@ -1,4 +1,4 @@
-name: Build PS3 package
+name: Build PS3 and Vita packages
 
 on:
   push:
@@ -78,20 +78,38 @@ jobs:
             polypolice.gnpdrm.pkg
             polypolice.self
 
-  # Every push to main updates a "latest" pre-release with the newest package.
+  # PS Vita edition (vitasdk + vitaGL) as an installable .vpk.
+  vita:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker run --rm -e VITAGL_FROM_SOURCE=1 -v "$PWD":/src -w /src vitasdk/vitasdk:latest sh tools/build_vita.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: polypolice-vita
+          path: polypolice.vpk
+
+  # Every push to main updates a "latest" pre-release with the newest packages.
   release:
-    needs: [test, ps3]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [test, ps3, vita]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.test.result == 'success' && needs.ps3.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: polypolice-ps3
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: polypolice-vita
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: Latest build
           prerelease: true
+          fail_on_unmatched_files: false
           files: |
             polypolice.pkg
             polypolice.self
+            polypolice.vpk

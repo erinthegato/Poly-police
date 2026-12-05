@@ -3,6 +3,7 @@
 // and shoes. Every part is built twice: a close-up version (~10k triangles per person)
 // and a light version for people further than ~18 m away.
 #include "Mesh.h"
+#include "Models.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -977,6 +978,9 @@ void buildPeople(MeshLibrary& lib) {
             MeshData& m = lib.edit(id);
             if (part == PP_FORE_SLEEVE_L || part == PP_FORE_BARE_L) {
                 mirrorInto(m, lib.get(MeshLibrary::pedMesh(part - 1, lod)));
+            } else if (lib.ps1People) {
+                MeshBuilder b(&m);
+                buildPs1Part(b, part);
             } else {
                 MeshBuilder b(&m);
                 switch (part) {

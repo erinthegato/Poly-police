@@ -1605,7 +1605,7 @@ static void buildSteering(MeshData* m) {
 }
 
 // ======================================================================== library
-MeshLibrary::MeshLibrary() : gpuManaged(false) {
+MeshLibrary::MeshLibrary() : gpuManaged(false), ps1People(false) {
     for (int i = 0; i < MESH_COUNT; ++i) meshes[i] = MeshData();
     for (int c = 0; c < CHUNK_COUNT; ++c) chunkState[c] = CH_EMPTY;
 }
@@ -1694,6 +1694,10 @@ void MeshLibrary::weldAndTrim(MeshData& m) {
 }
 
 // ---- streaming of detailed chunks
+float MeshLibrary::BUILD_RADIUS = 470.0f;
+float MeshLibrary::EVICT_RADIUS = 640.0f;
+float MeshLibrary::DETAIL_DRAW = 440.0f;
+float MeshLibrary::FAR_DRAW = 1400.0f;
 float MeshLibrary::chunkDistance(const World& w, int c, const Vec2& p) {
     float x0, z0, x1, z1;
     chunkRect(w, c % CHUNKS_X, c / CHUNKS_X, &x0, &z0, &x1, &z1);

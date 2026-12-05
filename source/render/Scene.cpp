@@ -5,6 +5,7 @@
 #include <string.h>
 
 static const float MPH = 2.23694f;
+float Scene::fogScale = 1.0f;
 
 Scene::Scene() : itemCount(0), hudQuadCount(0), canvasCount(0), interiorVisible(false),
                  culledChunks(0), drawnChunks(0), clipOn(false), clipX(0), clipY(0), clipW(0), clipH(0) {}
@@ -48,7 +49,7 @@ void Scene::computeLighting(const Game& g) {
     light.groundColor = lerp3(Vec3(0.04f, 0.04f, 0.05f), Vec3(0.30f, 0.27f, 0.24f), day);
     light.fogColor = light.horizonColor * 0.95f;
     light.fogStart = 70.0f;
-    light.fogRange = lerpf(450.0f, 650.0f, day);
+    light.fogRange = lerpf(450.0f, 650.0f, day) * fogScale;
     light.fogMax = 0.92f;
 }
 
@@ -58,6 +59,8 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     hudQuadCount = 0;
     canvasCount = 0;
     clipOn = false;
+    for (int i = 0; i < cabin::SCREEN_COUNT; ++i) screenCanvas[i] = -1;
+    overlayCanvas = -1;
     computeLighting(g);
 
     eye = g.camPos;
@@ -66,7 +69,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     // ~64 degrees vertical; using the laptop narrows the view like leaning in to read it.
     float fov = inCar ? (g.cadOpen ? 0.66f : 1.12f) : 1.08f;
     // The world uses a farther near plane (better depth precision); the cabin gets its own.
-    proj = Mat4::perspective(fov, aspect, inCar ? 0.45f : 0.15f, 1500.0f);
+    proj = Mat4::perspective(fov, aspect, inCar ? 0.45f : 0.15f, MeshLibrary::FAR_DRAW + 100.0f);
     projInterior = Mat4::perspective(fov, aspect, 0.03f, 4.0f);
     viewProj = proj * view;
     viewProjInterior = projInterior * view;
@@ -81,7 +84,8 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         }
     }
 
-    add(MESH_SKY, PASS_SKY, Mat4::translation(eye) * Mat4::scale(Vec3(1200, 1200, 1200)));
+    float skyR = (MeshLibrary::FAR_DRAW + 100.0f) * 0.8f;   // inside the far plane
+    add(MESH_SKY, PASS_SKY, Mat4::translation(eye) * Mat4::scale(Vec3(skyR, skyR, skyR)));
     DrawItem* out = add(MeshLibrary::MESH_OUTSKIRTS, PASS_OPAQUE, Mat4());
     if (out) out->flash[2] = light.night;
 
@@ -94,7 +98,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         const MeshData& m = lib.get(id);
         if (m.indexCount == 0) continue;
         float dist = (m.center - eye).len() - m.radius;
-        if (dist > 1400.0f || !visible(m.center, m.radius)) { culledChunks++; continue; }
+        if (dist > MeshLibrary::FAR_DRAW || !visible(m.center, m.radius)) { culledChunks++; continue; }
         DrawItem* it = add(id, PASS_OPAQUE, Mat4());
         if (it) {
             it->flash[0] = (float)g.signals.avenue;   // traffic lights show the live phase
@@ -394,6 +398,7 @@ void Scene::addInterior(const Game& g) {
         local.at(0, 0) = r.x * sx; local.at(0, 1) = d.x * sy; local.at(0, 2) = n.x; local.at(0, 3) = o.x + n.x * 0.002f;
         local.at(1, 0) = r.y * sx; local.at(1, 1) = d.y * sy; local.at(1, 2) = n.y; local.at(1, 3) = o.y + n.y * 0.002f;
         local.at(2, 0) = r.z * sx; local.at(2, 1) = d.z * sy; local.at(2, 2) = n.z; local.at(2, 3) = o.z + n.z * 0.002f;
+        screenCanvas[sIdx] = canvasCount;
         beginCanvas(viewProjInterior * carBody * local, true, true);
         float w = (float)sc.canvasW, h = (float)sc.canvasH;
         switch (sIdx) {
@@ -823,8 +828,8 @@ void Scene::drawConsole(const Game& g, float w, float h) {
         {"WAIL", car.siren == SIREN_WAIL, RGBA(235, 160, 40)},
         {"YELP", car.siren == SIREN_YELP, RGBA(235, 160, 40)},
         {"HORN", car.horn, RGBA(220, 220, 220)},
-        {"ALLEY", false, RGBA(220, 220, 220)},
-        {"PA", false, RGBA(220, 220, 220)},
+        {"STOP", g.stopStage != STOP_NONE, RGBA(80, 150, 240)},   // pull over the car ahead (L1)
+        {"RADIO", g.menu.id == MENU_RADIO, RGBA(80, 150, 240)},   // radio menu (Select)
     };
     float bw = (w - 16) / 3.0f, bh = (h - 14) / 2.0f;
     for (int i = 0; i < 6; ++i) {
@@ -836,8 +841,45 @@ void Scene::drawConsole(const Game& g, float w, float h) {
     }
 }
 
+int Scene::consoleButtonAt(float w, float h, float x, float y) {
+    float bw = (w - 16) / 3.0f, bh = (h - 14) / 2.0f;
+    for (int i = 0; i < 6; ++i) {
+        float bx = 4 + (i % 3) * (bw + 4), by = 4 + (i / 3) * (bh + 6);
+        if (x >= bx - 2 && x <= bx + bw + 2 && y >= by - 3 && y <= by + bh + 3) return i;
+    }
+    return -1;
+}
+
+int Scene::menuItemAt(const Game& g, float hx, float hy) const {
+    const Menu& m = g.menu;
+    if (m.id == MENU_NONE) return -1;
+    for (int i = 0; i < m.count; ++i) {
+        float x0, x1, y0, y1;
+        if (m.id == MENU_PAUSE) { x0 = 110; x1 = 1180; y0 = 140 + 130 + i * 36; y1 = y0 + 34; }
+        else { float y = 600 - m.count * 27.0f; x0 = 790; x1 = 1280; y0 = y + i * 27; y1 = y0 + 27; }
+        if (hx >= x0 && hx <= x1 && hy >= y0 && hy < y1) return i;
+    }
+    return -1;
+}
+
+bool Scene::canvasPoint(int ci, float sx, float sy, float* u, float* v) const {
+    if (ci < 0 || ci >= canvasCount) return false;
+    const Mat4& M = canvases[ci].mvp;
+    float x = sx * 2.0f - 1.0f, y = 1.0f - sy * 2.0f;
+    // Solve M * (u, v, 0, 1) = (x * w, y * w, ., w) for u, v
+    float a = M.at(0, 0) - x * M.at(3, 0), b = M.at(0, 1) - x * M.at(3, 1), c = x * M.at(3, 3) - M.at(0, 3);
+    float d = M.at(1, 0) - y * M.at(3, 0), e = M.at(1, 1) - y * M.at(3, 1), f = y * M.at(3, 3) - M.at(1, 3);
+    float det = a * e - b * d;
+    if (absf(det) < 1e-12f) return false;
+    *u = (c * e - b * f) / det;
+    *v = (a * f - c * d) / det;
+    float w = M.at(3, 0) * *u + M.at(3, 1) * *v + M.at(3, 3);
+    return w > 0.0f;
+}
+
 // ================================================================== flat overlay (minimal)
 void Scene::drawOverlay(const Game& g) {
+    overlayCanvas = canvasCount;
     Mat4 ortho;
     ortho.at(0, 0) = 2.0f / HUD_W; ortho.at(0, 3) = -1.0f;
     ortho.at(1, 1) = -2.0f / HUD_H; ortho.at(1, 3) = 1.0f;

@@ -1,0 +1,55 @@
+#---------------------------------------------------------------------------------
+# Poly Police - PS Vita edition (vitasdk + vitaGL).
+#   make -f Makefile.vita        -> polypolice.vpk
+# Needs vitasdk with vitaGL, vitashark, mathneon and SceShaccCgExt installed.
+# The Cg shaders are compiled on the Vita at startup, which needs libshacccg.suprx
+# (extract it once with ShaRKF00D; it goes to ur0:data/libshacccg.suprx).
+#---------------------------------------------------------------------------------
+TITLE    := Poly Police
+TITLEID  := PPOL00027
+TARGET   := polypolice
+
+SOURCES  := source/game source/render source/platform/vita
+CPPFILES := $(foreach dir,$(SOURCES),$(wildcard $(dir)/*.cpp))
+OBJS     := $(patsubst %.cpp,build-vita/%.o,$(CPPFILES))
+
+PREFIX   := arm-vita-eabi
+CXX      := $(PREFIX)-g++
+CXXFLAGS := -O2 -g -Wl,-q -mtune=cortex-a9 -mfpu=neon -ffast-math -fno-exceptions -fno-rtti -std=gnu++11 -Isource -Wall
+
+LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
+        -lSceCommonDialog_stub -lSceGxm_stub -lSceDisplay_stub -lSceAppMgr_stub -lSceSysmodule_stub \
+        -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lScePower_stub -lSceRtc_stub -lSceIofilemgr_stub \
+        -lstdc++ -lc -lm
+
+MUSIC := $(wildcard pkgfiles/USRDIR/music/*.adp)
+VPKFILES := -a shaders/vita/world_v.cg=shaders/world_v.cg -a shaders/vita/world_f.cg=shaders/world_f.cg \
+            -a shaders/vita/hud_v.cg=shaders/hud_v.cg -a shaders/vita/hud_f.cg=shaders/hud_f.cg \
+            -a data/sounds.bin=data/sounds.bin \
+            $(foreach f,$(MUSIC),-a $(f)=music/$(notdir $(f))) \
+            -a vita/sce_sys/icon0.png=sce_sys/icon0.png \
+            -a vita/sce_sys/livearea/contents/bg.png=sce_sys/livearea/contents/bg.png \
+            -a vita/sce_sys/livearea/contents/startup.png=sce_sys/livearea/contents/startup.png \
+            -a vita/sce_sys/livearea/contents/template.xml=sce_sys/livearea/contents/template.xml
+
+all: $(TARGET).vpk
+
+$(TARGET).vpk: eboot.bin
+	vita-mksfoex -s TITLE_ID=$(TITLEID) -d ATTRIBUTE2=12 "$(TITLE)" param.sfo
+	vita-pack-vpk -s param.sfo -b eboot.bin $(VPKFILES) $@
+
+eboot.bin: $(TARGET).velf
+	vita-make-fself -c -s $< $@
+
+$(TARGET).velf: $(TARGET).elf
+	vita-elf-create $< $@
+
+$(TARGET).elf: $(OBJS)
+	$(CXX) $(CXXFLAGS) $^ $(LIBS) -o $@
+
+build-vita/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -rf build-vita $(TARGET).elf $(TARGET).velf eboot.bin param.sfo $(TARGET).vpk

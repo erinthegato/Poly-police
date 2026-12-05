@@ -79,6 +79,7 @@ void Game::updateCad() {
     }
     if (!cadOpen) return;
     inputEaten = true;
+    if (cur.cadTabPick >= 0 && cur.cadTabPick < CAD_TABS) cadTab = cur.cadTabPick;
     if (pressed(&Input::circle)) { cadOpen = false; return; }
     if (pressed(&Input::right)) cadTab = (cadTab + 1) % CAD_TABS;
     if (pressed(&Input::left)) cadTab = (cadTab + CAD_TABS - 1) % CAD_TABS;

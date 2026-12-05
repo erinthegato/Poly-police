@@ -16,8 +16,16 @@ struct Input {
     bool l1, r1, l3, r3;
     bool up, down, left, right;
     bool start, select;
+    // Touchscreen events (Vita): last for one frame, applied by the first step only
+    int menuPick;       // choose this menu line (-1 = none)
+    int cadTabPick;     // switch the CAD to this tab (-1 = none)
+    int sirenPick;      // SIREN_WAIL / SIREN_YELP pressed on the controller (-1 = none)
+    bool waypointSet;   // a route was tapped on the GPS
+    bool glance;        // touch: the driver looks down at the laptop and light controller
+    Vec2 waypointPos;
     Input() { clear(); }
     void clear();
+    void clearTouchEvents() { menuPick = cadTabPick = sirenPick = -1; waypointSet = false; }
 };
 
 // ---------------------------------------------------------------- people

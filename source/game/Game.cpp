@@ -9,6 +9,9 @@ void Input::clear() {
     cross = circle = square = triangle = false;
     l1 = r1 = l3 = r3 = false;
     up = down = left = right = start = select = false;
+    clearTouchEvents();
+    waypointPos = Vec2(0, 0);
+    glance = false;
 }
 
 const char* modelName(int model) { return vehicleSpec(model).name; }
@@ -121,11 +124,12 @@ void Game::update(const Input& in, float dt) {
     if (dt > 0.1f) dt = 0.1f;  // avoid a huge jump after a hitch
     accumulator += dt + 1e-6f;   // tiny bias so a 1/60 s frame always runs one step
     bool first = true;
+    Input frameIn = in;
     while (accumulator >= STEP) {
         // Button presses are only seen by the first step of a frame.
-        cur = in;
+        cur = frameIn;
         step(STEP);
-        if (first) { prevInput = in; first = false; }
+        if (first) { prevInput = in; first = false; frameIn.clearTouchEvents(); }
         accumulator -= STEP;
     }
     // If no step ran this frame, keep the old previous-input so a new button press
@@ -144,6 +148,13 @@ void Game::step(float dt) {
         return;  // world is frozen while paused
     }
     if (pressed(&Input::start) && menu.id == MENU_NONE) { openPauseMenu(); return; }
+    if (cur.waypointSet) {   // touch: route tapped on the GPS
+        hasWaypoint = true;
+        waypoint = cur.waypointPos;
+        char where[64];
+        world.describeLocation(waypoint, where, sizeof(where));
+        notice(0, "GPS: route to %s.", where);
+    }
 
     if (menu.id != MENU_NONE) handleMenu();
     else if (pressed(&Input::select)) { cadOpen = false; openRadioMenu(); }
@@ -212,6 +223,10 @@ void Game::updatePlayerInCar(float dt) {
     p.heading = car.heading;
 
     if (isPoliceModel(car.model) && !menuOpen) {
+        if (cur.sirenPick > 0) {   // touch: the WAIL / YELP buttons on the controller
+            car.siren = car.siren == cur.sirenPick ? SIREN_OFF : cur.sirenPick;
+            if (car.siren != SIREN_OFF) car.lightsOn = true;
+        }
         if (pressed(&Input::circle)) {
             car.lightsOn = !car.lightsOn;
             if (!car.lightsOn) car.siren = SIREN_OFF;
@@ -335,6 +350,7 @@ void Game::updateCamera(float dt) {
         // Look around the cabin; the head drifts back to the road when the stick is released.
         float wantOrbit = rx * 1.9f, wantPitch = -ry * 0.55f;
         if (cadOpen) { wantOrbit = 0.78f; wantPitch = -0.34f; }   // lean over to read the laptop
+        else if (cur.glance) { wantOrbit = 0.70f; wantPitch = -0.48f; }   // touch: look down at the controls
         camOrbit = lerpf(camOrbit, wantOrbit, minf(1.0f, dt * 5.0f));
         camPitch = lerpf(camPitch, wantPitch, minf(1.0f, dt * 5.0f));
         // Body frame includes suspension roll/pitch, so the view leans with the car (GTA IV feel).
