@@ -778,6 +778,104 @@ static void testInteriors() {
     CHECK(G->peds[p2].state == PED_STAFF && (G->jailPed[0] == p2 || G->jailPed[1] == p2), "leaving the building: the desk lodges them");
 }
 
+// Beyond the front desk: interviews, roll call with a BOLO, the lot, prisoners finding their way
+static void testPrecinctExtras() {
+    printf("[precinct: interviews, roll call, lot]\n");
+    startFresh(77);
+    const World& w = G->world;
+    const Interior& pr = w.interiors[w.precinctInterior];
+    Ped& me = G->peds[G->playerPed];
+    G->partnerOn = false;
+
+    // A prisoner who walks out of the locker room behind you, around the partition
+    int pc = G->spawnPed(pr.toWorld(3.0f, 12.0f), 0.0f, 0.0f);
+    G->peds[pc].state = PED_CUFFED; G->peds[pc].arrestJustified = true;
+    G->custodyPed = pc;
+    me.pos = pr.toWorld(4.0f, 11.0f);
+    run(0.5f);
+    walkToward(pr.toWorld(7.0f, 10.9f), 4.0f);
+    walkToward(pr.toWorld(9.0f, 10.9f), 4.0f);
+    walkToward(pr.toWorld(9.0f, 15.5f), 5.0f);
+    run(2.5f);
+    float gap = (G->peds[pc].pos - me.pos).len();
+    Vec2 rel = G->peds[pc].pos - pr.corner;
+    printf("  cuffed prisoner %.1f m behind, at u %.1f d %.1f\n", gap, rel.dot(pr.across), rel.dot(pr.inward));
+    CHECK(gap < 2.6f && rel.dot(pr.across) > 8.0f, "a cuffed prisoner follows you out through the door, not into the wall");
+    G->peds[pc].active = false; G->custodyPed = -1;
+
+    // Interview: a jailed prisoner caught with a gun gives up the seller
+    int pz = G->spawnPed(pr.toWorld(w.cells[0].benchU - 0.3f, w.cells[0].benchD), 0.0f, 0.0f);
+    Ped& z = G->peds[pz];
+    z.profile.contraband = ITEM_GUN; z.profile.attitude = ATT_NERVOUS;
+    z.interview = 4 | 8;   // they know something
+    G->lodgePrisoner(pz, false);
+    me.pos = pr.toWorld(w.interviewU, w.interviewD);
+    G->camYaw = dirHeading(pr.inward);
+    run(0.3f);
+    printf("  prompt: %s\n", G->prompt);
+    CHECK(strstr(G->prompt, "interview") != 0, "the interview table offers to bring a prisoner in");
+    tap(&Input::cross);
+    CHECK(G->menu.id == MENU_INTERVIEW && G->interviewPed == pz, "the interview starts");
+    Vec2 zr = z.pos - pr.corner;
+    CHECK(zr.dot(pr.inward) > w.interviewD + 1.0f, "the prisoner sits across the table");
+    int score = G->score;
+    G->calloutState = CO_IDLE;
+    G->interviewAction(ACT_IV_CHARGE);
+    printf("  %s\n", G->subtitle);
+    for (int k = 0; k < 6 && G->interviewPed >= 0; ++k) G->interviewAction(ACT_IV_DEAL);
+    printf("  %s\n", G->subtitle);
+    CHECK(G->score == score + 25 && G->calloutState == CO_OFFERED, "a deal gets a lead that turns into a call");
+    printf("  call type %d (%s)\n", G->calloutType, G->callNarrative[0]);
+    CHECK(G->interviewPed < 0 && (z.interview & 2) && (z.pos - pr.toWorld(w.cells[0].benchU, w.cells[0].benchD)).len() < 0.8f,
+          "afterwards they go back to the cell, and can't be interviewed twice");
+    G->calloutState = CO_IDLE;
+
+    // Roll call: the lieutenant gives the sector and a BOLO; the car turns up; stopping it pays
+    G->briefingStage = 0;
+    me.pos = pr.toWorld(w.podiumU, w.podiumD + 2.0f);
+    run(14.0f);
+    printf("  %s\n", G->subtitle);
+    CHECK(G->briefingStage == 4 && G->boloActive && G->boloPlate[0], "roll call gives a BOLO");
+    G->boloTimer = 0.0f;
+    run(0.5f);
+    CHECK(G->boloCar >= 0 && !strcmp(G->vehicles[G->boloCar].plate, G->boloPlate) &&
+          G->peds[G->vehicles[G->boloCar].driver].profile.warrant == WARRANT_FELONY, "the BOLO car shows up with a wanted driver");
+    score = G->score;
+    G->beginTrafficStop(G->boloCar);
+    CHECK(G->score == score + 50 && !G->boloActive, "stopping the BOLO car pays a bonus");
+    G->stopVehicle = G->stopPed = -1; G->stopStage = STOP_NONE;
+
+    // The lot: two cruisers in their bays; the utility needs a promotion; signing a car out
+    const World::Lot& L = w.lot;
+    me.pos = Vec2((L.x0 + L.x1) * 0.5f, L.z0 - 6.0f);
+    run(1.0f);
+    CHECK(L.valid && G->lotCar[0] >= 0 && G->lotCar[1] >= 0 && G->vehicles[G->lotCar[1]].model == MODEL_POLICE_SUV, "cruisers wait in the lot");
+    int util = G->lotCar[1], sedan = G->lotCar[0], old = G->playerCar;
+    G->rank = 0;
+    me.pos = G->vehicles[util].driverDoorPos();
+    run(0.1f);
+    tap(&Input::triangle);
+    CHECK(!G->playerInCar(), "the utility is locked until Senior Officer");
+    me.pos = G->vehicles[sedan].driverDoorPos();
+    run(0.1f);
+    tap(&Input::triangle);
+    CHECK(G->playerInCar() && G->playerCar == sedan && G->playerCar != old && !strcmp(G->vehicles[sedan].plate, "HCPD-27"),
+          "signing out a cruiser makes it your patrol car");
+    // Paint bay
+    tap(&Input::triangle);
+    run(0.5f);
+    G->rank = 4;
+    Vehicle& car = G->vehicles[G->playerCar];
+    car.pos = L.paint; car.vel = Vec2(0, 0);
+    me.pos = L.paint + Vec2(2.6f, -2.5f);
+    run(0.2f);
+    printf("  prompt: %s\n", G->prompt);
+    int liv = G->livery;
+    tap(&Input::cross);
+    CHECK(G->livery != liv && car.color[0] != 0, "the paint bay repaints your car");
+    printf("  repainted: %s\n", Game::liveryName(G->livery));
+}
+
 static void testHaptics() {
     printf("[controller rumble]\n");
     startFresh(51);
@@ -1900,7 +1998,7 @@ static void testBridgeTraffic() {
 
 int main(int argc, char** argv) {
     // "pc_tests interiors" runs just one group while working on it
-    if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
+    if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); testPrecinctExtras(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     testStartAndDrive();
     testHandlingAndCrash();
     testTrafficSoak();
@@ -1920,6 +2018,7 @@ int main(int argc, char** argv) {
     testLosingTheSuspect();
     testVehicleRoster();
     testInteriors();
+    testPrecinctExtras();
     testHaptics();
     testSounds();
     testOpenWorld();

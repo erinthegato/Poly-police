@@ -9,6 +9,9 @@ Each take is split at its pauses into exactly that many clips (the longest gaps 
 levelled, and stored as 16 kHz mono IMA ADPCM. Speakers without a file are skipped; the game
 shows subtitles for any line it has no voice for.
 
+Or one file per line: assets/voices/lines/<LINE ID>.mp3 (for example DSP_PURSUIT.mp3). A
+per-line file wins over the speaker's take, so a few lines can be recorded on their own.
+
 Usage: python3 tools/make_voices.py [--check]   (needs ffmpeg and numpy)
 """
 import os, re, struct, subprocess, sys
@@ -38,6 +41,23 @@ def decode(path):
     raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", path, "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
                          check=True, capture_output=True).stdout
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+
+
+def trim(x):
+    """One line on its own: cut the silence off both ends and level it."""
+    win = int(0.02 * RATE)
+    frames = len(x) // win
+    if frames == 0:
+        return x
+    env = np.sqrt(np.mean(x[:frames * win].reshape(frames, win) ** 2, axis=1))
+    idx = np.where(env > max(0.01, float(np.max(env)) * 0.04))[0]
+    if len(idx) == 0:
+        return x
+    c = x[max(0, idx[0] * win - int(0.03 * RATE)):min(len(x), (idx[-1] + 1) * win + int(0.08 * RATE))].copy()
+    f = min(len(c) // 8, int(0.02 * RATE))
+    if f > 0:
+        c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
+    return c * (0.85 / max(1e-6, float(np.max(np.abs(c)))))
 
 
 def split(x, n):
@@ -121,16 +141,18 @@ def main():
         for spk, ls in by_speaker.items():
             print("%-13s %-14s %2d lines" % (spk, FILES[spk], len(ls)))
             for vid, text in ls:
-                print("    %-14s %s" % (vid, text))
+                print("    %-14s %s%s" % (vid, text, "   [file]" if os.path.exists(os.path.join(ROOT, "assets", "voices", "lines", vid + ".mp3")) else ""))
         return
     entries, data = [], bytearray()
     for spk, ls in by_speaker.items():
         path = os.path.join(ROOT, "assets", "voices", FILES[spk])
-        if not os.path.exists(path):
-            print("no %s: %s skipped" % (FILES[spk], spk))
-            continue
-        clips = split(decode(path), len(ls))
+        clips = split(decode(path), len(ls)) if os.path.exists(path) else [None] * len(ls)
         for (vid, text), c in zip(ls, clips):
+            single = os.path.join(ROOT, "assets", "voices", "lines", vid + ".mp3")
+            if os.path.exists(single):
+                c = trim(decode(single))
+            if c is None:
+                continue
             enc, blocks = adpcm(c)
             entries.append((vid, len(c), blocks, enc))
             print("  %-14s %4.1f s  %s" % (vid, len(c) / RATE, text))

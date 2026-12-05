@@ -52,6 +52,9 @@ enum PropKind {
     PROP_CELL_BARS,     // precinct: holding cell bars (the door is drawn separately, it moves)
     PROP_RANK_BOARD,    // precinct: the rank board on the lobby wall (flat)
     PROP_BOOKING,       // precinct: booking station (counter, camera, height chart)
+    PROP_INTERVIEW,     // precinct: interview table with two chairs (and the one-way mirror)
+    PROP_MUSTER,        // precinct: rows of roll-call chairs facing the podium
+    PROP_PODIUM,        // precinct: lectern with the sector map board behind it
     PROP_KIND_COUNT
 };
 struct Prop { uint8_t kind; bool solid; float u0, u1, d0, d1, h; };
@@ -67,7 +70,7 @@ struct Interior {
     float doorU;            // door center (meters along 'across')
     float doorHalf;         // half the door opening width
     char name[28];
-    static const int MAX_PROPS = 24;
+    static const int MAX_PROPS = 30;
     Prop props[MAX_PROPS];
     int propCount;
     Vec2 staffPos[3];       // where the people working here stand (or sit)
@@ -186,7 +189,8 @@ public:
     // Returns true if there was a hit; 'normal' receives the push direction.
     bool collideCircle(Vec2& pos, float radius, Vec2* normal) const;
     // Returns true if the straight line from a to b is blocked by a building.
-    bool lineBlocked(const Vec2& a, const Vec2& b) const;
+    bool lineBlocked(const Vec2& a, const Vec2& b, bool low = false) const;   // low: count furniture too
+    bool walkBlocked(const Vec2& a, const Vec2& b, float pad) const;
 
     // The room a point is in (-1 = outdoors or inside a solid building).
     int interiorAt(const Vec2& p) const;
@@ -234,6 +238,11 @@ public:
     HoldingCell cells[CELLS];
     float deskU, deskD;          // where the officer stands to talk to the desk sergeant
     float rankBoardU, rankBoardD, lockerU, lockerD;
+    float interviewU, interviewD;   // the officer's chair at the interview table (prisoner sits across, +d)
+    float podiumU, podiumD;         // roll call: the lieutenant at the podium faces +d
+    // The precinct lot beside the station house: fenced, gate on the street, two cruiser bays
+    // and a paint bay. Cars face the gate (north, -z).
+    struct Lot { float x0, z0, x1, z1, gate0, gate1; Vec2 bay[2]; Vec2 paint; float heading; bool valid; } lot;
     Solid solids[MAX_SOLIDS];    // everything that blocks movement and sight
     int solidCount;
     int buildingInterior[MAX_BUILDINGS];   // room inside each building, or -1

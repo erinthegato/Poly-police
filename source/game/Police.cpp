@@ -57,6 +57,12 @@ void Game::beginTrafficStop(int v) {
         addCadLog(0, "#%d Traffic stop %s, %s", incidentNumber, car.plate, where);
     }
     notice(1, "Dispatch: Copy, Unit 27 on a traffic stop. %s %s, plate %s.", col, modelName(car.model), car.plate);
+    if (boloActive && v == boloCar) {
+        boloActive = false;
+        score += 50;
+        notice(2, "Dispatch: 27, that's the BOLO vehicle! Driver is wanted for %s. Use caution. +50", boloReason);
+        addCadLog(2, "BOLO vehicle stopped, plate %s", car.plate);
+    }
     if (pr.clocked > SPEED_LIMIT + 1.0f)
         notice(0, "Radar: %d mph in a 25 zone.", (int)(pr.clocked * MPH + 0.5f));
     snprintf(objective, sizeof(objective), "Wait for the vehicle to pull over.");
@@ -498,7 +504,19 @@ void Game::bookSuspect() {
     voiceRadio(VO_DSP_BOOKED);
     hasWaypoint = false;
     if (lockupPed >= 0 && peds[lockupPed].state == PED_PRISONER) {
-        say("Desk Sgt.: \"Okay, they're on the blotter. Put 'em in cell %c, back on the right.\"", 'A' + lockupCell);
+        // The desk sergeant reads the charge off your paperwork (and knows who outranks whom)
+        const Profile& pr = peds[lockupPed].profile;
+        const char* who = rank >= 2 ? (rank >= 3 ? "Sir" : "Sarge") : "Officer";
+        const char* what;
+        if (pr.contraband == ITEM_GUN && pr.searched) what = "A gun collar. Lab's gonna want that weapon tonight.";
+        else if (pr.warrant == WARRANT_FELONY) what = "Felony warrant, huh? Detectives have been looking for this one.";
+        else if (pr.bac >= 0.08f) what = "DUI. They can sleep it off in here.";
+        else if (pr.contraband == ITEM_DRUGS && pr.searched) what = "Narcotics. I'll call the lab for the evidence.";
+        else if (pr.contraband == ITEM_STOLEN_GOODS) what = "Stolen property. Somebody's gonna be glad to get that back.";
+        else if (peds[lockupPed].resisted) what = "Fought you, did they? Write it all up.";
+        else if (pr.warrant == WARRANT_MISDEMEANOR) what = "Bench warrant. Judge sees them in the morning.";
+        else what = "Okay, they're on the blotter.";
+        say("Desk Sgt.: \"%s %s Cell %c, back on the right.\"", who, what, 'A' + lockupCell);
         snprintf(objective, sizeof(objective), "Walk your prisoner to holding cell %c (through the back, on the right).", 'A' + lockupCell);
     } else
     snprintf(objective, sizeof(objective), "Patrol the streets. Watch for speeders and wait for calls.");
@@ -711,6 +729,7 @@ void Game::handleMenu() {
 }
 
 void Game::doAction(int action) {
+    if (action >= ACT_IV_CHARGE && action <= ACT_IV_END) { interviewAction(action); return; }
     int stopMenu = menu.id == MENU_STOP;
     Ped* s = stopPed >= 0 ? &peds[stopPed] : 0;
     switch (action) {

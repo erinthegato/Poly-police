@@ -237,7 +237,9 @@ void Game::updatePeds(float dt) {
             const Ped& lead = (p.escortedBy > 0 && peds[p.escortedBy - 1].active) ? peds[p.escortedBy - 1] : player;
             Vec2 spot = lead.pos - headingDir(lead.heading) * 1.0f + headingDir(lead.heading).right() * 0.4f;
             spot = levelRoute(p, spot, lead.underground);   // down or up the subway stairs after them
-            Vec2 to = routeVia(p.pos, spot) - p.pos;
+            Vec2 goal = routeVia(p.pos, spot);
+            if (p.escortedBy == 0 && p.underground == lead.underground) goal = followVia(p.pos, goal);   // around desks and walls
+            Vec2 to = goal - p.pos;
             float d = to.len();
             float speed = d > 0.4f ? minf(6.0f, d * 2.5f) : 0.0f;
             movePed(p, to.normalized(), speed, dt);
@@ -710,7 +712,10 @@ void Game::updateAmbientPed(int i, float dt) {
         break;
     }
     case PED_PARTNER: {
-        Vec2 d = p.target - p.pos;
+        Vec2 goal = p.target;
+        // Following the officer on foot: take the way they took around obstacles
+        if (!p.underground && (p.target - peds[playerPed].pos).len() < 4.0f && (p.target - p.pos).len() > 1.0f) goal = followVia(p.pos, p.target);
+        Vec2 d = goal - p.pos;
         if (d.len() > 0.5f) movePed(p, d.normalized(), p.walkSpeed, dt);
         else {
             movePed(p, Vec2(0, 0), 0.0f, dt);

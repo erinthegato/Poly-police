@@ -511,6 +511,26 @@ int main(int argc, char** argv) {
                 Vec2 d0 = r.toWorld(w.deskU - 3.5f, 1.5f), d1 = r.toWorld(w.deskU, 7.5f);
                 look(Vec3(d0.x, 1.7f, d0.z), Vec3(d1.x, 1.6f, d1.z));
                 shot(dir, "49_sergeants_desk");
+                // Interview room, roll call
+                Vec2 i0 = r.toWorld(w.interviewU + 1.6f, w.interviewD - 0.6f), i1 = r.toWorld(w.interviewU - 0.3f, w.interviewD + 2.0f);
+                look(Vec3(i0.x, 1.65f, i0.z), Vec3(i1.x, 0.9f, i1.z));
+                shot(dir, "50_interview_room");
+                me.pos = r.toWorld(w.podiumU, w.podiumD + 5.0f);
+                for (int f = 0; f < 60; ++f) game.update(in, 1.0f / 60.0f);
+                Vec2 m0 = r.toWorld(w.podiumU + 4.5f, w.podiumD + 4.4f), m1 = r.toWorld(w.podiumU - 0.5f, w.podiumD);
+                look(Vec3(m0.x, 1.7f, m0.z), Vec3(m1.x, 1.5f, m1.z));
+                shot(dir, "51_roll_call");
+                // Outside: the front with its lobby windows, and the lot next door
+                const World::Lot& L = w.lot;
+                me.pos = Vec2((L.x0 + L.x1) * 0.5f, L.z0 - 5.0f);
+                for (int f = 0; f < 60; ++f) game.update(in, 1.0f / 60.0f);
+                me.pos = Vec2(L.x1 + 40.0f, L.z0 - 30.0f);
+                Vec2 f0 = r.toWorld(r.doorU - 16.0f, -14.0f), f1 = r.toWorld(r.doorU - 2.0f, 0.0f);
+                look(Vec3(f0.x, 1.7f, f0.z), Vec3(f1.x, 3.0f, f1.z));
+                shot(dir, "52_precinct_front");
+                Vec3 g0(L.gate1 + 2.0f, 2.2f, L.z0 - 6.0f), g1((L.x0 + L.x1) * 0.5f - 2.0f, 1.0f, L.z1 - 6.0f);
+                look(g0, g1);
+                shot(dir, "53_precinct_lot");
             }
             if (r.type == INT_DELI) {
                 Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);

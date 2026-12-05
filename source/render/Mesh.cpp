@@ -862,6 +862,43 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
             b.color(60, 255, 100, MAT_GLOW);
             b.sphere(Vec3(cx + s * 2.8f, 2.75f, mn.z - 0.5f), 0.28f, 8, 5, 1.0f);
         }
+        // Tall lobby windows either side of the door (blinds drawn, the lobby lights glowing through)
+        for (int sd = -1; sd <= 1; sd += 2)
+            for (int k = 0; k < 4; ++k) {
+                float wx = cx + sd * (4.0f + k * 2.4f), x0 = wx - 0.7f, x1 = wx + 0.7f;
+                b.colorf(0.62f, 0.59f, 0.53f);
+                b.box(Vec3(x0 - 0.18f, 0.75f, mn.z - 0.12f), Vec3(x1 + 0.18f, 0.9f, mn.z), true);    // sill
+                b.box(Vec3(x0 - 0.18f, 3.1f, mn.z - 0.12f), Vec3(x1 + 0.18f, 3.3f, mn.z), true);     // lintel
+                b.color(225, 200, 150, MAT_GLOW);
+                b.quad(Vec3(x1, 0.9f, mn.z - 0.03f), Vec3(x0, 0.9f, mn.z - 0.03f), Vec3(x0, 3.1f, mn.z - 0.03f), Vec3(x1, 3.1f, mn.z - 0.03f));
+                b.color(120, 108, 90);
+                for (float yy = 1.0f; yy < 3.05f; yy += 0.12f)
+                    b.quad(Vec3(x1, yy, mn.z - 0.035f), Vec3(x0, yy, mn.z - 0.035f), Vec3(x0, yy + 0.025f, mn.z - 0.035f), Vec3(x1, yy + 0.025f, mn.z - 0.035f));
+                b.color(30, 32, 34);
+                b.box(Vec3(wx - 0.03f, 0.9f, mn.z - 0.06f), Vec3(wx + 0.03f, 3.1f, mn.z - 0.02f), false);
+                b.box(Vec3(x0, 2.2f, mn.z - 0.06f), Vec3(x1, 2.26f, mn.z - 0.02f), false);
+                b.box(Vec3(x0 - 0.04f, 0.9f, mn.z - 0.06f), Vec3(x0, 3.1f, mn.z - 0.02f), false);
+                b.box(Vec3(x1, 0.9f, mn.z - 0.06f), Vec3(x1 + 0.04f, 3.1f, mn.z - 0.02f), false);
+            }
+        // The side facing the lot: the roll-call room's lit windows, then the cell block's
+        // small barred windows high up
+        for (int k = 0; k < 6; ++k) {
+            float wz = mn.z + 5.0f + k * 3.2f;
+            bool cells = k >= 3;
+            float y0 = cells ? 2.3f : 1.0f, y1 = cells ? 3.0f : 3.0f, hw = cells ? 0.5f : 0.75f;
+            b.colorf(0.62f, 0.59f, 0.53f);
+            b.box(Vec3(mn.x - 0.12f, y0 - 0.15f, wz - hw - 0.15f), Vec3(mn.x, y0, wz + hw + 0.15f), true);
+            if (cells) b.color(150, 150, 140, MAT_GLOW); else b.color(235, 215, 165, MAT_GLOW);
+            b.quad(Vec3(mn.x - 0.03f, y0, wz - hw), Vec3(mn.x - 0.03f, y0, wz + hw), Vec3(mn.x - 0.03f, y1, wz + hw), Vec3(mn.x - 0.03f, y1, wz - hw));
+            b.color(28, 30, 32, MAT_CHROME);
+            if (cells) {
+                for (float z = wz - hw + 0.1f; z < wz + hw; z += 0.14f) b.cylinder(Vec3(mn.x - 0.08f, y0, z), 0.015f, y1 - y0, 4, false);
+                b.box(Vec3(mn.x - 0.1f, y0 + (y1 - y0) * 0.5f, wz - hw), Vec3(mn.x - 0.06f, y0 + (y1 - y0) * 0.5f + 0.04f, wz + hw), false);
+            } else {
+                b.box(Vec3(mn.x - 0.06f, y0, wz - 0.03f), Vec3(mn.x - 0.02f, y1, wz + 0.03f), false);
+                b.box(Vec3(mn.x - 0.06f, 2.2f, wz - hw), Vec3(mn.x - 0.02f, 2.26f, wz + hw), false);
+            }
+        }
         b.color(30, 60, 150);
         b.box(Vec3(cx - 7.0f, 4.0f, mn.z - 0.25f), Vec3(cx + 7.0f, 5.2f, mn.z), false);
         b.color(235, 235, 240, MAT_GLOW);
@@ -1836,11 +1873,104 @@ static void buildOutskirts(MeshBuilder& b, const World& w) {
 }
 
 // Everything in one chunk at full detail.
+
+// The precinct lot: asphalt with painted bays, chain-link fence with a rolling gate (open),
+// a "POLICE VEHICLES ONLY" sign, flood lights on poles and a paint bay with a canopy.
+static void buildPrecinctLot(MeshBuilder& b, const World& w) {
+    const World::Lot& L = w.lot;
+    const float y = 0.155f, H = 2.4f;
+    b.color(70, 70, 74, MAT_ASPHALT);
+    b.quad(Vec3(L.x0, y, L.z1), Vec3(L.x1, y, L.z1), Vec3(L.x1, y, L.z0), Vec3(L.x0, y, L.z0));
+    // Bay lines and a hatched no-parking box at the gate
+    b.color(225, 222, 205);
+    for (int k = 0; k < 3; ++k) {
+        float x = L.bay[0].x - 2.25f + k * 4.5f;
+        b.quad(Vec3(x - 0.06f, y + 0.004f, L.z1 - 0.4f), Vec3(x + 0.06f, y + 0.004f, L.z1 - 0.4f),
+               Vec3(x + 0.06f, y + 0.004f, L.z1 - 6.0f), Vec3(x - 0.06f, y + 0.004f, L.z1 - 6.0f));
+    }
+    b.color(230, 190, 40);
+    for (int k = 0; k < 8; ++k) {
+        float x = L.gate0 + k * 1.0f;
+        b.quad(Vec3(x, y + 0.004f, L.z0 + 3.0f), Vec3(x + 0.25f, y + 0.004f, L.z0 + 3.0f),
+               Vec3(x + 0.85f, y + 0.004f, L.z0 + 0.3f), Vec3(x + 0.6f, y + 0.004f, L.z0 + 0.3f));
+    }
+    // Fence: posts every 2.5 m, top and bottom rails, wires; open at the gate
+    struct Side { Vec2 a, c; } sides[5] = {
+        {Vec2(L.x0, L.z0), Vec2(L.gate0, L.z0)}, {Vec2(L.gate1, L.z0), Vec2(L.x1, L.z0)},
+        {Vec2(L.x1, L.z0), Vec2(L.x1, L.z1)}, {Vec2(L.x1, L.z1), Vec2(L.x0, L.z1)}, {Vec2(L.x0, L.z1), Vec2(L.x0, L.z0)}};
+    for (int k = 0; k < 5; ++k) {
+        Vec2 a = sides[k].a, c = sides[k].c, dir = (c - a).normalized();
+        float len = (c - a).len();
+        b.color(120, 124, 126, MAT_CHROME);
+        int posts = (int)(len / 2.5f) + 1;
+        for (int i = 0; i <= posts; ++i) {
+            Vec2 p = a + dir * minf(len, i * 2.5f);
+            b.cylinder(Vec3(p.x, y, p.z), 0.04f, H, 6);
+        }
+        b.beam(Vec3(a.x, y + H - 0.05f, a.z), Vec3(c.x, y + H - 0.05f, c.z), 0.045f);
+        b.beam(Vec3(a.x, y + 0.08f, a.z), Vec3(c.x, y + 0.08f, c.z), 0.03f);
+        b.color(105, 110, 112);
+        for (float t = 0.12f; t < len; t += 0.16f) {
+            Vec2 p = a + dir * t;
+            b.beam(Vec3(p.x, y + 0.08f, p.z), Vec3(p.x, y + H - 0.05f, p.z), 0.008f);
+        }
+        for (float h = 0.4f; h < H - 0.1f; h += 0.35f) b.beam(Vec3(a.x, y + h, a.z), Vec3(c.x, y + h, c.z), 0.008f);
+    }
+    // Rolling gate pushed open along the inside of the fence
+    b.color(110, 114, 116, MAT_CHROME);
+    b.box(Vec3(L.gate1 + 0.2f, y, L.z0 + 0.15f), Vec3(L.gate1 + 8.0f, y + 0.08f, L.z0 + 0.25f));
+    for (float x = L.gate1 + 0.3f; x < L.gate1 + 8.0f; x += 0.5f) b.box(Vec3(x, y, L.z0 + 0.16f), Vec3(x + 0.04f, y + H, L.z0 + 0.24f));
+    b.box(Vec3(L.gate1 + 0.2f, y + H - 0.1f, L.z0 + 0.15f), Vec3(L.gate1 + 8.0f, y + H, L.z0 + 0.25f));
+    // Sign on the fence by the gate, facing the street
+    b.color(245, 245, 240);
+    b.box(Vec3(L.gate0 - 3.2f, y + 1.3f, L.z0 - 0.06f), Vec3(L.gate0 - 0.2f, y + 2.1f, L.z0 - 0.02f));
+    b.color(20, 40, 110);
+    signText(b, Vec3(L.gate0 - 0.35f, y + 1.72f, L.z0 - 0.065f), Vec3(-1, 0, 0), 0.24f, "27 PCT");
+    b.color(190, 30, 30);
+    signText(b, Vec3(L.gate0 - 0.35f, y + 1.38f, L.z0 - 0.065f), Vec3(-1, 0, 0), 0.17f, "POLICE ONLY");
+    // Flood lights on two poles
+    for (int k = 0; k < 2; ++k) {
+        Vec3 base(k ? L.x1 - 0.5f : L.x0 + 0.5f, y, L.z1 - 0.5f);
+        b.color(90, 92, 96, MAT_CHROME);
+        b.cylinder(base, 0.07f, 6.5f, 6);
+        b.box(base + Vec3(-0.35f, 6.3f, -0.6f), base + Vec3(0.35f, 6.6f, -0.1f));
+        b.color(255, 240, 200, MAT_GLOW);
+        b.quad(base + Vec3(-0.3f, 6.29f, -0.55f), base + Vec3(0.3f, 6.29f, -0.55f), base + Vec3(0.3f, 6.29f, -0.15f), base + Vec3(-0.3f, 6.29f, -0.15f));
+    }
+    // Paint bay: a canopy on four posts, a tarp wall at the back, spray lamps
+    Vec2 c = L.paint;
+    b.color(130, 134, 138, MAT_CHROME);
+    for (int i = 0; i < 4; ++i) {
+        float px = c.x + ((i & 1) ? 3.0f : -3.0f), pz = c.z + ((i & 2) ? 4.5f : -4.5f);
+        b.cylinder(Vec3(px, y, pz), 0.06f, 3.6f, 6);
+    }
+    b.color(40, 60, 110);
+    b.box(Vec3(c.x - 3.2f, y + 3.6f, c.z - 4.7f), Vec3(c.x + 3.2f, y + 3.75f, c.z + 4.7f), true, true);
+    b.color(200, 196, 186);
+    b.box(Vec3(c.x - 3.0f, y, c.z + 4.4f), Vec3(c.x + 3.0f, y + 3.5f, c.z + 4.5f));
+    b.color(255, 250, 235, MAT_GLOW);
+    for (int i = 0; i < 2; ++i)
+        b.box(Vec3(c.x - 2.0f + i * 3.4f, y + 3.5f, c.z - 3.0f), Vec3(c.x - 1.4f + i * 3.4f, y + 3.58f, c.z + 3.0f), false, true);
+    b.color(60, 60, 64);   // paint cans and a compressor
+    b.box(Vec3(c.x + 2.2f, y, c.z + 3.4f), Vec3(c.x + 2.9f, y + 0.8f, c.z + 4.3f));
+    for (int i = 0; i < 3; ++i) {
+        static const uint8_t pc[3][3] = {{34, 44, 84}, {112, 115, 122}, {222, 212, 182}};
+        b.color(pc[i][0], pc[i][1], pc[i][2]);
+        b.cylinder(Vec3(c.x - 2.6f + i * 0.35f, y, c.z + 3.9f), 0.14f, 0.38f, 8);
+    }
+    // Floor marking in the paint bay
+    b.color(230, 190, 40);
+    b.quad(Vec3(c.x - 2.6f, y + 0.004f, c.z + 3.0f), Vec3(c.x + 2.6f, y + 0.004f, c.z + 3.0f),
+           Vec3(c.x + 2.6f, y + 0.004f, c.z + 2.85f), Vec3(c.x - 2.6f, y + 0.004f, c.z + 2.85f));
+}
+
 static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
     int c = s * World::AVENUES + a;
     buildChunkGround(b, world, a, s);
     for (int st = 0; st < world.stationCount; ++st)
         if (chunkIndexFor(world, Vec2(world.stations[st].x, world.stations[st].z0 + 4.0f)) == c) buildStation(b, world, st);
+    if (world.lot.valid && inChunk(world, Vec2((world.lot.x0 + world.lot.x1) * 0.5f, (world.lot.z0 + world.lot.z1) * 0.5f), c))
+        buildPrecinctLot(b, world);
     buildParkPiece(b, world, a, s, false);
     buildWaterfront(b, world, a, s, false);
     buildBridge(b, world, a, s, false, 1);

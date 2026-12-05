@@ -409,6 +409,19 @@ void World::furnish(Interior& r, Rng& rng) {
         }
         addProp(r, PROP_PARTITION, true, bu + 0.1f, W, mid - 0.1f, mid + 0.1f, r.height);
         addProp(r, PROP_BOOKING, true, bu - 3.6f, bu - 2.8f, D - 2.6f, D, 1.0f);
+        // Interview room at the back of the corridor (door in the middle of its front wall)
+        float i0 = dc - 2.5f, i1 = dc + 2.5f, id0 = D - 4.6f;
+        addProp(r, PROP_PARTITION, true, i0 - 0.2f, i0, id0, D, r.height);
+        addProp(r, PROP_PARTITION, true, i1, i1 + 0.2f, id0, D, r.height);
+        addProp(r, PROP_PARTITION, true, i0 - 0.2f, dc - 0.6f, id0 - 0.2f, id0, r.height);
+        addProp(r, PROP_PARTITION, true, dc + 0.6f, i1 + 0.2f, id0 - 0.2f, id0, r.height);
+        addProp(r, PROP_INTERVIEW, true, dc - 0.7f, dc + 0.7f, D - 2.6f, D - 1.8f, 0.76f);
+        interviewU = dc; interviewD = D - 3.2f;
+        // Roll call: chairs in two blocks with an aisle, the podium against the lobby's back wall
+        addProp(r, PROP_PODIUM, true, dc - 0.4f, dc + 0.4f, bw1 + 0.3f, bw1 + 0.8f, 1.15f);
+        addProp(r, PROP_MUSTER, true, dc - 3.6f, dc - 0.8f, bw1 + 2.2f, bw1 + 3.6f, 0.9f);
+        addProp(r, PROP_MUSTER, true, dc + 0.8f, dc + 3.6f, bw1 + 2.2f, bw1 + 3.6f, 0.9f);
+        podiumU = dc; podiumD = bw1 + 1.2f;
         deskU = dc; deskD = 5.2f;
         rankBoardU = 0.9f; rankBoardD = 6.8f;
         lockerU = 1.1f; lockerD = bw1 + 4.3f;
@@ -439,7 +452,14 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
         // Precinct: a wide, low building on the north half facing the street.
         float px0 = bx0 + 30.0f, px1 = bx0 + 90.0f;
         addBuilding(px0, bz0, px1, midZ - 2.0f, 16.0f, STYLE_PRECINCT, rng.next());
-        addBuilding(bx0, bz0, px0 - 1.0f, midZ, 28.0f, STYLE_BRICK, rng.next());
+        // The precinct lot where the brick building would be: two bays for cruisers and a paint bay
+        lot.x0 = bx0; lot.x1 = px0 - 1.0f; lot.z0 = bz0; lot.z1 = midZ;
+        lot.gate0 = lot.x0 + 9.0f; lot.gate1 = lot.x0 + 17.0f;
+        lot.heading = 0.0f;   // facing north, toward the gate
+        lot.bay[0] = Vec2(lot.x0 + 4.5f, lot.z1 - 6.0f);
+        lot.bay[1] = Vec2(lot.x0 + 9.0f, lot.z1 - 6.0f);
+        lot.paint = Vec2(lot.x1 - 6.0f, lot.z1 - 7.0f);
+        lot.valid = true;
         addBuilding(px1 + 1.0f, bz0, bx1, midZ, 34.0f, STYLE_CONCRETE, rng.next());
         addBuilding(bx0, midZ + 1.0f, bx1, bz1, 45.0f, STYLE_OFFICE, rng.next());
         precinctDrop = Vec2((px0 + px1) * 0.5f, streetZ(s) + CURB_OFFSET);
@@ -678,7 +698,7 @@ void World::buildWaterEdges() {
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
-    interiorCount = 0; precinctInterior = -1; solidCount = 0;
+    interiorCount = 0; precinctInterior = -1; solidCount = 0; lot.valid = false;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here (around Times Square / 6th Ave).
@@ -753,6 +773,15 @@ void World::generate(uint32_t seed) {
         }
     }
 
+    // The precinct lot's chain-link fence, open at the gate
+    if (lot.valid) {
+        const float t = 0.08f;
+        addSolid(lot.x0, lot.z0, lot.gate0, lot.z0 + t);
+        addSolid(lot.gate1, lot.z0, lot.x1, lot.z0 + t);
+        addSolid(lot.x0, lot.z1 - t, lot.x1, lot.z1);
+        addSolid(lot.x0, lot.z0, lot.x0 + t, lot.z1);
+        addSolid(lot.x1 - t, lot.z0, lot.x1, lot.z1);
+    }
     parkTreeCount = treeCount;
     // Street trees along the cross streets (not on the bridge, not in front of the precinct)
     for (int st = 0; st < STREETS; ++st)
@@ -1095,7 +1124,7 @@ static bool segmentHitsBox(const Vec2& a, const Vec2& b, float x0, float z0, flo
     return true;
 }
 
-bool World::lineBlocked(const Vec2& a, const Vec2& b) const {
+bool World::lineBlocked(const Vec2& a, const Vec2& b, bool low) const {
     if (!cellSolidStart) return false;
     // Walk the cells the segment passes through (grid traversal).
     int cx, cz, ex, ez;
@@ -1116,7 +1145,7 @@ bool World::lineBlocked(const Vec2& a, const Vec2& b) const {
             if (solidStamp[i] == stampCounter) continue;
             solidStamp[i] = stampCounter;
             const Solid& bd = solids[i];
-            if (bd.low) continue;   // waist-high furniture, walls and water don't block sight
+            if (bd.low && !low) continue;   // waist-high furniture, walls and water don't block sight
             if (segmentHitsBox(a, b, bd.minX, bd.minZ, bd.maxX, bd.maxZ)) return true;
         }
         if (cx == ex && cz == ez) break;
@@ -1125,4 +1154,12 @@ bool World::lineBlocked(const Vec2& a, const Vec2& b) const {
         if (cx < 0 || cz < 0 || cx >= cellsX || cz >= cellsZ) break;
     }
     return false;
+}
+
+// Can a person walk straight from a to b? Checks a corridor 'pad' wide either side, furniture included.
+bool World::walkBlocked(const Vec2& a, const Vec2& b, float pad) const {
+    Vec2 d = b - a;
+    if (d.len() < 0.01f) return false;
+    Vec2 n = d.normalized().right() * pad;
+    return lineBlocked(a, b, true) || lineBlocked(a + n, b + n, true) || lineBlocked(a - n, b - n, true);
 }

@@ -102,6 +102,7 @@ struct Ped {
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
     uint8_t pose;         // 0 standing, 1 seated
+    uint8_t interview;    // precinct interview: bit 0 asked about the arrest, 1 done, 2 decided if they know something, 3 they do
     float homeHeading;
     // Appearance (picked once, so a person always looks the same)
     uint8_t shirt[3], pants[3], skin[3], hair[3];
@@ -173,7 +174,7 @@ struct AiDriver {
 };
 
 // ---------------------------------------------------------------- UI
-enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE };
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW };
 
 enum MenuAction {
     ACT_NONE = 0,
@@ -182,7 +183,8 @@ enum MenuAction {
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
-    ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9
+    ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
+    ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -394,6 +396,31 @@ public:
     Vec2 precinctPoint(float u, float d) const;   // room coordinates of the precinct to world
     void lodgePrisoner(int ped, bool walkIn);     // walk into the cell (or be put there by the desk)
     void managePrecinct(float dt);
+    Vec2 followVia(const Vec2& from, const Vec2& goal) const;   // around furniture and walls along the officer's footsteps
+    // ---- Precinct extras (Precinct.cpp): interviews, roll call with a BOLO, the lot
+    int interviewPed;                       // prisoner across the interview table (-1 = none)
+    int pendingLead;                        // callout type a prisoner tipped us about, sent when we're free
+    void openInterview(int ped);
+    void interviewAction(int action);
+    void endInterview();
+    void giveLead(int calloutType, const char* tip);
+    int briefingStage;                      // 0 not yet this shift, 1..3 talking, 4 done
+    float briefingTimer;
+    int briefingPed;                        // the lieutenant at the podium
+    bool boloActive;
+    int boloCar, boloModel;
+    uint8_t boloColor[3];
+    char boloPlate[8];
+    char boloReason[24];
+    float boloTimer;
+    bool boloRadarSeen;
+    void manageBriefing(float dt);
+    void manageBolo(float dt);
+    int lotCar[2];                          // cruisers parked in the precinct lot (-1 = none)
+    int spawnParkedCruiser(int model, const Vec2& pos, float heading);
+    void manageLot(float dt);
+    void beginTrafficStop(int v);
+    bool isLotCar(int v) const { return v >= 0 && (v == lotCar[0] || v == lotCar[1]); }
     int playerInterior;                     // room the officer is standing in (-1 outdoors)
     bool frontOnRoad, rearOnRoad;           // for curb bumps under the player's car
 
@@ -461,6 +488,7 @@ public:
     static int rankPoints(int r);
     static int rankArrests(int r);
     static const char* liveryName(int l);
+    static void liveryColor(int l, uint8_t out[3]);
     static int liveryRank(int l);
     static int carRank(int c);
     static int carModel(int c);
@@ -535,7 +563,6 @@ private:
 
     // Police.cpp
     void updatePolice(float dt);
-    void beginTrafficStop(int v);
     void openStopMenu();
     void openRadioMenu();
     void openPauseMenu();

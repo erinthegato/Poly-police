@@ -50,6 +50,10 @@ int Game::rankPoints(int r) { return RANK_POINTS[clampi(r, 0, RANKS - 1)]; }
 int Game::rankArrests(int r) { return RANK_ARRESTS[clampi(r, 0, RANKS - 1)]; }
 const char* Game::liveryName(int l) { return LIVERY[clampi(l, 0, LIVERIES - 1)].name; }
 int Game::liveryRank(int l) { return LIVERY[clampi(l, 0, LIVERIES - 1)].rank; }
+void Game::liveryColor(int l, uint8_t out[3]) {
+    const auto& L = LIVERY[clampi(l, 0, LIVERIES - 1)];
+    out[0] = L.r; out[1] = L.g; out[2] = L.b;
+}
 int Game::carRank(int c) { return c == 1 ? 1 : 0; }
 int Game::carModel(int c) { return c == 1 ? MODEL_POLICE_SUV : MODEL_POLICE; }
 
@@ -100,6 +104,11 @@ void Game::init(uint32_t seed) {
     }
     for (int c = 0; c < World::CELLS; ++c) { jailPed[c] = -1; cellDoor[c] = 1.0f; }
     lockupPed = -1; lockupCell = 0; trailSeq = 0;
+    interviewPed = -1; pendingLead = 0;
+    briefingStage = 0; briefingTimer = 0.0f; briefingPed = -1;
+    boloActive = false; boloCar = -1; boloModel = 0; boloTimer = 0.0f; boloRadarSeen = false;
+    boloPlate[0] = boloReason[0] = 0;
+    lotCar[0] = lotCar[1] = -1;
     playerInterior = -1;
     frontOnRoad = rearOnRoad = true;
     haptics.reset();
@@ -246,6 +255,8 @@ void Game::startShift(int minutesOfDay) {
     timeOffsetMinutes += ahead;
     weather.wetness = weather.rain;   // nobody remembers yesterday's puddles
     voiceRadio(VO_DSP_SHIFT);
+    briefingStage = 0;          // a new roll call (and a new BOLO) every shift
+    boloActive = false;
     notice(1, "Dispatch: Unit 27, %s shift, %02d:00. Stay safe out there.", minutesOfDay >= 20 * 60 || minutesOfDay < 5 * 60 ? "night" : "day",
            minutesOfDay / 60);
 }
@@ -404,6 +415,14 @@ void Game::step(float dt) {
     manageTraffic(dt);
     manageAmbientPeds();
     manageInteriors(dt);
+    manageBolo(dt);
+    manageLot(dt);
+    if (pendingLead && calloutState == CO_IDLE) {
+        int t = pendingLead;
+        pendingLead = 0;
+        offerCallout(t);
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Tip from a prisoner at the 27th");
+    }
     managePatrols(dt);
     manageEmergencyUnits(dt);
     updatePartner(dt);
@@ -530,6 +549,24 @@ void Game::tryEnterOrExit() {
         if (best != playerCar && !isPoliceModel(vehicles[best].model)) {
             notice(0, "That's not your car, officer.");
             return;
+        }
+        if (isLotCar(best) && carRank(vehicles[best].model == MODEL_POLICE_SUV ? 1 : 0) > rank) {
+            notice(0, "Sergeant: \"The utility is for %ss and up, officer.\"", rankName(carRank(1)));
+            return;
+        }
+        if (isLotCar(best) && (vehicles[playerCar].rearPassenger >= 0 || vehicles[playerCar].rearPassenger2 >= 0)) {
+            notice(0, "Book the prisoner in your back seat first.");
+            return;
+        }
+        if (isLotCar(best)) {
+            // Signed out of the lot: this is your patrol car now (the old one goes back to the pool)
+            if (playerCar != best && vehicles[playerCar].active) strcpy(vehicles[playerCar].plate, "HCPD-33");
+            carChoice = vehicles[best].model == MODEL_POLICE_SUV ? 1 : 0;
+            strcpy(vehicles[best].plate, "HCPD-27");
+            if (lotCar[0] == best) lotCar[0] = -1;
+            if (lotCar[1] == best) lotCar[1] = -1;
+            saveRequested = true;
+            notice(2, "Signed out a %s from the lot.", carChoice ? "police utility" : "cruiser");
         }
         enterVehicleAsDriver(playerPed, best);
         playerCar = best;
@@ -1072,7 +1109,8 @@ bool Game::isInvolved(int v) const {
     return v == playerCar || v == stopVehicle || v == pursuitVehicle || v == calloutVehicle ||
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
-           ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE);
+           ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
+           (boloActive && v == boloCar);
 }
 
 void Game::manageTraffic(float dt) {

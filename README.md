@@ -106,6 +106,19 @@ names (they follow your footsteps) and the door slams shut behind them (+10). Le
 first and the desk puts them away for you. The **rank board** in the lobby (Cross) shows your
 rank with a gold star and what the next one takes; your **locker** (Cross) saves the career.
 
+More of the station house:
+- **Interview room** (back corridor): sit at the table with Cross to bring a prisoner from the
+  cells. Ask about the arrest, offer a good word, or lean on them. Prisoners caught with guns,
+  drugs or stolen goods often know something; a lead is worth +25 and becomes a callout.
+  Hard cases ask for a lawyer.
+- **Roll call**: once per shift, walk up to the lieutenant's podium in the back room. You get
+  your sector and a **BOLO** (car, colour, plate, why). The car shows up in traffic a while later;
+  the radar flags its plate, and stopping it pays +50.
+- **The lot** (fenced, left of the station house): a cruiser and a police utility wait in their
+  bays. Get in one to sign it out as your patrol car (the utility needs Senior Officer). Park in
+  the **paint bay** and press Cross on foot to cycle through the paint schemes you've unlocked.
+- Prisoners and your partner follow your footsteps around desks, counters and walls.
+
 ## How a traffic stop works
 
 1. Get behind a car. The **radar** on your dash shows its speed and plate (red = speeding).
@@ -216,6 +229,8 @@ Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. The 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
    clear pause between them (we use ElevenLabs): `assets/voices/dispatch.mp3`, `air.mp3`,
    `k9.mp3`, `kowalski.mp3`, `reyes.mp3`, `suspect.mp3`.
+   Or record single lines: put them in `assets/voices/lines/` named after the line
+   (`DSP_PURSUIT.mp3` and so on); a single-line file wins over the take.
 2. `python3 tools/make_voices.py` splits the takes at the pauses and writes
    `pkgfiles/USRDIR/voices.bin` (`--check` lists which lines it found).
 3. Push: the PS3 .pkg and the Vita .vpk pick it up. Radio lines get a filtered
@@ -281,3 +296,5 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Air support with a searchlight, K-9 unit, subway stations with trains
 - [x] Voiced radio support (voice bank + walkie-talkie filter), bigger precinct with holding
       cells, locker room, rank board and the sergeant's desk
+- [x] Interview room (leads become callouts), roll call with a BOLO, the precinct lot with a
+      paint bay, smarter prisoner and partner pathing

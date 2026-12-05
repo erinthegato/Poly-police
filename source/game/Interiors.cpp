@@ -58,6 +58,12 @@ void Game::manageInteriors(float dt) {
         playerInterior = now;
     }
 
+    // The officer's footsteps (on foot): prisoners and the partner follow them around obstacles
+    if (onFoot && (trailSeq == 0 || (me - trail[(trailSeq - 1) % TRAIL]).len() > 0.6f)) {
+        if (trailSeq > 0 && (me - trail[(trailSeq - 1) % TRAIL]).len() > 8.0f) trailSeq += TRAIL;   // teleported: start over
+        trail[trailSeq % TRAIL] = me;
+        trailSeq++;
+    }
     managePrecinct(dt);
 
     // Talking to people in a room (and, in the precinct, the rank board and your locker)
@@ -84,6 +90,17 @@ void Game::manageInteriors(float dt) {
                     else say("Rank board: %s. Next, %s: %d / %d points, %d / %d arrests.", rankName(rank), rankName(next),
                              score, rankPoints(next), arrests, rankArrests(next));
                 }
+            } else if ((me - precinctPoint(world.interviewU, world.interviewD)).len() < 1.4f) {
+                // A prisoner in the cells who hasn't been interviewed yet
+                int who = -1;
+                for (int c = 0; c < World::CELLS; ++c) {
+                    int j = jailPed[c];
+                    if (j >= 0 && peds[j].active && peds[j].state == PED_STAFF && !(peds[j].interview & 2)) { who = j; break; }
+                }
+                if (who >= 0) {
+                    snprintf(prompt, sizeof(prompt), "Cross: Bring a prisoner in for an interview");
+                    if (pressed(&Input::cross)) { inputEaten = true; openInterview(who); }
+                } else snprintf(prompt, sizeof(prompt), "Nobody in the cells to interview");
             } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f) {
                 snprintf(prompt, sizeof(prompt), "Cross: Open your locker");
                 if (pressed(&Input::cross)) {
@@ -128,6 +145,10 @@ void Game::lodgePrisoner(int idx, bool walkIn) {
 void Game::managePrecinct(float dt) {
     int pr = world.precinctInterior;
     if (pr < 0) return;
+    manageBriefing(dt);
+    // Walking out of the interview ends it
+    if (interviewPed >= 0 && ((peds[playerPed].pos - precinctPoint(world.interviewU, world.interviewD)).len() > 3.0f || menu.id != MENU_INTERVIEW))
+        endInterview();
     const Interior& room = world.interiors[pr];
     Vec2 me = peds[playerPed].pos;
     bool onFoot = !playerInCar();
@@ -139,11 +160,6 @@ void Game::managePrecinct(float dt) {
         else if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Take your prisoner to the sergeant's desk");
     }
 
-    // Footsteps for the prisoner to follow around the desk and through the back
-    if (playerInterior == pr && (trailSeq == 0 || (me - trail[(trailSeq - 1) % TRAIL]).len() > 0.6f)) {
-        trail[trailSeq % TRAIL] = me;
-        trailSeq++;
-    }
     // Walking the booked prisoner back to the cell
     if (lockupPed >= 0) {
         Ped& p = peds[lockupPed];
@@ -227,7 +243,11 @@ void Game::staffTalk(int pi) {
                                            "Desk Sgt.: \"Coffee machine's broken again. Don't ask.\"",
                                            "Desk Sgt.: \"Lieutenant wants your reports by end of tour.\"",
                                            "Desk Sgt.: \"Midtown's busy tonight. Watch yourself out there.\""};
-                say("%s", L[v]);
+                if (rank >= 3 && v < 2) say("Desk Sgt.: \"Evening, %s. Anything you need, just say the word.\"", rankName(rank));
+                else if (rank == 2 && v < 2) say("Desk Sgt.: \"Sarge. Your squad's been asking for you.\"");
+                else if (arrests >= 10 && v == 2) say("Desk Sgt.: \"%d collars and counting. People are noticing, %s.\"", arrests, rankShort(rank));
+                else if (briefingStage < 4 && v == 3) say("Desk Sgt.: \"Roll call's in the back. The lieutenant's got a BOLO for you.\"");
+                else say("%s", L[v]);
             }
         } else say("Officer: \"Hey. You working the Midtown sector tonight?\"");
         break;
@@ -251,4 +271,16 @@ void Game::checkCurbs() {
     }
     frontOnRoad = f;
     rearOnRoad = r;
+}
+
+// Straight there if nothing is in the way; otherwise to the newest of the officer's footsteps
+// that can be walked to directly (they got past whatever is in the way, so we can too).
+Vec2 Game::followVia(const Vec2& from, const Vec2& goal) const {
+    if (!world.walkBlocked(from, goal, 0.3f)) return goal;
+    for (int k = 1; k <= TRAIL && k <= trailSeq; ++k) {
+        const Vec2& c = trail[(trailSeq - k) % TRAIL];
+        if ((c - from).len() > 30.0f) break;
+        if ((c - from).len() > 0.3f && !world.walkBlocked(from, c, 0.3f)) return c;
+    }
+    return goal;
 }
