@@ -7,6 +7,8 @@ enum LicenseStatus { LICENSE_VALID = 0, LICENSE_EXPIRED, LICENSE_SUSPENDED, LICE
 enum WarrantLevel { WARRANT_NONE = 0, WARRANT_MISDEMEANOR, WARRANT_FELONY };
 enum Contraband { ITEM_NONE = 0, ITEM_OPEN_CONTAINER, ITEM_DRUGS, ITEM_GUN, ITEM_STOLEN_GOODS };
 enum Attitude { ATT_CALM = 0, ATT_NERVOUS, ATT_HOSTILE };
+// Callout twists: the call isn't what it sounded like
+enum Twist { TWIST_NONE = 0, TWIST_DIABETIC, TWIST_RECOVERED_CAR, TWIST_FIREWORKS, TWIST_OWNER, TWIST_JUST_LOUD };
 
 struct Profile {
     char firstName[16];
@@ -26,6 +28,7 @@ struct Profile {
     bool ranRedLight;     // the officer saw them run a red light (or a witness says so)
     bool assault;         // hit someone (domestic calls)
     bool statementTaken;  // a victim / witness told the officer what happened
+    int twist;            // Twist: what they say when you first talk to them
 
     // What the player has discovered so far.
     bool idChecked;       // looked at the license

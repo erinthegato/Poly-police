@@ -67,6 +67,7 @@ void Profile::generate(Rng& rng, float crimeLevel) {
     clocked = 0.0f;
     assault = false;
     statementTaken = false;
+    twist = TWIST_NONE;
     ranRedLight = false;
     idChecked = idRan = plateRan = breathTested = searched = false;
 }

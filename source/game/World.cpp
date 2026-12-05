@@ -672,6 +672,8 @@ void World::generate(uint32_t seed) {
                     l.heading = side > 0 ? 0.0f : PI;
                 }
         }
+    // Lamps inside the park are the classic acorn kind
+    for (int i = 0; i < lampCount; ++i) lamps[i].style = inPark(lamps[i].pos) ? 1 : 0;
     buildWaterEdges();
     buildCells();
 }

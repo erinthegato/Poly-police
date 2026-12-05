@@ -8,6 +8,7 @@
 #include <psp2/audioout.h>
 #include <psp2/power.h>
 #include <psp2/rtc.h>
+#include <psp2/io/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -144,6 +145,28 @@ static void loadSounds() {
     }
 }
 
+// ------------------------------------------------------------------ save file
+static const char* SAVE_DIR = "ux0:data/PolyPolice";
+static const char* SAVE_FILE = "ux0:data/PolyPolice/save.dat";
+
+static void loadSave() {
+    uint32_t size = 0;
+    uint8_t* bytes = loadFile(SAVE_FILE, &size);
+    if (!bytes) return;
+    if (!game.readSave(bytes, (int)size)) printf("save file ignored (damaged)\n");
+    free(bytes);
+}
+
+static void writeSave() {
+    uint8_t buf[Game::SAVE_SIZE];
+    game.writeSave(buf);
+    sceIoMkdir(SAVE_DIR, 0777);
+    FILE* f = fopen(SAVE_FILE, "wb");
+    if (!f) return;
+    fwrite(buf, 1, sizeof(buf), f);
+    fclose(f);
+}
+
 // ------------------------------------------------------------------ controls
 static float stick(unsigned char raw) {
     float v = ((float)raw - 128.0f) / 127.0f;
@@ -223,6 +246,7 @@ int main() {
     SceDateTime now;
     sceRtcGetCurrentClockLocalTime(&now);
     game.init((uint32_t)(now.hour * 3600 + now.minute * 60 + now.second + now.microsecond) | 1u);
+    loadSave();
     meshes.build(game.world);
     meshes.gpuManaged = true;
     meshes.streamSync(game.world, game.playerPos(), 30);
@@ -242,6 +266,7 @@ int main() {
 
         readInput(input);
         game.update(input, dt);
+        if (game.saveRequested) { game.saveRequested = false; writeSave(); }
         static bool lastPerf = false;
         if (game.perfMode != lastPerf) { applyBudgets(game.perfMode); lastPerf = game.perfMode; }
         Scene::touchHint = touch.taps() < 8 ? 1.0f : 0.0f;

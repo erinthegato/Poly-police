@@ -83,7 +83,15 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     if (mat >= 216 && mat <= 224) { spec = 1.0f; shin = 90; }
     float dist = (v.wp - sc.eye).len();
     float detail = clampf(1.6f - dist * 0.025f, 0, 1);
-    if (mat >= 155 && mat <= 175) {
+    if (mat >= 155 && mat <= 175 && dist > 170.0f) {   // far facades: averaged windows (as world.fcg)
+        int kind = mat > 168 ? 3 : (mat > 163 ? 2 : 1);
+        float cw = kind == 3 ? 1.6f : 3.2f, ch = kind == 2 ? 4.6f : 3.4f;
+        float h = fractf((floorf(v.u / cw) * 0.618034f + floorf(v.v / ch) * 0.414214f) * 7.123f);
+        float glass = kind == 3 ? 0.85f : (kind == 2 ? 0.5f : 0.3f);
+        base = lerp3(base, Vec3(0.08f, 0.10f, 0.13f), glass);
+        spec = 0.5f; shin = 40;
+        if (h > 0.66f) emissive = emissive + Vec3(0.8f, 0.66f, 0.45f) * (L.night * 0.75f * glass);
+    } else if (mat >= 155 && mat <= 175) {
         int kind = mat > 168 ? 3 : (mat > 163 ? 2 : 1);
         float cw = kind == 3 ? 1.6f : 3.2f, ch = kind == 2 ? 4.6f : 3.4f;
         float fx = fractf(v.u / cw), fy = fractf(v.v / ch);
@@ -587,5 +595,19 @@ int main(int argc, char** argv) {
     game.weather.rain = 0.0f; game.weather.fog = 1.0f; game.weather.cloud = 0.8f; game.weather.wetness = 0.5f;
     game.clock += 30.0f * 60.0f * 10.5f;
     shot(dir, "23_fog_morning");
+
+    // Night: the bridge's light necklace from the Manhattan shore, and the park's acorn lamps
+    game.weather.fog = 0.0f; game.weather.cloud = 0.0f; game.weather.wetness = 0.0f; game.weather.mode = 1 + WX_CLEAR;
+    game.clock += 30.0f * 60.0f * 14.0f;   // about 21:00
+    {
+        float bz = w.streetZ(World::BRIDGE_S);
+        float x = w.avenueX(World::RIVER_COL) + World::ROAD_HALF + 4.0f;
+        look(Vec3(x, 1.8f, bz - 60.0f), Vec3(x + 300.0f, 25.0f, bz + 20.0f));
+        shot(dir, "26_bridge_night");
+        Vec2 pk = w.paths[0].a;
+        Vec2 pk2 = w.paths[1].b;
+        look(Vec3(pk.x, 1.7f, pk.z), Vec3(pk2.x, 1.6f, pk2.z));
+        shot(dir, "27_park_night");
+    }
     return 0;
 }

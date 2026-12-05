@@ -475,6 +475,17 @@ void Game::updateAmbientPed(int i, float dt) {
 
     switch (p.state) {
     case PED_PATH: {
+        // Joggers and walkers say hello to the officer once as they pass
+        if (p.waveTimer > 0.0f) p.waveTimer -= dt;
+        else if (!p.waved && !playerInCar() && (me.pos - p.pos).len() < 9.0f &&
+                 headingDir(p.heading).dot((me.pos - p.pos).normalized()) > 0.4f && rng.chance(dt * 2.0f)) {
+            p.waved = true;
+            p.waveTimer = 1.6f;
+            int m = gameMinutes() % 1440;
+            const char* when = m < 12 * 60 ? "Morning" : (m < 18 * 60 ? "Afternoon" : "Evening");
+            if (p.pathKind == 1) say("Jogger: \"%s, officer!\"", when);
+            else say("Pedestrian: \"%s. Nice night for a walk, huh?\"", when);
+        }
         // Follow the path; bridge walkers turn around at the ends
         p.pathPos += p.loopDir * p.walkSpeed * dt;
         if (p.pathKind == 2) {

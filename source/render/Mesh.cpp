@@ -1004,7 +1004,7 @@ static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lo
         Vec2 sd = (e - a).normalized().right() * 1.6f, d = (e - a).normalized() * 1.6f;
         a = a - d; e = e + d;   // overlap at the bends
         const float y = top + 0.025f;
-        b.color(176, 164, 140);
+        b.color(138, 128, 110);
         Vec3 A0(a.x - sd.x, y, a.z - sd.z), A1(a.x + sd.x, y, a.z + sd.z), B0(e.x - sd.x, y, e.z - sd.z), B1(e.x + sd.x, y, e.z + sd.z);
         Vec3 nrm = (B0 - A0).cross(A1 - A0);
         if (nrm.y > 0) b.quad(A0, B0, B1, A1); else b.quad(A0, A1, B1, B0);
@@ -1181,7 +1181,26 @@ static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) 
         // Pier in the water
         b.color(110, 104, 92);
         b.box(Vec3(t[k] - 6.0f, -0.6f, bz - H - 5.0f), Vec3(t[k] + 6.0f, 2.0f, bz + H + 5.0f), true);
-        if (lod) continue;
+        // Aircraft-warning beacons and floodlit tower tops
+        b.color(255, 230, 190, MAT_HEADLIGHT);
+        for (int side = -1; side <= 1; side += 2) {
+            float z = bz + side * (H + 1.6f);
+            b.box(Vec3(t[k] - 0.5f, topY, z - 0.5f), Vec3(t[k] + 0.5f, topY + 0.9f, z + 0.5f));
+        }
+        if (lod) {
+            // far away: just the light necklace along each cable
+            for (int side = -1; side <= 1; side += 2) {
+                float z = bz + side * (H + 1.6f);
+                float toward[2] = {k == 0 ? xa : (t[0] + t[1]) * 0.5f, k == 0 ? (t[0] + t[1]) * 0.5f : xb};
+                for (int e = 0; e < 2; ++e)
+                    for (int i = 1; i < 8; ++i) {
+                        float u = i / 8.0f, x = lerpf(t[k], toward[e], u);
+                        float y = lerpf(topY - 0.5f, w.groundHeight(Vec2(x, bz)) + 2.5f, 1.0f - (1.0f - u) * (1.0f - u));
+                        b.box(Vec3(x - 0.4f, y - 0.1f, z - 0.4f), Vec3(x + 0.4f, y + 0.6f, z + 0.4f));
+                    }
+            }
+            continue;
+        }
         // Main cables sag from tower top toward the deck at mid-span and the shore
         b.color(60, 66, 70);
         for (int side = -1; side <= 1; side += 2) {
@@ -1196,6 +1215,10 @@ static void buildBridge(MeshBuilder& b, const World& w, int a, int s, bool lod) 
                     float y = lerpf(topY - 0.5f, w.groundHeight(Vec2(x, bz)) + 2.5f, 1.0f - (1.0f - u) * (1.0f - u));
                     Vec3 cur(x, y, z);
                     b.beam(prev, cur, 0.35f);
+                    // A "necklace" of lights along the cable (they glow at night)
+                    b.color(255, 236, 190, MAT_HEADLIGHT);
+                    b.box(cur - Vec3(0.28f, 0.05f, 0.28f), cur + Vec3(0.28f, 0.5f, 0.28f));
+                    b.color(60, 66, 70);
                     // vertical hangers
                     if (i < N) b.beam(cur, Vec3(x, w.groundHeight(Vec2(x, bz)) + 0.15f, z), 0.06f);
                     prev = cur;
@@ -1249,6 +1272,19 @@ static void buildBlockSidewalk(MeshBuilder& b, const World& w, int a, int s) {
 }
 
 static void buildLamp(MeshBuilder& b, const LampPost& l) {
+    if (l.style == 1) {
+        // Central Park acorn lamp: fluted green-black post and a glowing glass globe
+        Vec3 base(l.pos.x, 0.16f, l.pos.z);
+        b.color(28, 36, 30);
+        b.cylinder(base, 0.16f, 0.5f, 8);
+        b.cylinder(base + Vec3(0, 0.5f, 0), 0.07f, 3.0f, 8);
+        b.cylinder(base + Vec3(0, 3.5f, 0), 0.13f, 0.12f, 8);
+        b.color(255, 228, 175, MAT_HEADLIGHT);
+        b.sphere(base + Vec3(0, 3.92f, 0), 0.3f, 10, 7, 1.25f);
+        b.color(28, 36, 30);
+        b.cone(base + Vec3(0, 4.26f, 0), 0.12f, 0.22f, 8);
+        return;
+    }
     Vec3 base(l.pos.x, 0.15f, l.pos.z);
     b.color(40, 46, 44);
     b.cylinder(base, 0.09f, 7.5f, 6);

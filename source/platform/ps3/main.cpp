@@ -205,6 +205,34 @@ static void loadMusic(const char* exePath) {
     }
 }
 
+// ------------------------------------------------------------------ save file
+// Career stats and settings, next to EBOOT.BIN (/dev_hdd0/game/PPOL00027/USRDIR/save.dat)
+static char savePath[300] = "/dev_hdd0/game/PPOL00027/USRDIR/save.dat";
+
+static void loadSave(const char* exePath) {
+    if (exePath && exePath[0] == '/') {
+        strncpy(savePath, exePath, sizeof(savePath) - 20);
+        savePath[sizeof(savePath) - 20] = 0;
+        char* slash = strrchr(savePath, '/');
+        if (slash) strcpy(slash, "/save.dat");
+    }
+    FILE* f = fopen(savePath, "rb");
+    if (!f) return;
+    uint8_t buf[Game::SAVE_SIZE];
+    int n = (int)fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    if (!game.readSave(buf, n)) printf("save file ignored (damaged)\n");
+}
+
+static void writeSave() {
+    uint8_t buf[Game::SAVE_SIZE];
+    game.writeSave(buf);
+    FILE* f = fopen(savePath, "wb");
+    if (!f) return;
+    fwrite(buf, 1, sizeof(buf), f);
+    fclose(f);
+}
+
 // ------------------------------------------------------------------ main
 int main(int argc, const char* argv[]) {
     printf("Poly Police starting\n");
@@ -217,6 +245,7 @@ int main(int argc, const char* argv[]) {
     loadMusic(argc > 0 ? argv[0] : 0);
 
     game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
+    loadSave(argc > 0 ? argv[0] : 0);
     meshes.build(game.world);
     meshes.gpuManaged = true;
     // Build the neighbourhood around the precinct before the first frame (loading time).
@@ -249,6 +278,7 @@ int main(int argc, const char* argv[]) {
             lastLarge = large; lastSmall = small;
         }
         mixer.update(game);
+        if (game.saveRequested) { game.saveRequested = false; writeSave(); }
         streamChunks();
         scene.build(game, meshes, renderer.aspect());
         renderer.draw(scene, game.cullFlip);
@@ -256,6 +286,7 @@ int main(int argc, const char* argv[]) {
         renderer.flip();
         pumpAudio();
     }
+    writeSave();
     workerRunning = false;
     { u64 ret; sysThreadJoin(workerId, &ret); }
     shutdownAudio();

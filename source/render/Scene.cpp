@@ -399,6 +399,11 @@ void Scene::addPeds(const Game& g) {
             } else if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY) {
                 upper = shoulder * Mat4::rotationX(-0.45f) * Mat4::rotationZ(-s * 0.12f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(-0.5f) * Mat4::rotationZ(-s * 0.9f);
+            } else if (p.waveTimer > 0.0f && s > 0) {
+                // Right hand up, waving from the elbow
+                float wv = sinf(tPerson * 12.0f) * 0.35f;
+                upper = shoulder * Mat4::rotationZ(s * 2.5f) * Mat4::rotationX(0.2f);
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationZ(-s * (0.5f + wv));
             } else if (seated) {
                 upper = shoulder * Mat4::rotationX(0.45f) * Mat4::rotationZ(s * 0.10f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.15f) * Mat4::rotationZ(-s * 0.25f);

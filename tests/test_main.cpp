@@ -1130,12 +1130,23 @@ static void testNewCallouts() {
     for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].state == PED_STAFF && G->peds[i].interior == G->calloutRoom) staff++;
     CHECK(staff == 0, "burglary: the shop is closed (no staff)");
     CHECK(G->calloutSpotted && (G->pursuit || G->stopPed == G->calloutPed), "burglary: the burglar runs or hides");
-    CHECK(b.profile.contraband == ITEM_STOLEN_GOODS, "burglary: carrying stolen goods");
+    CHECK(b.profile.contraband == ITEM_STOLEN_GOODS || b.profile.twist == TWIST_OWNER, "burglary: carrying stolen goods (or it's the owner)");
+    // Twists: over many calls, some are false alarms, and talking to them reveals it
+    int twists = 0;
+    for (int k = 0; k < 40; ++k) {
+        G->endCallout(0);
+        G->offerCallout(CALLOUT_SHOTS + (k % 2));
+        G->startCallout();
+        if (G->calloutPed >= 0 && G->peds[G->calloutPed].profile.twist != TWIST_NONE) twists++;
+    }
+    printf("  %d of 40 shots / burglary calls were false alarms\n", twists);
+    CHECK(twists >= 4 && twists <= 20, "some calls turn out to be false alarms");
     // ---- Shots fired: an armed suspect, people running
     startFresh(25);
     forceCallout(CALLOUT_SHOTS);
     Ped& sh = G->peds[G->calloutPed];
-    CHECK(sh.profile.contraband == ITEM_GUN, "shots fired: the suspect has a gun");
+    printf("  shots fired: %s\n", sh.profile.twist == TWIST_FIREWORKS ? "fireworks (false alarm)" : "armed suspect");
+    CHECK(sh.profile.contraband == ITEM_GUN || sh.profile.twist == TWIST_FIREWORKS, "shots fired: the suspect has a gun (or it was fireworks)");
     walkPlayerTo(sh.pos + Vec2(-60.0f, 0.0f));
     run(0.3f);
     int panicking = 0;
@@ -1188,6 +1199,27 @@ static void testParkAndBridgeLife() {
     CHECK(walkers >= 2 && onDeck >= 1, "people walk over Kingsbridge");
 }
 
+static void testSaving() {
+    printf("[saving]\n");
+    startFresh(40);
+    G->score = 1234; G->arrests = 7; G->citations = 11; G->mistakes = 2;
+    G->musicOn = false; G->weather.mode = 1 + WX_FOG;
+    run(5.0f);
+    CHECK(G->saveRequested, "a save is asked for after the stats change");
+    uint8_t buf[Game::SAVE_SIZE];
+    G->writeSave(buf);
+    static Game other;
+    other.init(41);
+    CHECK(other.readSave(buf, sizeof(buf)), "the save loads");
+    CHECK(other.score == 1234 && other.arrests == 7 && other.citations == 11 && other.mistakes == 2, "career stats come back");
+    CHECK(!other.musicOn && other.weather.mode == 1 + WX_FOG, "settings come back");
+    CHECK(other.shiftsWorked == G->shiftsWorked + 1, "loading starts a new shift");
+    buf[20] ^= 0x55;
+    static Game third;
+    third.init(42);
+    CHECK(!third.readSave(buf, sizeof(buf)) && third.score == 0, "a damaged save is ignored");
+}
+
 int main() {
     testStartAndDrive();
     testHandlingAndCrash();
@@ -1214,6 +1246,7 @@ int main() {
     testWeatherAndShifts();
     testNewCallouts();
     testParkAndBridgeLife();
+    testSaving();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

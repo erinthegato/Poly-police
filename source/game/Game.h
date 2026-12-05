@@ -87,6 +87,8 @@ struct Ped {
     uint8_t pathKind;     // PED_PATH: 1 = Central Park loop drive, 2 = Kingsbridge walkway
     float pathPos;        // distance along it
     float pathSide;       // which walkway / how far off the drive's center line
+    float waveTimer;      // > 0: waving hello (joggers greet the officer)
+    bool waved;
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
     uint8_t pose;         // 0 standing, 1 seated
@@ -335,6 +337,7 @@ public:
     void updateWeather(float dt);
     void offerCallout(int forceType = 0);   // 0 = pick by chance
     void startCallout();
+    void endCallout(const char* reason);
     void resolveStop(int action);
     float timeOffsetMinutes;
     Weather weather;
@@ -354,6 +357,17 @@ public:
 
     // stats
     int score, arrests, citations, warnings, mistakes, escapes;
+    // ---- Saving: career stats and settings survive between sessions. The platform code
+    // writes the bytes to a file whenever saveRequested is set, then clears it.
+    static const int SAVE_SIZE = 64;
+    void writeSave(uint8_t* out) const;          // SAVE_SIZE bytes
+    bool readSave(const uint8_t* in, int size);  // false if it isn't a valid save
+    bool saveRequested;
+    int shiftsWorked;
+    float careerSeconds;
+    uint32_t savedHash;
+    float saveTimer;
+    uint32_t statsHash() const;
     float clock;                 // seconds since start
     GameEvents events;
     Rng rng;
@@ -431,7 +445,6 @@ private:
     void bookSuspect();
     void updateFootChase(float dt);
     void updateCallouts(float dt);
-    void endCallout(const char* reason);
     int findTargetAhead() const;
     int stopTargetPed() const;
     Vec2 interactPoint() const;

@@ -349,8 +349,13 @@ void Game::updatePolice(float dt) {
             Profile& sp = peds[calloutPed].profile;
             sp.statementTaken = true;
             if (calloutType == CALLOUT_DOMESTIC) {
-                if (sp.assault) say("Caller: \"He shoved me into the wall. Then he grabbed my arm. Look.\"");
-                else say("Caller: \"We were just yelling. He didn't touch me. I want him to cool off.\"");
+                static const char* HIT[3] = {"Caller: \"He shoved me into the wall. Then he grabbed my arm. Look.\"",
+                                             "Caller: \"He slapped me. Right there, by the stoop. My neighbor saw.\"",
+                                             "Caller: \"He threw my phone and pushed me down. I want him gone.\""};
+                static const char* NOT[3] = {"Caller: \"We were just yelling. He didn't touch me. I want him to cool off.\"",
+                                             "Caller: \"It's about money, okay? It got loud. He never laid a hand on me.\"",
+                                             "Caller: \"I just want him to go to his brother's tonight. He didn't hurt me.\""};
+                say("%s", sp.assault ? HIT[rng.next() % 3] : NOT[rng.next() % 3]);
             } else if (calloutType == CALLOUT_CRASH) {
                 sp.ranRedLight = true;   // the hurt driver saw it
                 say("Driver: \"He blew right through the red! My neck... I can't turn my head.\"");
@@ -572,7 +577,7 @@ void Game::openPauseMenu() {
     menu.id = MENU_PAUSE;
     menu.selected = 0;
     menu.count = 0;
-    snprintf(menu.title, sizeof(menu.title), "Paused - Hudson City PD");
+    snprintf(menu.title, sizeof(menu.title), "Paused - Hudson City PD   (shift %d, %d h on the job)", shiftsWorked, (int)(careerSeconds / 3600.0f));
     addMenuItem("Resume", ACT_RESUME, true);
     addMenuItem("Respawn at the precinct", ACT_RESPAWN, true);
     addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
@@ -636,17 +641,32 @@ void Game::doAction(int action) {
 
     case ACT_ASK_ID: {
         if (!s) break;
+        bool firstTime = !s->profile.idChecked;
         s->profile.idChecked = true;
         char name[40];
         s->profile.fullName(name, sizeof(name));
-        if (s->profile.license == LICENSE_NONE) {
+        if (firstTime && s->profile.twist != TWIST_NONE) {
+            static const char* T[6] = {"",
+                "\"I'm diabetic... my sugar crashed. There's juice in the glovebox.\" (%s, %d)",
+                "\"Stolen? It WAS stolen, in March. Police found it. Here's my license.\" (%s, %d)",
+                "\"It was firecrackers, officer! Leftovers from the Fourth. Look, here's the bag.\" (%s, %d)",
+                "\"I own the place! I came back for my keys and set off my own alarm.\" (%s, %d)",
+                "\"We were yelling, okay? Nobody touched anybody. Here's my ID.\" (%s, %d)"};
+            say(T[s->profile.twist], name, s->profile.age);
+        } else if (s->profile.license == LICENSE_NONE) {
             say("\"I... left my license at home. Name's %s.\"", name);
         } else if (s->profile.attitude == ATT_HOSTILE) {
-            say("\"Why'd you stop me? Fine. Here.\" (%s, %d)", name, s->profile.age);
+            static const char* H[4] = {"\"Why'd you stop me? Fine. Here.\" (%s, %d)", "\"This is harassment. Take it.\" (%s, %d)",
+                                       "\"You got nothing better to do? Here.\" (%s, %d)", "\"I know my rights. ...Here.\" (%s, %d)"};
+            say(H[rng.next() % 4], name, s->profile.age);
         } else if (s->profile.attitude == ATT_NERVOUS) {
-            say("\"S-sure, officer. Here you go.\" (%s, %d)", name, s->profile.age);
+            static const char* N[3] = {"\"S-sure, officer. Here you go.\" (%s, %d)", "\"Is something wrong? Here, here.\" (%s, %d)",
+                                       "\"I didn't do anything, I swear. Here.\" (%s, %d)"};
+            say(N[rng.next() % 3], name, s->profile.age);
         } else {
-            say("\"Of course, officer.\" (%s, %d)", name, s->profile.age);
+            static const char* C[3] = {"\"Of course, officer.\" (%s, %d)", "\"Sure thing. Long night?\" (%s, %d)",
+                                       "\"No problem. What's this about?\" (%s, %d)"};
+            say(C[rng.next() % 3], name, s->profile.age);
         }
         if (s->profile.bac >= 0.08f) notice(0, "You smell alcohol on their breath.");
         else if (s->profile.contraband == ITEM_DRUGS && rng.chance(0.5f)) notice(0, "You notice a strong smell of cannabis.");
@@ -777,6 +797,8 @@ void Game::doAction(int action) {
     case ACT_SHIFT_DAY:
     case ACT_SHIFT_NIGHT:
         startShift(action == ACT_SHIFT_DAY ? 8 * 60 : 22 * 60);
+        shiftsWorked++;
+        saveRequested = true;
         menu.id = MENU_NONE;
         return;
     case ACT_TOGGLE_PERF:
@@ -968,13 +990,16 @@ void Game::offerCallout(int forceType) {
     incidentNumber++;
     callPriority = (calloutType == CALLOUT_DUI || calloutType == CALLOUT_DOMESTIC) ? 2 : 1;
     if (calloutType == CALLOUT_DUI) {
-        snprintf(callNarrative[0], sizeof(callNarrative[0]), "RP reports vehicle swerving across lanes");
+        static const char* A[3] = {"RP reports vehicle swerving across lanes", "Car hit the curb twice, kept going",
+                                   "Bartender reports drunk patron drove off"};
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "%s", A[rng.next() % 3]);
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Possible intoxicated driver");
     } else if (calloutType == CALLOUT_STOLEN) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "LPR hit on vehicle reported stolen");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Occupant may flee. Use caution");
     } else if (calloutType == CALLOUT_SHOTS) {
-        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Multiple callers report shots fired");
+        static const char* A[3] = {"Multiple callers report shots fired", "ShotSpotter alert, 3 rounds", "RP heard bangs, saw man running"};
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "%s", A[rng.next() % 3]);
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Male seen running. Possibly armed");
     } else if (calloutType == CALLOUT_BURGLARY) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "Alarm company: break-in at %s", world.interiors[calloutRoom].name);
@@ -983,7 +1008,9 @@ void Game::offerCallout(int forceType) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "Two-car collision, one driver hurt");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Request EMS on arrival");
     } else if (calloutType == CALLOUT_DOMESTIC) {
-        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Neighbor reports couple fighting outside");
+        static const char* A[3] = {"Neighbor reports couple fighting outside", "RP hears screaming on the street",
+                                   "Caller says her ex won't leave"};
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "%s", A[rng.next() % 3]);
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Separate parties, take statements");
     } else {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "RP saw subject with open felony warrant");
@@ -1012,6 +1039,13 @@ void Game::startCallout() {
         s.profile.contraband = ITEM_GUN;
         s.profile.attitude = ATT_HOSTILE;
         s.profile.fleeChance = 0.85f;
+        if (rng.chance(0.25f)) {   // it was fireworks
+            s.profile.contraband = rng.chance(0.4f) ? ITEM_OPEN_CONTAINER : ITEM_NONE;
+            s.profile.attitude = ATT_NERVOUS;
+            s.profile.fleeChance = 0.08f;
+            s.profile.warrant = WARRANT_NONE;
+            s.profile.twist = TWIST_FIREWORKS;
+        }
         notice(1, "Dispatch: Shots fired near %s. Suspect is a male on foot, possibly armed. Code 3.", "the marker");
         snprintf(objective, sizeof(objective), "Find the suspect, stop him and search him.");
     } else if (calloutType == CALLOUT_BURGLARY) {
@@ -1024,6 +1058,14 @@ void Game::startCallout() {
         s.profile.contraband = ITEM_STOLEN_GOODS;
         s.profile.attitude = ATT_NERVOUS;
         s.profile.fleeChance = 0.55f;
+        if (rng.chance(0.25f)) {   // the owner tripped his own alarm
+            s.profile.contraband = ITEM_NONE;
+            s.profile.warrant = WARRANT_NONE;
+            s.profile.license = LICENSE_VALID;
+            s.profile.attitude = ATT_CALM;
+            s.profile.fleeChance = 0.0f;
+            s.profile.twist = TWIST_OWNER;
+        }
         notice(1, "Dispatch: Alarm at %s. Possible burglary in progress. Code 2.", r.name);
         snprintf(objective, sizeof(objective), "Check %s. Find the burglar.", r.name);
     } else if (calloutType == CALLOUT_CRASH) {
@@ -1065,6 +1107,7 @@ void Game::startCallout() {
         s.state = PED_LOITER;
         s.profile.attitude = ATT_HOSTILE;
         s.profile.assault = rng.chance(0.65f);
+        if (!s.profile.assault && rng.chance(0.6f)) s.profile.twist = TWIST_JUST_LOUD;
         s.profile.fleeChance = 0.2f;
         if (rng.chance(0.4f)) s.profile.bac = rng.range(0.05f, 0.14f);
         peds[calloutWitness].state = PED_LOITER;
@@ -1100,12 +1143,23 @@ void Game::startCallout() {
         if (calloutType == CALLOUT_DUI) {
             d.profile.bac = rng.range(0.11f, 0.2f);
             if (rng.chance(0.5f)) d.profile.contraband = ITEM_OPEN_CONTAINER;
+            if (rng.chance(0.22f)) {   // not drunk: a diabetic having a low
+                d.profile.bac = 0.0f;
+                d.profile.contraband = ITEM_NONE;
+                d.profile.twist = TWIST_DIABETIC;
+            }
             ai[calloutVehicle].drunk = true;
             notice(1, "Dispatch: Caller reports a vehicle swerving across lanes. Code 2.");
             snprintf(objective, sizeof(objective), "Find the swerving car near the marker and pull it over.");
         } else {
             d.profile.vehicleStolen = true;
             d.profile.fleeChance = 0.6f;
+            if (rng.chance(0.2f)) {   // an old report that was never cleared: the car is the owner's
+                d.profile.vehicleStolen = false;
+                d.profile.fleeChance = 0.0f;
+                d.profile.attitude = ATT_NERVOUS;
+                d.profile.twist = TWIST_RECOVERED_CAR;
+            }
             char col[16];
             colorName(vehicles[calloutVehicle].color, col, sizeof(col));
             notice(1, "Dispatch: Stolen %s %s, plate %s. Approach with caution.", col,

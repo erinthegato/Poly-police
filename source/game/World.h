@@ -79,7 +79,7 @@ struct Interior {
 
 // Axis-aligned collision box (buildings are split into several around their rooms).
 struct Solid { float minX, minZ, maxX, maxZ; bool low; };   // low = waist-high furniture (doesn't block sight)
-struct LampPost { Vec2 pos; float heading; };
+struct LampPost { Vec2 pos; float heading; uint8_t style; };   // style 0 street (cobra head), 1 park (acorn globe)
 
 // One intersection of an avenue and a street.
 struct Node { int a, s; };  // avenue index, street index

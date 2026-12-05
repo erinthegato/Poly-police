@@ -77,6 +77,11 @@ void Game::init(uint32_t seed) {
     objective[0] = prompt[0] = subtitle[0] = 0; subtitleTime = 0;
     hasWaypoint = false; radarSpeed = 0; radarTarget = -1;
     score = arrests = citations = warnings = mistakes = escapes = 0;
+    shiftsWorked = 1;
+    careerSeconds = 0.0f;
+    saveRequested = false;
+    savedHash = statsHash();
+    saveTimer = 0.0f;
     clock = 0;
     timeOffsetMinutes = 0.0f;
     weather.kind = WX_CLEAR; weather.mode = 0; weather.timer = 300.0f;
@@ -187,9 +192,58 @@ void Game::updateWeather(float dt) {
     Vehicle::surfaceGrip = 1.0f - 0.22f * w.wetness;
 }
 
+// ---- saving
+static void put32(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static uint32_t get32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+uint32_t Game::statsHash() const {
+    uint32_t h = 2166136261u;
+    const int v[12] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
+                       haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode};
+    for (int i = 0; i < 12; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
+    return h;
+}
+
+void Game::writeSave(uint8_t* out) const {
+    memset(out, 0, SAVE_SIZE);
+    memcpy(out, "PPSV", 4);
+    put32(out + 4, 1);   // version
+    const int32_t v[13] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
+                           haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode};
+    for (int i = 0; i < 13; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
+    uint32_t sum = 0;
+    for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + out[i];
+    put32(out + SAVE_SIZE - 4, sum);
+}
+
+bool Game::readSave(const uint8_t* in, int size) {
+    if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0 || get32(in + 4) != 1) return false;
+    uint32_t sum = 0;
+    for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + in[i];
+    if (sum != get32(in + SAVE_SIZE - 4)) return false;
+    int32_t v[13];
+    for (int i = 0; i < 13; ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
+    score = v[0]; arrests = v[1]; citations = v[2]; warnings = v[3]; mistakes = v[4]; escapes = v[5];
+    shiftsWorked = v[6] + 1;   // this is a new shift
+    careerSeconds = (float)v[7];
+    haptics.enabled = v[8] != 0; musicOn = v[9] != 0; cullFlip = v[10] != 0; perfMode = v[11] != 0;
+    weather.mode = (v[12] >= 0 && v[12] <= WX_KINDS) ? v[12] : 0;
+    savedHash = statsHash();
+    saveRequested = true;   // record the new shift
+    return true;
+}
+
 void Game::step(float dt) {
     clock += dt;
+    careerSeconds += dt;
     updateWeather(dt);
+    // Save a few seconds after anything worth keeping changes (not every frame)
+    saveTimer += dt;
+    if (saveTimer > 4.0f) {
+        saveTimer = 0.0f;
+        uint32_t h = statsHash();
+        if (h != savedHash) { savedHash = h; saveRequested = true; }
+    }
     prompt[0] = 0;
     signals = signalPhase(clock);
     inputEaten = false;
