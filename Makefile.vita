@@ -17,6 +17,10 @@ PREFIX   := arm-vita-eabi
 CXX      := $(PREFIX)-g++
 CXXFLAGS := -O2 -g -Wl,-q -mtune=cortex-a9 -mfpu=neon -ffast-math -fno-exceptions -fno-rtti -std=gnu++11 -Isource -Wall
 
+# Room at the end of the code segment for the module info vita-elf-create appends
+# (without it the link fails once the code ends just short of a 64 KiB boundary)
+LDFLAGS := -Wl,--defsym,__sce_headroom=0x4000
+
 LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
         -lSceCommonDialog_stub -lSceGxm_stub -lSceDisplay_stub -lSceAppMgr_stub -lSceSysmodule_stub \
         -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lScePower_stub -lSceRtc_stub -lSceIofilemgr_stub \
@@ -45,7 +49,7 @@ $(TARGET).velf: $(TARGET).elf
 	vita-elf-create $< $@
 
 $(TARGET).elf: $(OBJS)
-	$(CXX) $(CXXFLAGS) $^ $(LIBS) -o $@
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $^ $(LIBS) -o $@
 
 build-vita/%.o: %.cpp
 	@mkdir -p $(dir $@)
