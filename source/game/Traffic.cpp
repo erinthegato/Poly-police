@@ -27,6 +27,9 @@ void Game::initAiOnLane(int v, const Node& from, const Node& to) {
     d.blockedTimer = d.honkTimer = d.stopClock = d.hideTimer = 0.0f;
     d.stopTarget = -1;
     d.sawRedLightRun = false;
+    d.racer = false;
+    d.stuckCount = 0;
+    d.sceneTimer = 0.0f;
 }
 
 Node Game::pickNextNode(int v, const Node& from, const Node& to) {
@@ -59,7 +62,7 @@ Node Game::pickNextNode(int v, const Node& from, const Node& to) {
     Vec2 dirIn = (world.nodePos(to) - world.nodePos(from)).normalized();
     for (int i = 0; i < count; ++i) {
         Vec2 dirOut = (world.nodePos(options[i]) - world.nodePos(to)).normalized();
-        if (dirIn.dot(dirOut) > 0.9f && rng.chance(0.6f)) return options[i];
+        if (dirIn.dot(dirOut) > 0.9f && rng.chance(d.racer ? 0.92f : 0.6f)) return options[i];
     }
     return options[rng.next() % count];
 }
@@ -384,7 +387,7 @@ void Game::updateAi(int v, float dt) {
         float front = car.spec().length * 0.5f;
         for (int i = 0; i < MAX_PEDS; ++i) {
             const Ped& p = peds[i];
-            if (!p.active || p.vehicle >= 0) continue;
+            if (!p.active || p.vehicle >= 0 || p.underground) continue;
             Vec2 rel = p.pos - car.pos;
             if (rel.lenSq() > 400.0f) continue;
             float along = rel.dot(fwd), lat = rel.dot(rgt);

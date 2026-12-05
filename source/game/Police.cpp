@@ -217,7 +217,7 @@ void Game::updateFootChase(float dt) {
     float dist = (s.pos - me.pos).len();
     if (playerInCar()) dist = (s.pos - playerPos()).len();
     if (s.state == PED_FLEEING) {
-        lostTimer = dist > 80.0f ? lostTimer + dt : maxf(0.0f, lostTimer - dt);
+        lostTimer = (dist > 80.0f && !airHasEyes) ? lostTimer + dt : maxf(0.0f, lostTimer - dt);
         if (lostTimer > 12.0f) { endPursuit(false); return; }
         if (!playerInCar() && dist < 3.0f) {
             snprintf(prompt, sizeof(prompt), "Square: Tackle");
@@ -305,7 +305,8 @@ void Game::updatePolice(float dt) {
         for (int i = 0; i < MAX_PEDS; ++i) {
             const Ped& p = peds[i];
             if (!p.active || !p.ambient) continue;
-            if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_PATH) continue;
+            if (p.state != PED_WALK && p.state != PED_IDLE && p.state != PED_WAIT_CROSS && p.state != PED_WATCH && p.state != PED_PATH &&
+                p.state != PED_COMMUTER) continue;
             float d = (p.pos - me.pos).len();
             // Must be roughly in front of the officer
             if (d < bestD && headingDir(camYaw).dot((p.pos - me.pos).normalized()) > 0.5f) { bestD = d; best = i; }
@@ -438,6 +439,14 @@ void Game::updatePolice(float dt) {
                 custodyPed = target;
                 events.cuffs++;
                 notice(2, "Suspect in custody.");
+                // Someone still sitting in the suspect's car: the partner gets them out and runs them
+                int hc = s.homeCar;
+                if (hc >= 0 && vehicles[hc].active && vehicles[hc].passenger >= 0 && vehicles[hc].passenger != partnerPed &&
+                    partnerPed >= 0 && partnerTask == PT_NONE) {
+                    partnerTask = PT_PASSENGER;
+                    partnerTaskCar = hc;
+                    if (hc != playerCar) ai[hc].mode = DRIVE_PARKED;
+                }
                 addCadLog(1, "#%d Suspect in custody", incidentNumber);
                 say("Officer: \"You're under arrest. You have the right to remain silent.\"");
                 snprintf(objective, sizeof(objective), "Walk the suspect to your car's rear door and press Triangle.");
@@ -445,11 +454,7 @@ void Game::updatePolice(float dt) {
                 if (stopPed == target) {
                     bool cal = stopPed == calloutPed || (stopVehicle >= 0 && stopVehicle == calloutVehicle);
                     if (stopVehicle >= 0) ai[stopVehicle].mode = DRIVE_PARKED;  // car left at the curb
-                    // A passenger in the car: the partner gets them out and runs them
-                    if (stopVehicle >= 0 && vehicles[stopVehicle].passenger >= 0 && partnerPed >= 0) {
-                        partnerTask = PT_PASSENGER;
-                        partnerTaskCar = stopVehicle;
-                    }
+
                     stopVehicle = -1; stopPed = -1; stopStage = STOP_NONE;
                     if (menu.id == MENU_STOP) menu.id = MENU_NONE;
                     (void)cal;
@@ -559,8 +564,27 @@ void Game::rebuildStopMenu() {
     }
 }
 
+const char* calloutTitle(int t) {
+    switch (t) {
+        case CALLOUT_DUI: return "POSSIBLE DUI";
+        case CALLOUT_STOLEN: return "STOLEN VEHICLE";
+        case CALLOUT_WANTED: return "WANTED PERSON";
+        case CALLOUT_SHOTS: return "SHOTS FIRED";
+        case CALLOUT_BURGLARY: return "BURGLARY IN PROGRESS";
+        case CALLOUT_CRASH: return "CRASH WITH INJURIES";
+        case CALLOUT_DOMESTIC: return "DOMESTIC DISTURBANCE";
+        case CALLOUT_WAREHOUSE: return "WAREHOUSE BREAK-IN";
+        case CALLOUT_RACING: return "STREET RACING";
+        case CALLOUT_SMUGGLING: return "SUSPICIOUS UNLOADING";
+        default: return "CALL";
+    }
+}
+
 static const char* calloutName(int t) {
     switch (t) {
+        case CALLOUT_WAREHOUSE: return "warehouse break-in";
+        case CALLOUT_RACING: return "street racing";
+        case CALLOUT_SMUGGLING: return "suspicious unloading at the docks";
         case CALLOUT_DUI: return "possible drunk driver";
         case CALLOUT_STOLEN: return "stolen vehicle sighting";
         case CALLOUT_WANTED: return "wanted felon spotted";
@@ -586,6 +610,9 @@ void Game::openRadioMenu() {
     if (stopVehicle >= 0) addMenuItem("Run plate of stopped vehicle", ACT_RUN_PLATE,
                                       stopPed >= 0 && !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
     if (pursuit) addMenuItem("Request backup", ACT_BACKUP, backupCount < 2);
+    if (pursuit) addMenuItem(airState == AIR_NONE ? "Request air support (Air 3)" : "Air 3 is up", ACT_REQUEST_AIR, airState == AIR_NONE);
+    if ((pursuit && pursuitPed >= 0) || (stopStage == STOP_STOPPED && stopVehicle >= 0))
+        addMenuItem(k9State == K9_NONE ? "Request a K-9 unit" : "K-9 unit is on it", ACT_REQUEST_K9, k9State == K9_NONE);
     if (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) addMenuItem("Request EMS", ACT_REQUEST_EMS, !emsRequested);
     if (partnerPed >= 0 && stopVehicle >= 0 && stopPed >= 0) addMenuItem("Partner: run that plate", ACT_PARTNER_PLATE,
                                                                        !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
@@ -597,7 +624,7 @@ void Game::openPauseMenu() {
     menu.id = MENU_PAUSE;
     menu.selected = 0;
     menu.count = 0;
-    snprintf(menu.title, sizeof(menu.title), "Paused - Hudson City PD   (shift %d, %d h on the job)", shiftsWorked, (int)(careerSeconds / 3600.0f));
+    snprintf(menu.title, sizeof(menu.title), "Paused - %s, HCPD   (shift %d, %d h on the job)", rankName(rank), shiftsWorked, (int)(careerSeconds / 3600.0f));
     addMenuItem("Resume", ACT_RESUME, true);
     addMenuItem("Respawn at the precinct", ACT_RESPAWN, true);
     addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
@@ -611,12 +638,20 @@ void Game::openPauseMenu() {
         addMenuItem(wx, ACT_WEATHER, true);
     }
     addMenuItem(partnerOn ? "Partner: riding with you" : "Partner: riding alone", ACT_TOGGLE_PARTNER, true);
+    {
+        char t[64];
+        snprintf(t, sizeof(t), "Patrol car: %s%s", carChoice ? "Police utility" : "Police sedan", rank < 1 ? "  (more at Senior Officer)" : "");
+        addMenuItem(t, ACT_NEXT_CAR, rank >= 1);
+        int next = -1;
+        for (int l = 0; l < LIVERIES; ++l) if (liveryRank(l) > rank) { next = l; break; }
+        if (next >= 0) snprintf(t, sizeof(t), "Paint: %s  (next at %s)", liveryName(livery), rankName(liveryRank(next)));
+        else snprintf(t, sizeof(t), "Paint: %s", liveryName(livery));
+        addMenuItem(t, ACT_NEXT_LIVERY, rank >= 1);
+    }
     addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
     addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
-    addMenuItem("Car: R2 gas  L2 brake/reverse  Square handbrake", ACT_NONE, false);
-    addMenuItem("Circle lights  L3 siren  R3 horn  L1 pull over  R1 CAD", ACT_NONE, false);
-    addMenuItem("Triangle get in/out  Cross talk  Select radio", ACT_NONE, false);
-    addMenuItem("On foot: right stick look  R2 sprint  Square tackle/cuff", ACT_NONE, false);
+    addMenuItem("Drive R2/L2  Circle lights  L3 siren  L1 pull over  R1 CAD", ACT_NONE, false);
+    addMenuItem("Triangle in/out  Cross talk  Select radio  Square cuff", ACT_NONE, false);
 }
 
 void Game::selectMenuAction(int action) {
@@ -813,6 +848,26 @@ void Game::doAction(int action) {
         menu.id = MENU_NONE;
         return;
     }
+    case ACT_REQUEST_AIR:
+        requestAir();
+        menu.id = MENU_NONE;
+        return;
+    case ACT_REQUEST_K9:
+        requestK9();
+        menu.id = MENU_NONE;
+        return;
+    case ACT_NEXT_CAR:
+    case ACT_NEXT_LIVERY:
+        if (playerInCar()) { notice(0, "Park and step out to change the car."); return; }
+        if (action == ACT_NEXT_CAR) {
+            do carChoice = (carChoice + 1) % PATROL_CARS; while (carRank(carChoice) > rank);
+        } else {
+            do livery = (livery + 1) % LIVERIES; while (liveryRank(livery) > rank);
+        }
+        applyPatrolCar();
+        openPauseMenu();
+        selectMenuAction(action);
+        return;
     case ACT_TOGGLE_PARTNER:
         partnerOn = !partnerOn;
         if (partnerOn) spawnPartner(); else removePartner();
@@ -849,10 +904,10 @@ void Game::doAction(int action) {
         if (me.vehicle >= 0) exitVehicle(playerPed);
         Vehicle& car = vehicles[playerCar];
         int passenger = car.rearPassenger;
-        car.reset(MODEL_POLICE, world.playerSpawn(), world.playerSpawnHeading());
-        car.color[0] = car.color[1] = car.color[2] = 235;
+        car.reset(carModel(carChoice), world.playerSpawn(), world.playerSpawnHeading());
         strcpy(car.plate, "HCPD-27");
         car.rearPassenger = passenger;
+        applyPatrolCar();
         enterVehicleAsDriver(playerPed, playerCar);
         camYaw = car.heading;
         menu.id = MENU_NONE;
@@ -947,6 +1002,7 @@ void Game::updateCallouts(float dt) {
         }
         return;
     }
+    if (isNorthportCallout(calloutType)) { updateNorthportCallout(dt); return; }
     if (calloutType == CALLOUT_WANTED) {
         if (calloutPed < 0 || !peds[calloutPed].active) { if (custodyPed != calloutPed) endCallout("Lost the suspect."); return; }
         Ped& s = peds[calloutPed];
@@ -998,13 +1054,27 @@ void Game::updateCallouts(float dt) {
 void Game::offerCallout(int forceType) {
     calloutType = rng.rangeInt(1, CALLOUT_TYPES - 1);
     if (lateNight() && rng.chance(0.4f)) calloutType = rng.chance(0.6f) ? CALLOUT_DUI : CALLOUT_BURGLARY;   // bars let out, shops are dark
-    if (forceType > 0) calloutType = forceType;
     Vec2 me = playerPos();
+    {
+        Vec2 np((world.avenueX(World::RIVER_COL + 1) + world.avenueX(World::AVENUES - 1)) * 0.5f,
+                (world.streetZ(World::NORTH_S0) + world.streetZ(World::NORTH_S1)) * 0.5f);
+        bool nearNorthport = (np - me).len() < 1300.0f;
+        if (isNorthportCallout(calloutType) && !nearNorthport) calloutType = rng.rangeInt(1, CALLOUT_WAREHOUSE - 1);
+        if (nearNorthport && lateNight() && rng.chance(0.3f)) calloutType = CALLOUT_SMUGGLING;   // the docks are busy at night
+    }
+    if (forceType > 0) calloutType = forceType;
     for (int tries = 0; tries < 40; ++tries) {
         Node n;
         if (world.randomNodeNear(rng, me, 200.0f, 480.0f, &n, 0)) { calloutPos = world.nodePos(n); break; }
     }
     calloutRoom = -1;
+    if (isNorthportCallout(calloutType)) {
+        // Northport: a warehouse street, Vernon Blvd, or the waterfront road on the north shore
+        int a = World::RIVER_COL + 1 + rng.rangeInt(0, 1), s = rng.rangeInt(World::NORTH_S0 + 1, World::NORTH_S1 - 2);
+        if (calloutType == CALLOUT_RACING) { a = World::RIVER_COL + 1; s = World::NORTH_S0 + 1; }
+        if (calloutType == CALLOUT_SMUGGLING) s = World::NORTH_S1;
+        calloutPos = world.nodePos(Node{a, s});
+    }
     if (calloutType == CALLOUT_BURGLARY) {
         // A shop (not the precinct) a few blocks away
         int best = -1;
@@ -1042,6 +1112,17 @@ void Game::offerCallout(int forceType) {
     } else if (calloutType == CALLOUT_CRASH) {
         snprintf(callNarrative[0], sizeof(callNarrative[0]), "Two-car collision, one driver hurt");
         snprintf(callNarrative[1], sizeof(callNarrative[1]), "Request EMS on arrival");
+    } else if (calloutType == CALLOUT_WAREHOUSE) {
+        static const char* A[3] = {"Alarm at a Northport warehouse, loading dock", "Security guard sees men loading a van",
+                                   "Night watchman reports a forced roll-up door"};
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "%s", A[rng.next() % 3]);
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Van at the curb, driver may be waiting");
+    } else if (calloutType == CALLOUT_RACING) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Two cars racing on Vernon Blvd, running reds");
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Coupe and a sedan. Expect a pursuit");
+    } else if (calloutType == CALLOUT_SMUGGLING) {
+        snprintf(callNarrative[0], sizeof(callNarrative[0]), "Harbor unit: crates unloaded from a boat");
+        snprintf(callNarrative[1], sizeof(callNarrative[1]), "Box truck on the north shore road");
     } else if (calloutType == CALLOUT_DOMESTIC) {
         static const char* A[3] = {"Neighbor reports couple fighting outside", "RP hears screaming on the street",
                                    "Caller says her ex won't leave"};
@@ -1065,7 +1146,9 @@ void Game::startCallout() {
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     Node n = world.nearestNode(calloutPos);
     Vec2 corner = world.nodePos(n) + Vec2(World::ROAD_HALF + 2.0f, World::ROAD_HALF + 2.0f);
-    if (calloutType == CALLOUT_SHOTS) {
+    if (isNorthportCallout(calloutType)) {
+        if (!startNorthportCallout(n)) { calloutState = CO_IDLE; return; }
+    } else if (calloutType == CALLOUT_SHOTS) {
         // The shooter hangs around the corner; frightened people run from it
         calloutPed = spawnPed(corner, 0.0f, 1.0f);
         if (calloutPed < 0) { calloutState = CO_IDLE; return; }
@@ -1363,6 +1446,7 @@ void Game::updatePursuitVisibility(float dt) {
     // The player (in or out of the car) and every police unit can keep eyes on the suspect.
     Vec2 me = playerPos();
     if ((s - me).len() < 120.0f && !world.lineBlocked(me, s)) seen = true;
+    if (airHasEyes) seen = true;   // Air 3 is overhead
     for (int v = 0; v < MAX_VEHICLES && !seen; ++v) {
         const Vehicle& c = vehicles[v];
         if (!c.active || !isPoliceModel(c.model) || v == playerCar || c.driver < 0) continue;
@@ -1421,4 +1505,150 @@ void Game::radioChatter(float dt) {
     char buf[112];
     snprintf(buf, sizeof(buf), lines[k], where);
     notice(1, "%s", buf);
+}
+
+// ================================================================== Northport callouts
+// Warehouse break-in: a van at the curb with the getaway driver inside, a burglar loading it.
+// Dock smuggling: a box truck on the waterfront road, a man carrying crates to it.
+// Street racing: two cars flat out on Vernon Blvd.
+bool Game::startNorthportCallout(const Node& n) {
+    Node to = n;
+    for (int dir = 0; dir < 4; ++dir) {
+        Node t = n;
+        if (dir == 0) t.a++; else if (dir == 1) t.a--; else if (dir == 2) t.s++; else t.s--;
+        if (world.linkExists(n, t) && World::boroughOf(t.s) == 2) { to = t; if (dir < 2) break; }
+    }
+    if (calloutType == CALLOUT_RACING) {
+        Node r0 = {World::RIVER_COL + 1, World::NORTH_S0}, r1 = {World::RIVER_COL + 1, World::NORTH_S0 + 1};
+        int a = spawnVehicle(MODEL_COUPE, r0, r1, 30.0f, 0.6f, true);
+        int b = spawnVehicle(rng.chance(0.5f) ? MODEL_SEDAN : MODEL_COMPACT, r0, r1, 14.0f, 0.4f, true);
+        if (a < 0 || b < 0) { if (a >= 0) despawnVehicle(a); if (b >= 0) despawnVehicle(b); return false; }
+        int racers[2] = {a, b};
+        for (int k = 0; k < 2; ++k) {
+            AiDriver& d = ai[racers[k]];
+            d.racer = true;
+            d.redRunner = true;
+            d.cruiseSpeed = k == 0 ? 31.0f : 29.0f;
+            vehicles[racers[k]].vel = vehicles[racers[k]].forward() * 20.0f;
+            Profile& pr = peds[vehicles[racers[k]].driver].profile;
+            pr.speeding = 25;
+            pr.fleeChance = k == 0 ? 1.0f : 0.0f;
+            pr.attitude = k == 0 ? ATT_HOSTILE : ATT_NERVOUS;
+            if (rng.chance(0.4f)) pr.license = LICENSE_SUSPENDED;
+        }
+        calloutVehicle = a;
+        calloutExtra[0] = b;
+        notice(1, "Dispatch: Two vehicles racing on Vernon Blvd, a coupe and a sedan. Code 3.");
+        snprintf(objective, sizeof(objective), "Catch the street racers in Northport.");
+        return true;
+    }
+    bool dock = calloutType == CALLOUT_SMUGGLING;
+    int model = dock ? MODEL_BOX_TRUCK : MODEL_VAN;
+    int v = spawnVehicle(model, n, to, 34.0f, 0.8f, true);
+    if (v < 0) return false;
+    Vehicle& car = vehicles[v];
+    car.pos = car.pos + car.right() * (World::CURB_OFFSET - World::LANE_OFFSET);   // at the curb
+    car.vel = Vec2(0, 0);
+    ai[v].mode = DRIVE_PARKED;
+    ai[v].laneOffset = ai[v].targetOffset = World::CURB_OFFSET;
+    if (car.passenger >= 0) { peds[car.passenger].active = false; car.passenger = -1; }
+    int drv = car.driver;
+    // The man at the back of the vehicle (on the sidewalk side)
+    Vec2 back = car.pos - car.forward() * (car.spec().length * 0.5f + 1.3f) + car.right() * 1.2f;
+    int m = spawnPed(back, car.heading, 0.8f);
+    if (m < 0) { despawnVehicle(v); return false; }
+    Ped& s = peds[m];
+    s.state = PED_LOITER;
+    s.homeCar = v;
+    s.profile.attitude = ATT_NERVOUS;
+    s.profile.fleeChance = 0.5f;
+    Profile& dp = peds[drv].profile;
+    if (dock) {
+        s.profile.contraband = rng.chance(0.4f) ? ITEM_GUN : ITEM_DRUGS;
+        dp.contraband = s.profile.contraband;           // the cargo
+        if (rng.chance(0.5f)) dp.warrant = WARRANT_FELONY;
+        notice(1, "Dispatch: Harbor unit reports crates going from a boat into a box truck, north shore. Code 2.");
+        snprintf(objective, sizeof(objective), "Check the box truck on the Northport waterfront.");
+    } else {
+        s.profile.contraband = ITEM_STOLEN_GOODS;
+        dp.contraband = ITEM_STOLEN_GOODS;
+        if (rng.chance(0.35f)) dp.warrant = WARRANT_MISDEMEANOR;
+        notice(1, "Dispatch: Burglary at a Northport warehouse, suspects loading a van. Code 2.");
+        snprintf(objective, sizeof(objective), "Stop the warehouse burglars in Northport.");
+    }
+    calloutVehicle = v;
+    calloutPed = m;
+    calloutPos = car.pos;
+    return true;
+}
+
+void Game::updateNorthportCallout(float dt) {
+    (void)dt;
+    Vec2 me = playerPos();
+    if (calloutType == CALLOUT_RACING) {
+        int a = calloutVehicle, b = calloutExtra[0];
+        if (a < 0 || !vehicles[a].active) { endCallout("Lost the racers."); return; }
+        const Vehicle& car = vehicles[a];
+        if (!calloutSpotted) {
+            if (fmodf(calloutTimer, 5.0f) < dt) { calloutPos = car.pos; hasWaypoint = true; waypoint = calloutPos; }
+            bool seen = (car.pos - me).len() < 70.0f && !world.lineBlocked(me, car.pos);
+            const Vehicle& cop = vehicles[playerCar];
+            if (seen && (cop.lightsOn || (car.pos - me).len() < 30.0f)) {
+                calloutSpotted = true;
+                if (car.driver >= 0) peds[car.driver].profile.racing = true;
+                if (b >= 0 && vehicles[b].active) {
+                    ai[b].racer = false;               // the second one gives up the race
+                    ai[b].redRunner = false;
+                    ai[b].cruiseSpeed = SPEED_LIMIT;
+                    if (vehicles[b].driver >= 0) peds[vehicles[b].driver].profile.racing = true;
+                }
+                ai[a].racer = false;
+                say("Dispatch: \"Unit 27, the coupe is not stopping!\"");
+                startPursuit(a, -1);
+                notice(0, "The coupe runs. The sedan slows down: pull it over after (L1).");
+            }
+        }
+        return;
+    }
+    // Warehouse / docks
+    int v = calloutVehicle;
+    if (calloutPed < 0 || !peds[calloutPed].active) { if (custodyPed != calloutPed) endCallout("Lost the suspect."); return; }
+    if (v < 0 || !vehicles[v].active) return;
+    Ped& s = peds[calloutPed];
+    Vehicle& car = vehicles[v];
+    if (calloutSpotted) return;
+    hasWaypoint = true;
+    waypoint = car.pos;
+    // The man keeps carrying things to the back of the vehicle
+    if (s.state == PED_LOITER) s.heading = car.heading + PI + sinf(calloutTimer * 0.7f) * 0.8f;
+    if ((car.pos - me).len() > 34.0f || world.lineBlocked(me, car.pos)) return;
+    calloutSpotted = true;
+    float r = rng.range(0.0f, 1.0f);
+    bool dock = calloutType == CALLOUT_SMUGGLING;
+    if (r < 0.4f && car.driver >= 0) {
+        // Both jump in and take off
+        s.vehicle = v; s.state = PED_IN_VEHICLE; car.passenger = calloutPed;
+        say(dock ? "Lookout: \"Go, go, go!\"" : "Driver: \"Cops! Get in!\"");
+        ai[v].laneOffset = World::CURB_OFFSET;
+        ai[v].targetOffset = World::LANE_OFFSET;
+        startPursuit(v, -1);
+    } else if (r < 0.7f) {
+        // He drops everything and runs; the driver leaves him behind
+        say(dock ? "Suspect: \"Harbor cops!\"" : "Burglar: \"Cops! Run!\"");
+        s.state = PED_FLEEING;
+        s.stateTimer = 0.0f;
+        startPursuit(-1, calloutPed);
+        if (car.driver >= 0) { ai[v].mode = DRIVE_CRUISE; ai[v].targetOffset = World::LANE_OFFSET; ai[v].cruiseSpeed = SPEED_LIMIT + 6.0f; }
+        calloutVehicle = -1;
+    } else {
+        // They give up: both told to stay put; he sits back in the passenger seat
+        s.vehicle = v; s.state = PED_IN_VEHICLE; car.passenger = calloutPed;
+        ai[v].mode = DRIVE_STOPPED;
+        stopVehicle = v;
+        stopPed = car.driver;
+        stopStage = STOP_STOPPED;
+        say("Officer: \"Police! Both of you, stay in the vehicle!\"");
+        notice(0, "They stay put. Talk to the driver (Cross), search, decide. Your partner watches the passenger.");
+        snprintf(objective, sizeof(objective), "Talk to the driver. Search for the %s.", dock ? "cargo" : "stolen goods");
+    }
 }

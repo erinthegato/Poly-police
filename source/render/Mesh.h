@@ -84,6 +84,7 @@ public:
     // Average normals of shared corners between vertex 'start' and the end (smooth shading).
     // Edges sharper than 'maxAngleDeg' or between different materials stay crisp.
     void smoothFrom(int start, float maxAngleDeg = 50.0f);
+    void flipFrom(int start);   // turn everything added since mark() 'start' to face the other way
     int mark() const { return m->vertexCount; }
     bool full() const;
     void finish();  // computes bounds
@@ -112,6 +113,18 @@ enum MeshId {
     MESH_WIPER,         // wiper arm + blade, pivot at the origin, lying along +X
     MESH_DROPS0,        // raindrops on the windshield, one mesh per wiper sector (8)
     MESH_DROPS_LAST = MESH_DROPS0 + 7,
+    MESH_DOG_BODY,      // police dog: torso + neck, faces -Z, feet on y = 0; legs hang from y = 0.42
+    MESH_DOG_HEAD,      // pivot at the top of the neck
+    MESH_DOG_LEG,       // pivot at the shoulder / hip, paw at y = -0.42
+    MESH_DOG_TAIL,      // pivot at the tail base
+    MESH_HELI,          // Air 3 fuselage, nose toward -Z, rotor mast top at y = 0
+    MESH_HELI_ROTOR,    // four main blades around the origin
+    MESH_HELI_DISC,     // blurred rotor disc (blended)
+    MESH_HELI_TAIL_ROTOR,
+    MESH_SPOT_POOL,     // searchlight pool on the ground (unit disc, blended)
+    MESH_SPOT_CONE,     // searchlight beam: apex at the origin, unit disc at y = -1 (blended)
+    MESH_SUBWAY_CAR,    // one stainless subway car, 15.5 m, origin at rail top (floor 1.1 m up), along Z
+    MESH_SUBWAY_DOOR,   // one sliding door leaf, 0.65 x 1.95 m, origin at its bottom center
     MESH_FIXED_COUNT
 };
 

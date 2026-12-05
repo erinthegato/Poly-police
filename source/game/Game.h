@@ -52,7 +52,9 @@ enum PedState {
     PED_WATCH,          // gawking at a police scene
     PED_GOTO,           // walking to a point (patrol officers at a stop)
     PED_PATH,           // jogging the park drive / walking the bridge (pathKind, pathPos)
-    PED_PARTNER         // the player's partner officer on foot (moves to target)
+    PED_PARTNER,        // the player's partner officer on foot (moves to target)
+    PED_UNIT,           // a K-9 handler or police dog on foot (moves to target at walkSpeed, faces 'danger')
+    PED_COMMUTER        // on a subway platform: waits, boards the train, or gets off and heads up the stairs
 };
 
 struct Ped {
@@ -92,6 +94,8 @@ struct Ped {
     float waveTimer;      // > 0: waving hello (joggers greet the officer)
     bool waved;
     int escortedBy;       // PED_CUFFED: who leads them (0 = the player, k + 1 = ped k)
+    bool isDog;           // a police dog (drawn as a dog, not a person)
+    bool underground;     // down in a subway station (its own floor, walls and collisions)
     float crouch;         // 0 standing .. 1 crouched behind cover
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
@@ -128,7 +132,9 @@ enum DriveMode {
     DRIVE_RESPOND     // ambulance / fire engine driving Code 3 to respondPos
 };
 
-enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP, ROLE_EMS };
+enum DriverRole { ROLE_CIVILIAN = 0, ROLE_PATROL, ROLE_BACKUP, ROLE_EMS, ROLE_K9 };
+enum AirState { AIR_NONE = 0, AIR_INBOUND, AIR_ON_SCENE, AIR_LEAVING };
+enum K9State { K9_NONE = 0, K9_ENROUTE, K9_CHASE, K9_GUARD, K9_SNIFF, K9_RETURN };
 
 // Traffic lights: every intersection runs the same cycle (avenues get the longer green).
 enum SignalState { SIGNAL_RED = 0, SIGNAL_YELLOW, SIGNAL_GREEN };
@@ -151,6 +157,7 @@ struct AiDriver {
     float weavePhase;
     int role;              // civilian, patrol unit, called-in backup
     bool redRunner;        // ignores red lights
+    bool racer;            // street racing: flat out, straight on
     bool overtaking;
     float blockedTimer;
     float honkTimer;
@@ -173,7 +180,7 @@ enum MenuAction {
     ACT_ACCEPT_CALLOUT, ACT_DECLINE_CALLOUT, ACT_BACKUP, ACT_CODE4,
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
-    ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE
+    ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -193,7 +200,11 @@ struct Notice {
 };
 
 enum CalloutType { CALLOUT_NONE = 0, CALLOUT_DUI, CALLOUT_STOLEN, CALLOUT_WANTED,
-                   CALLOUT_SHOTS, CALLOUT_BURGLARY, CALLOUT_CRASH, CALLOUT_DOMESTIC, CALLOUT_TYPES };
+                   CALLOUT_SHOTS, CALLOUT_BURGLARY, CALLOUT_CRASH, CALLOUT_DOMESTIC,
+                   CALLOUT_WAREHOUSE, CALLOUT_RACING, CALLOUT_SMUGGLING,      // Northport calls
+                   CALLOUT_TYPES };
+const char* calloutTitle(int type);   // "WAREHOUSE BREAK-IN" (CAD header)
+inline bool isNorthportCallout(int t) { return t == CALLOUT_WAREHOUSE || t == CALLOUT_RACING || t == CALLOUT_SMUGGLING; }
 enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
 
 // ---------------------------------------------------------------- CAD (in-car computer)
@@ -239,7 +250,8 @@ struct GameEvents {
     Vec2 crashPos;       // ...and where it happened (for sound distance)
     int honks;           // AI drivers honking
     float honkDistance;  // distance of the closest honk
-    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
+    int promotions;      // made rank (a fanfare)
+    void clear() { radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
 
 // ---------------------------------------------------------------- weather
@@ -326,6 +338,31 @@ public:
     int partnerCustodyPed;       // a second arrestee (the passenger), cuffed by the partner
     int armedThreat() const;     // an armed suspect facing the officers right now, or -1
     void bookOne(int pedIdx, bool* closesCallout);
+    // ---- Air support (Air 3) and the K-9 unit
+    int airState;
+    Vec3 airPos;                 // helicopter position (y = altitude)
+    Vec2 airVel;
+    float airHeading, airTimer, airOrbit, airLinger;
+    Vec2 airAim;                 // where the searchlight points
+    bool airSpotlight;           // searchlight on (dark out)
+    bool airHasEyes;             // the suspect is under the helicopter
+    int k9State, k9Car, k9Handler, k9Dog, k9Target;   // k9Target: car being sniffed or person being chased
+    float k9Timer;
+    int k9Corner;
+    void requestAir();
+    void requestK9();
+    void updateAirSupport(float dt);
+    void updateK9(float dt);
+    Vec2 suspectPos() const;     // what the pursuit is chasing (car or person)
+    // ---- Subway: trains and the people on the platforms
+    struct Train { float pos, speed, timer; int track, phase; bool doorsOpen; };   // pos: along the hall from its middle
+    Train trains[World::MAX_STATIONS];
+    int playerStation;           // the station the officer is in (-1 on the street)
+    void updateSubway(float dt);
+    float pedGround(const Ped& p) const;          // floor height under someone (street, bridge, stairs, platform)
+    Vec2 levelRoute(const Ped& p, const Vec2& goal, bool goalUnderground) const;   // via the stairs if needed
+    bool startNorthportCallout(const Node& n);
+    void updateNorthportCallout(float dt);
     void updatePartner(float dt);
     void spawnPartner();
     void removePartner();
@@ -399,6 +436,21 @@ public:
     uint32_t savedHash;
     float saveTimer;
     uint32_t statsHash() const;
+    // ---- Career: ranks earned with points and arrests unlock patrol cars and paint schemes
+    static const int RANKS = 5, LIVERIES = 5, PATROL_CARS = 2;
+    int rank;                    // highest rank reached (never goes down)
+    int livery, carChoice;       // chosen paint scheme and patrol car (saved)
+    static const char* rankName(int r);
+    static const char* rankShort(int r);        // "Sgt."
+    static int rankPoints(int r);
+    static int rankArrests(int r);
+    static const char* liveryName(int l);
+    static int liveryRank(int l);
+    static int carRank(int c);
+    static int carModel(int c);
+    int earnedRank() const;
+    void checkPromotion();
+    void applyPatrolCar();       // the cruiser takes the chosen model and paint (while parked)
     float clock;                 // seconds since start
     GameEvents events;
     Rng rng;

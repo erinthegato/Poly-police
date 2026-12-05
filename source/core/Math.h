@@ -7,6 +7,7 @@
 static const float PI = 3.14159265f;
 static const float TWO_PI = 6.2831853f;
 
+inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 inline float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 inline float signf(float v) { return v < 0.0f ? -1.0f : 1.0f; }

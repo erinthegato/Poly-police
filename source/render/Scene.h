@@ -6,6 +6,7 @@
 #include "Mesh.h"
 
 class Game;
+struct Ped;
 
 enum DrawPass {
     PASS_SKY = 0,     // drawn first, no depth writes
@@ -95,6 +96,8 @@ private:
     void computeLighting(const Game& g);
     void addVehicles(const Game& g);
     void addPeds(const Game& g);
+    void addDog(const Ped& p, float ground, float t);
+    void addSupportUnits(const Game& g);   // Air 3 and its searchlight
     void addInterior(const Game& g);
     void beginCanvas(const Mat4& mvp, bool depthTest, bool interior);
     void endCanvas();

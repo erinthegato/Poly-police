@@ -119,7 +119,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     if (out) out->flash[2] = light.night;
 
     // Rain falls in two stacked boxes that scroll down around the camera
-    if (light.rain > 0.02f && g.world.interiorAt(g.playerPos()) < 0) {
+    if (light.rain > 0.02f && g.world.interiorAt(g.playerPos()) < 0 && !g.peds[g.playerPed].underground) {
         float fall = fmodf(g.clock * 9.0f, 12.0f);
         Vec3 base(floorf(eye.x), eye.y - 6.0f - fall, floorf(eye.z));
         for (int k = 0; k < 2; ++k) {
@@ -180,6 +180,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     }
     addVehicles(g);
     addPeds(g);
+    addSupportUnits(g);
     // Steam rising from the street stacks
     for (int i = 0; i < g.world.ventCount; ++i) {
         Vec3 base(g.world.steamVents[i], 2.4f);
@@ -258,6 +259,126 @@ void Scene::addVehicles(const Game& g) {
     }
 }
 
+// ------------------------------------------------------------------ the police dog
+// Trots with diagonal leg pairs (gallops when fast), wags when standing, sits for an alert.
+void Scene::addDog(const Ped& p, float ground, float t) {
+    float spd = p.vel.len();
+    float walk = clampf(spd / 1.5f, 0.0f, 1.0f), run = clampf((spd - 4.0f) / 4.0f, 0.0f, 1.0f);
+    float ph = p.animPhase * 1.4f;
+    float bob = sinf(ph * 2.0f) * 0.02f * walk * (1.0f + run);
+    Mat4 base = Mat4::trs(Vec3(p.pos, ground), p.heading);
+    bool sit = p.pose == 1;
+    const float LEG = 0.42f, lx = 0.09f;
+    Mat4 body = base * Mat4::translation(Vec3(0, bob, 0));
+    // Sitting: the body pivots up around the haunches, which drop to the ground
+    if (sit) body = base * Mat4::translation(Vec3(0, -0.20f, 0.08f)) * Mat4::translation(Vec3(0, 0.46f, 0.30f)) *
+                    Mat4::rotationX(0.62f) * Mat4::translation(Vec3(0, -0.46f, -0.30f));
+    else if (run > 0.0f) body = body * Mat4::rotationX(sinf(ph * 2.0f) * 0.06f * run);
+    add(MESH_DOG_BODY, PASS_OPAQUE, body);
+    Mat4 yaw = Mat4::rotationY(p.heading);
+    for (int k = 0; k < 4; ++k) {
+        bool front = k < 2;
+        float side = (k % 2 == 0) ? 1.0f : -1.0f;
+        Vec3 hipLocal(side * lx, LEG, front ? -0.27f : 0.27f);
+        Vec3 hip = body.transformPoint(hipLocal);
+        Mat4 leg;
+        if (!sit) {
+            float phase = ph + ((k == 0 || k == 3) ? 0.0f : PI);     // trot: diagonal pairs together
+            if (run > 0.0f && !front) phase = ph + PI * 0.6f + (side > 0 ? 0.0f : 0.3f);   // gallop
+            float swing = sinf(phase) * (0.5f + 0.4f * run) * walk;
+            leg = body * Mat4::translation(hipLocal) * Mat4::rotationX(swing);
+        } else if (front) {
+            // straight front legs from the raised shoulders down to the ground
+            float h = maxf(0.1f, hip.y - ground);
+            leg = Mat4::translation(hip) * yaw * Mat4::rotationX(-0.12f) * Mat4::scale(Vec3(1.0f, h / LEG, 1.0f));
+        } else {
+            // hind legs folded flat along the ground beside the haunches
+            leg = Mat4::translation(Vec3(hip.x, ground + 0.12f, hip.z)) * yaw * Mat4::rotationX(1.35f) * Mat4::scale(Vec3(1.15f, 0.75f, 1.15f));
+        }
+        add(MESH_DOG_LEG, PASS_OPAQUE, leg);
+    }
+    // Head: up and alert, a little nod with the trot (level when sitting)
+    Mat4 head = body * Mat4::translation(Vec3(0, 0.66f, -0.46f)) * Mat4::rotationX(sinf(ph * 2.0f) * 0.05f * walk - (sit ? 0.55f : 0.0f));
+    add(MESH_DOG_HEAD, PASS_OPAQUE, head);
+    float wag = walk < 0.3f ? sinf(t * 9.0f) * 0.45f : sinf(ph) * 0.15f;
+    add(MESH_DOG_TAIL, PASS_OPAQUE, body * Mat4::translation(Vec3(0, 0.50f, 0.38f)) * Mat4::rotationY(wag) * Mat4::rotationX(-0.25f * run));
+}
+
+// ------------------------------------------------------------------ Air 3
+void Scene::addSupportUnits(const Game& g) {
+    // Subway trains: only worth drawing from down in (or on the stairs of) a station
+    float h;
+    int nearSt = -1;
+    const Ped& me = g.peds[g.playerPed];
+    if (me.underground) nearSt = g.world.stationAt(me.pos, 3.0f);
+    else if (g.world.inStair(me.pos, &h, &nearSt)) {}
+    if (nearSt >= 0 && g.trains[nearSt].phase != 0) {
+        const SubwayStation& s = g.world.stations[nearSt];
+        const Game::Train& t = g.trains[nearSt];
+        float dz = t.track == 0 ? 1.0f : -1.0f;
+        float tx = s.x + (t.track == 0 ? -2.2f : 2.2f);
+        float mid = (s.z0 + s.z1) * 0.5f;
+        float heading = dz > 0 ? PI : 0.0f;
+        float open = t.doorsOpen ? clampf((t.timer - 1.2f) / 0.8f, 0.0f, 1.0f) * clampf((11.0f - t.timer) / 0.8f, 0.0f, 1.0f) : 0.0f;
+        float platformSide = t.track == 0 ? -1.0f : 1.0f;   // the doors on the platform side open
+        for (int car = -1; car <= 1; ++car) {
+            float along = t.pos + car * 15.5f;
+            Vec3 c(tx, World::SUB_TRACK, mid + dz * along);
+            Mat4 m = Mat4::trs(c, heading);
+            DrawItem* it = add(MESH_SUBWAY_CAR, PASS_OPAQUE, m);
+            if (it) it->flash[2] = 1.0f;
+            for (int d = 0; d < 2; ++d) {
+                float doorZ = d == 0 ? -3.8f : 3.8f;
+                for (int leaf = -1; leaf <= 1; leaf += 2) {
+                    // local x of the platform side: the car faces along dz, so its right is -dz in world x
+                    float localSide = platformSide * (dz > 0 ? -1.0f : 1.0f);
+                    Vec3 lp(localSide * 1.49f, 1.1f, doorZ + leaf * (0.35f + open * 0.62f));
+                    add(MESH_SUBWAY_DOOR, PASS_OPAQUE, m * Mat4::translation(lp));
+                    Vec3 lq(-localSide * 1.49f, 1.1f, doorZ + leaf * 0.35f);   // far side stays shut
+                    add(MESH_SUBWAY_DOOR, PASS_OPAQUE, m * Mat4::translation(lq));
+                }
+            }
+        }
+    }
+    if (g.airState == AIR_NONE) return;
+    Vec3 hp = g.airPos;
+    float speed = g.airVel.len();
+    float pitch = -clampf(speed / 45.0f, 0.0f, 1.0f) * 0.16f;   // nose down when flying fast
+    Mat4 body = Mat4::trs(hp, g.airHeading, pitch, sinf(g.clock * 0.7f) * 0.03f);
+    if ((hp - eye).len() < MeshLibrary::FAR_DRAW + 300.0f && visible(hp, 9.0f)) {
+        DrawItem* it = add(MESH_HELI, PASS_OPAQUE, body);
+        if (it) { it->flash[2] = 1.0f; it->flash[3] = fmodf(g.clock, 1.2f) < 0.08f ? 3.0f : 0.0f; }
+        add(MESH_HELI_ROTOR, PASS_OPAQUE, body * Mat4::rotationY(g.clock * 27.0f));
+        DrawItem* d = add(MESH_HELI_DISC, PASS_BLEND, body * Mat4::scale(Vec3(5.3f, 1.0f, 5.3f)));
+        if (d) { d->tint[0] = d->tint[1] = 0.12f; d->tint[2] = 0.14f; d->tint[3] = 0.22f; }
+        add(MESH_HELI_TAIL_ROTOR, PASS_OPAQUE, body * Mat4::translation(Vec3(0.2f, -0.8f, 6.95f)) * Mat4::rotationX(g.clock * 55.0f));
+    }
+    if (!g.airSpotlight) return;
+    // The searchlight: a faint beam down to a bright pool on the ground
+    Vec3 src = body.transformPoint(Vec3(0.35f, -2.35f, -1.6f));
+    Vec3 aim(g.airAim, g.world.groundHeight(g.airAim) + (g.world.onRoad(g.airAim) ? 0.06f : 0.21f));   // above the curb
+    Vec3 dir = aim - src;
+    float L = dir.len();
+    if (L < 1.0f) return;
+    Vec3 yAxis = dir * (-1.0f / L);                       // local +Y points back up the beam
+    Vec3 xAxis = absf(yAxis.y) < 0.95f ? yAxis.cross(Vec3(0, 1, 0)).normalized() : Vec3(1, 0, 0);
+    Vec3 zAxis = xAxis.cross(yAxis).normalized();
+    float r = L * 0.055f;
+    Mat4 cone;
+    for (int i = 0; i < 3; ++i) {
+        float X[3] = {xAxis.x, xAxis.y, xAxis.z}, Y[3] = {yAxis.x, yAxis.y, yAxis.z}, Z[3] = {zAxis.x, zAxis.y, zAxis.z}, T[3] = {src.x, src.y, src.z};
+        cone.at(i, 0) = X[i] * r; cone.at(i, 1) = Y[i] * L; cone.at(i, 2) = Z[i] * r; cone.at(i, 3) = T[i];
+    }
+    float night = light.night;
+    DrawItem* c = add(MESH_SPOT_CONE, PASS_BLEND, cone);
+    if (c) { c->tint[0] = 1.0f; c->tint[1] = 0.97f; c->tint[2] = 0.88f; c->tint[3] = 0.07f * night; }
+    const float radii[3] = {r * 1.25f, r * 0.85f, r * 0.45f};
+    for (int k = 0; k < 3; ++k) {
+        DrawItem* pool = add(MESH_SPOT_POOL, PASS_BLEND, Mat4::translation(aim + Vec3(0, k * 0.01f, 0)) * Mat4::scale(Vec3(radii[k], 1.0f, radii[k])));
+        if (pool) { pool->tint[0] = 1.0f; pool->tint[1] = 0.96f; pool->tint[2] = 0.86f; pool->tint[3] = 0.20f * night; }
+    }
+}
+
 // ------------------------------------------------------------------ people (procedural animation)
 void Scene::addPeds(const Game& g) {
     const Vec2 playerPos = g.peds[g.playerPed].pos;
@@ -269,7 +390,8 @@ void Scene::addPeds(const Game& g) {
         Vec3 c(p.pos, 1.0f);
         if (!rider && ((c - eye).len() > 160.0f || !visible(c, 1.2f))) continue;
         int pass = rider ? PASS_INTERIOR : PASS_OPAQUE;
-        float ground = g.world.groundHeight(p.pos) + (g.world.onRoad(p.pos) ? 0.0f : 0.15f);
+        float ground = g.pedGround(p);
+        if (p.isDog) { addDog(p, ground, g.clock + i * 0.7f); continue; }
         float spd = p.vel.len();
         float walk = clampf(spd / 1.4f, 0.0f, 1.0f);             // 0 standing .. 1 walking
         float run = clampf((spd - 2.2f) / 3.2f, 0.0f, 1.0f);     // 0 walking .. 1 sprinting
@@ -344,7 +466,7 @@ void Scene::addPeds(const Game& g) {
         Mat4 legScale = fem ? Mat4::scale(Vec3(0.95f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         Mat4 torsoScale = (fem && outfit == OUTFIT_COP) ? Mat4::scale(Vec3(0.9f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         // Inside a room, people are lit by its ceiling lights instead of the sun (flash.w = 2 tells the shader)
-        skin[3] = g.world.interiorAt(p.pos) >= 0 ? 2.0f : 1.0f;
+        skin[3] = (g.world.interiorAt(p.pos) >= 0 || p.underground) ? 2.0f : 1.0f;
         DrawItem* it;
 #define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), pass, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
         PART(torsoPart, torso * torsoScale, shirt);
@@ -700,10 +822,15 @@ void Scene::drawCad(const Game& g, float w, float h) {
             cy += 96;
             FIELD("LOCATION", loc, white);
             snprintf(buf, sizeof(buf), "%d pts   %d arrests   %d tickets", g.score, g.arrests, g.citations);
-            FIELD("THIS SHIFT", buf, white);
+            FIELD("CAREER", buf, white);
+            if (g.rank + 1 < Game::RANKS)
+                snprintf(buf, sizeof(buf), "%s  -  %s at %d pts, %d arrests", Game::rankName(g.rank), Game::rankName(g.rank + 1),
+                         Game::rankPoints(g.rank + 1), Game::rankArrests(g.rank + 1));
+            else snprintf(buf, sizeof(buf), "%s", Game::rankName(g.rank));
+            FIELD("RANK", buf, white);
         } else {
             const char* type = g.pursuit ? "PURSUIT" : g.custodyPed >= 0 ? "PRISONER TRANSPORT" : g.calloutState != CO_IDLE ?
-                (g.calloutType == CALLOUT_DUI ? "POSSIBLE DUI" : g.calloutType == CALLOUT_STOLEN ? "STOLEN VEHICLE" : "WANTED PERSON")
+                calloutTitle(g.calloutType)
                 : "TRAFFIC STOP";
             int prio = g.pursuit ? 1 : g.callPriority;
             snprintf(buf, sizeof(buf), "#%d", g.incidentNumber);

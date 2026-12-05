@@ -23,6 +23,13 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
     float stride = lerpf(1.45f, 2.6f, clampf((spd - 1.6f) / 4.0f, 0.0f, 1.0f));
     p.animPhase = fmodf(p.animPhase + spd * dt * (TWO_PI / stride), TWO_PI);
 
+    // Subway stairs: going down past the first steps takes you underground, back up to the street
+    float stairH;
+    if (world.inStair(p.pos, &stairH)) {
+        if (stairH < -1.0f) p.underground = true;
+        else if (stairH > -0.4f) p.underground = false;
+    }
+    if (p.underground) { world.collideUnderground(p.pos, 0.3f); return; }   // no buildings or cars down there
     // Bump into buildings and cars.
     world.collideCircle(p.pos, 0.35f, 0);
     for (int v = 0; v < MAX_VEHICLES; ++v) {
@@ -73,6 +80,7 @@ void Game::exitVehicle(int pedIdx) {
 void Game::enterVehicleAsDriver(int pedIdx, int v) {
     Ped& p = peds[pedIdx];
     Vehicle& car = vehicles[v];
+    p.underground = false;
     p.vehicle = v;
     p.homeCar = v;
     p.state = PED_IN_VEHICLE;
@@ -189,6 +197,7 @@ void Game::updatePeds(float dt) {
             // Walk behind the officer holding the arm (the player or the partner).
             const Ped& lead = (p.escortedBy > 0 && peds[p.escortedBy - 1].active) ? peds[p.escortedBy - 1] : player;
             Vec2 spot = lead.pos - headingDir(lead.heading) * 1.0f + headingDir(lead.heading).right() * 0.4f;
+            spot = levelRoute(p, spot, lead.underground);   // down or up the subway stairs after them
             Vec2 to = routeVia(p.pos, spot) - p.pos;
             float d = to.len();
             float speed = d > 0.4f ? minf(6.0f, d * 2.5f) : 0.0f;
@@ -253,7 +262,7 @@ void Game::attachToSidewalk(Ped& p) {
         a = ba; s = bs;
     }
     p.blockA = a; p.blockS = s;
-    if (p.loopInset < 8.0f) p.loopInset = rng.range(8.7f, 10.2f);
+    if (p.loopInset < 8.0f) p.loopInset = rng.range(9.1f, 10.2f);
     float x0, z0, x1, z1;
     blockRect(world, a, s, p.loopInset, &x0, &z0, &x1, &z1);
     float w = x1 - x0, h = z1 - z0;
@@ -275,7 +284,7 @@ int Game::spawnAmbientPed(int a, int s) {
     Ped& p = peds[i];
     p.ambient = true;
     p.blockA = a; p.blockS = s;
-    p.loopInset = rng.range(8.7f, 10.2f);
+    p.loopInset = rng.range(9.1f, 10.2f);
     p.loopDir = rng.chance(0.5f) ? 1.0f : -1.0f;
     p.loopPos = rng.range(0.0f, loopLength(p));
     p.walkSpeed = rng.range(1.15f, 1.65f);
@@ -620,6 +629,44 @@ void Game::updateAmbientPed(int i, float dt) {
             float keep = p.loopDir;
             attachToSidewalk(p);
             p.loopDir = keep;
+        }
+        break;
+    }
+    case PED_COMMUTER: {
+        Vec2 goal = p.target;
+        if (p.pathKind == 2) {
+            // Off the train: up the nearest stairs and back into the city
+            int st = world.stationAt(p.pos, 3.0f);
+            if (!p.underground && !world.inStair(p.pos, 0)) { p.ambient = true; attachToSidewalk(p); break; }
+            if (st < 0) st = 0;
+            float best = 1e30f;
+            Vec2 exitPt = p.pos;
+            for (int i = 0; i < 2; ++i) {
+                Vec2 t = world.stairTop(st, i);
+                if ((t - p.pos).lenSq() < best) { best = (t - p.pos).lenSq(); exitPt = t - world.stairDir(st, i) * 3.0f; }
+            }
+            goal = levelRoute(p, exitPt, false);
+        }
+        Vec2 d = goal - p.pos;
+        if (d.len() > 0.35f) movePed(p, d.normalized(), p.walkSpeed, dt);
+        else {
+            movePed(p, Vec2(0, 0), 0.0f, dt);
+            if (p.pathKind == 1) { p.active = false; break; }   // stepped onto the train
+            if (p.pathKind == 0) {
+                Vec2 look = p.danger - p.pos;
+                if (look.len() > 0.1f) p.heading = wrapAngle(p.heading + wrapAngle(dirHeading(look) - p.heading) * minf(1.0f, dt * 2.0f));
+            }
+        }
+        break;
+    }
+    case PED_UNIT: {
+        // K-9 handler and dog: go to the target, then face what they're watching
+        Vec2 d = p.target - p.pos;
+        if (d.len() > 0.4f) movePed(p, d.normalized(), p.walkSpeed, dt);
+        else {
+            movePed(p, Vec2(0, 0), 0.0f, dt);
+            Vec2 look = p.danger - p.pos;
+            if (look.len() > 0.1f) p.heading = wrapAngle(p.heading + wrapAngle(dirHeading(look) - p.heading) * minf(1.0f, dt * 4.0f));
         }
         break;
     }

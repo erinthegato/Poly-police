@@ -73,7 +73,9 @@ bool SoundBank::load(const uint8_t* bytes, uint32_t size) {
 
 AudioMixer::AudioMixer()
     : enginePitch(40), engineVol(0), engineTarget(40), engineVolTarget(0), sirenVol(0), sirenTarget(0), sirenMode(0),
-      skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), rainVol(0), rainTarget(0), rainLP(0), rainHP(0), rainDrop(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
+      skidVol(0), skidTarget(0), hornVol(0), hornTarget(0), rainVol(0), rainTarget(0), rainLP(0), rainHP(0), rainDrop(0),
+      rotorVol(0), rotorTarget(0), rotorPhase(0), rotorLP(0), rotorPan(0),
+      trainVol(0), trainTarget(0), trainLP(0), squealVol(0), squealTarget(0), squealPhase(0), subT(0), otherSirenVol(0), otherSirenTarget(0), otherSirenPan(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
       noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
@@ -191,8 +193,30 @@ void AudioMixer::update(const Game& g) {
     sirenMode = car.siren;
     sirenTarget = car.siren != SIREN_OFF ? (inCar ? 0.32f : 0.42f * carAtt) : 0.0f;
     skidTarget = car.skid * 0.35f * carAtt;
-    rainTarget = g.weather.rain * (g.world.interiorAt(listener) >= 0 ? 0.05f : 0.22f);
+    bool below = me.underground;
+    rainTarget = g.weather.rain * ((g.world.interiorAt(listener) >= 0 || below) ? 0.03f : 0.22f);
+    // The subway: a train rumbling through the tunnel and the brakes squealing as it stops
+    trainTarget = squealTarget = 0.0f;
+    if (below && g.playerStation >= 0) {
+        const Game::Train& t = g.trains[g.playerStation];
+        if (t.phase == 1 || t.phase == 3) {
+            float near = clampf(1.0f - (absf(t.pos) - 30.0f) / 70.0f, 0.0f, 1.0f);
+            trainTarget = 0.35f * near * clampf(t.speed / 10.0f + 0.2f, 0.0f, 1.0f);
+            if (t.phase == 1 && t.speed < 7.0f && t.speed > 0.5f) squealTarget = 0.06f;
+        }
+    }
     hornTarget = car.horn ? 0.3f * carAtt : 0.0f;
+    // The helicopter: loud overhead, carries a long way, muffled inside the car or a building
+    rotorTarget = 0.0f;
+    if (g.airState != AIR_NONE) {
+        Vec3 l(listener, 1.6f);
+        float d = (g.airPos - l).len();
+        rotorTarget = clampf(1.0f - d / 900.0f, 0.0f, 1.0f);
+        rotorTarget = rotorTarget * rotorTarget * 0.32f * (inCar ? 0.55f : 1.0f) * (g.world.interiorAt(listener) >= 0 ? 0.3f : 1.0f);
+        Vec2 rel = Vec2(g.airPos.x, g.airPos.z) - listener;
+        float yaw = inCar ? g.vehicles[g.playerCar].heading : g.camYaw;
+        rotorPan = rel.lenSq() > 1.0f ? clampf(rel.normalized().dot(headingDir(yaw).right()), -1.0f, 1.0f) * 0.6f : 0.0f;
+    }
 
     // Loudest other siren (backup units)
     otherSirenTarget = 0.0f;
@@ -251,7 +275,7 @@ void AudioMixer::update(const Game& g) {
         doorWasOpen[r] = o;
     }
     // Indoors the street goes quiet
-    indoor = g.playerInterior >= 0 ? 1.0f : 0.0f;
+    indoor = (g.playerInterior >= 0 || me.underground) ? 1.0f : 0.0f;   // (and down in the subway)
 
     // ---- Soundtrack: follows what's happening
     int want = MUS_PATROL;
@@ -349,6 +373,29 @@ void AudioMixer::render(float* out, int frames) {
             }
             float sl = (rainLP + drops * 0.6f) * rainVol, sr = (rainLP * 0.9f + rnd() * 0.08f + drops * 0.6f) * rainVol;
             L += sl; R += sr;
+        }
+        // ---- Subway train: deep filtered rumble with the clack of the rail joints; brake squeal
+        trainVol += (trainTarget - trainVol) * 0.0003f;
+        squealVol += (squealTarget - squealVol) * 0.0005f;
+        if (trainVol > 0.001f || squealVol > 0.001f) {
+            trainLP += (rnd() - trainLP) * 0.02f;
+            subT += dt;
+            if (subT > 1000.0f) subT -= 1000.0f;
+            float clack = fmodf(subT * 3.1f, 1.0f) < 0.03f ? 0.6f : 0.0f;
+            squealPhase += 3150.0f * dt; if (squealPhase > 1.0f) squealPhase -= 1.0f;
+            float s = (trainLP * 3.0f + clack * (rnd() - 0.5f)) * trainVol + sinf(squealPhase * TWO_PI) * squealVol * (0.7f + 0.3f * sinf(subT * 23.0f));
+            L += s; R += s;
+        }
+        // ---- Helicopter: low-passed noise chopped by the blades (about 6 whops a second) and a hum
+        rotorVol += (rotorTarget - rotorVol) * 0.0004f;
+        if (rotorVol > 0.001f) {
+            rotorPhase += 6.2f * dt;
+            if (rotorPhase > 1.0f) rotorPhase -= 1.0f;
+            rotorLP += (rnd() - rotorLP) * 0.06f;
+            float chop = sinf(rotorPhase * PI);
+            chop = chop * chop * chop * chop;
+            float s = (rotorLP * 2.2f * (0.25f + chop) + sinf(rotorPhase * TWO_PI * 3.0f) * 0.05f) * rotorVol;
+            L += s * (1.0f - rotorPan); R += s * (1.0f + rotorPan);
         }
         // ---- Horn: two detuned tones
         if (hornVol > 0.001f) {

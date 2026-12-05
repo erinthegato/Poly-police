@@ -668,5 +668,70 @@ int main(int argc, char** argv) {
         look(Vec3(pk.x, 1.7f, pk.z), Vec3(pk2.x, 1.6f, pk2.z));
         shot(dir, "27_park_night");
     }
+
+    // Air 3 over a street at night, searchlight on a corner
+    {
+        Vec2 c = w.nodePos(Node{6, 9});
+        clearArea(c, 90.0f);
+        game.airState = AIR_ON_SCENE;
+        game.airPos = Vec3(c.x + 25.0f, 62.0f, c.z + 2.0f);
+        game.airHeading = 1.9f;
+        game.airVel = Vec2(0, 0);
+        game.airAim = c + Vec2(-8.0f, 3.0f);
+        game.airSpotlight = true;
+        look(Vec3(c.x - 70.0f, 1.7f, c.z + 1.0f), Vec3(c.x + 30.0f, 24.0f, c.z + 1.0f));
+        shot(dir, "38_air3_night");
+        // Day: the helicopter close by, and the K-9 team at a traffic stop with the new paints
+        game.startShift(11 * 60);
+        game.airSpotlight = false;
+        game.airPos = Vec3(c.x + 25.0f, 35.0f, c.z - 20.0f);
+        look(Vec3(c.x - 20.0f, 1.7f, c.z + World::ROAD_HALF + 3.0f), Vec3(c.x + 25.0f, 33.0f, c.z - 20.0f));
+        shot(dir, "39_air3_day");
+        game.airState = AIR_NONE;
+        Vec2 k = w.nodePos(Node{3, 4}) + Vec2(45.0f, World::CURB_OFFSET);
+        clearArea(k, 70.0f);
+        placeCar(MODEL_POLICE_SUV, k, PI * 0.5f, 40, 46, 58);                  // K-9 unit
+        placeCar(MODEL_POLICE, k + Vec2(-9.0f, 0.0f), PI * 0.5f, 34, 44, 84);   // Highway navy
+        placeCar(MODEL_POLICE_SUV, k + Vec2(-18.0f, 0.0f), PI * 0.5f, 112, 115, 122);   // Ghost grey
+        Look handler = {true, false, OUTFIT_COP, HAIR_SHORT, SHOES_BOOT, {28, 36, 64}, {22, 26, 44}, 2, {30, 22, 18}};
+        placePed(k + Vec2(4.0f, -4.2f), PI * 1.3f, PED_STANDING, handler);
+        int d = placePed(k + Vec2(2.6f, -3.4f), PI * 1.6f, PED_STANDING, handler);
+        if (d >= 0) { game.peds[d].isDog = true; game.peds[d].vel = Vec2(0, 0); }
+        int d2 = placePed(k + Vec2(-4.0f, -4.6f), PI * 0.5f, PED_STANDING, handler);
+        if (d2 >= 0) { game.peds[d2].isDog = true; game.peds[d2].vel = Vec2(1.8f, 0); game.peds[d2].animPhase = 1.1f; game.peds[d2].pose = 0; }
+        look(Vec3(k.x + 1.0f, 1.5f, k.z - 9.5f), Vec3(k.x - 3.0f, 0.6f, k.z - 3.0f));
+        shot(dir, "40_k9_unit");
+        int d3 = placePed(k + Vec2(0.0f, -4.6f), PI * 0.5f, PED_STANDING, handler);
+        if (d3 >= 0) { game.peds[d3].isDog = true; game.peds[d3].pose = 1; }
+        look(Vec3(k.x + 2.5f, 0.9f, k.z - 7.5f), Vec3(k.x - 0.5f, 0.4f, k.z - 4.4f));
+        shot(dir, "41_k9_close");
+    }
+
+    // The subway: the entrance on the sidewalk, the platform with a train in, the stairs
+    if (w.stationCount > 0) {
+        const SubwayStation& st = w.stations[0];
+        Vec2 top = w.stairTop(0, 0);
+        clearArea(top, 60.0f);
+        look(Vec3(top.x + 1.6f, 1.7f, top.z - 7.0f), Vec3(top.x - 0.3f, -0.8f, top.z + 4.0f));
+        shot(dir, "42_subway_entrance");
+        Ped& me = game.peds[game.playerPed];
+        me.underground = true;
+        me.pos = Vec2(st.x - 8.0f, st.z0 + 30.0f);
+        game.trains[0].phase = 2; game.trains[0].pos = 0.0f; game.trains[0].timer = 6.0f; game.trains[0].doorsOpen = true; game.trains[0].track = 0;
+        Look rider = {false, false, OUTFIT_JACKET, HAIR_SHORT, SHOES_SNEAKER, {60, 70, 90}, {40, 40, 50}, 1, {30, 22, 18}};
+        Look rider2 = {false, true, OUTFIT_F_COAT, HAIR_LONG, SHOES_FLAT, {150, 40, 50}, {30, 30, 36}, 0, {90, 60, 30}};
+        int r1 = placePed(Vec2(st.x - 6.5f, st.z0 + 24.0f), PI * 0.5f, PED_STANDING, rider);
+        int r2 = placePed(Vec2(st.x - 8.5f, st.z0 + 36.0f), PI * 0.4f, PED_STANDING, rider2);
+        if (r1 >= 0) game.peds[r1].underground = true;
+        if (r2 >= 0) game.peds[r2].underground = true;
+        look(Vec3(st.x - 5.8f, World::SUB_FLOOR + 1.65f, st.z0 + 15.0f), Vec3(st.x - 3.0f, World::SUB_FLOOR + 1.0f, st.z0 + 40.0f));
+        shot(dir, "43_subway_platform");
+        game.trains[0].phase = 0;
+        look(Vec3(st.x - 6.0f, World::SUB_FLOOR + 1.65f, (st.z0 + st.z1) * 0.5f), Vec3(st.x + 9.0f, World::SUB_FLOOR + 2.4f, (st.z0 + st.z1) * 0.5f - 6.0f));
+        shot(dir, "44_subway_across");
+        look(Vec3(top.x, World::SUB_FLOOR + 1.65f, top.z + World::STAIR_LEN + 3.0f), Vec3(top.x, -1.0f, top.z));
+        shot(dir, "45_subway_stairs");
+        me.underground = false;
+    }
     return 0;
 }

@@ -9,6 +9,92 @@ World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), int
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {
     pathCount = benchCount = parkWallStart = parkWallEnd = 0;
+    stationCount = 0;
+}
+
+// ---- Subway
+Vec2 World::stairTop(int st, int i) const {
+    const SubwayStation& s = stations[st];
+    return i == 0 ? Vec2(s.x - STAIR_X, s.z0 + 3.0f) : Vec2(s.x + STAIR_X, s.z1 - 3.0f);
+}
+Vec2 World::stairDir(int st, int i) const { (void)st; return i == 0 ? Vec2(0, 1) : Vec2(0, -1); }
+
+int World::stationAt(const Vec2& p, float margin) const {
+    for (int i = 0; i < stationCount; ++i) {
+        const SubwayStation& s = stations[i];
+        if (absf(p.x - s.x) < HALL_HALF + margin && p.z > s.z0 - margin && p.z < s.z1 + margin) return i;
+    }
+    return -1;
+}
+
+bool World::inStair(const Vec2& p, float* height, int* station, int* stair) const {
+    for (int st = 0; st < stationCount; ++st)
+        for (int i = 0; i < 2; ++i) {
+            Vec2 t = stairTop(st, i), d = stairDir(st, i);
+            float along = (p - t).dot(d), side = absf(p.x - t.x);
+            if (side > STAIR_HALF || along < -0.2f || along > STAIR_LEN) continue;
+            float u = clampf(along / STAIR_LEN, 0.0f, 1.0f);
+            if (height) *height = 0.15f + (SUB_FLOOR - 0.15f) * u;
+            if (station) *station = st;
+            if (stair) *stair = i;
+            return true;
+        }
+    return false;
+}
+
+float World::undergroundHeight(const Vec2& p) const {
+    float h;
+    return inStair(p, &h) ? h : SUB_FLOOR;
+}
+
+bool World::nearStair(const Vec2& p, float margin) const {
+    for (int st = 0; st < stationCount; ++st)
+        for (int i = 0; i < 2; ++i) {
+            Vec2 t = stairTop(st, i), d = stairDir(st, i);
+            float along = (p - t).dot(d);
+            if (absf(p.x - t.x) < STAIR_HALF + margin && along > -margin - 1.0f && along < STAIR_LEN + margin) return true;
+        }
+    return false;
+}
+
+// Underground there are no buildings or cars: the hall walls, the track pit and the stairways.
+void World::collideUnderground(Vec2& pos, float r) const {
+    int st = stationAt(pos, 2.0f);
+    if (st < 0) {   // lost underground (shouldn't happen): back onto the nearest platform
+        float best = 1e30f;
+        for (int i = 0; i < stationCount; ++i) {
+            Vec2 c(stations[i].x - 7.0f, (stations[i].z0 + stations[i].z1) * 0.5f);
+            if ((c - pos).lenSq() < best) { best = (c - pos).lenSq(); st = i; }
+        }
+        if (st < 0) return;
+        pos = Vec2(stations[st].x - 7.0f, (stations[st].z0 + stations[st].z1) * 0.5f);
+        return;
+    }
+    const SubwayStation& s = stations[st];
+    // Inside a stairway: stay between its walls (it opens onto the platform at the bottom)
+    for (int i = 0; i < 2; ++i) {
+        Vec2 t = stairTop(st, i), d = stairDir(st, i);
+        float along = (pos - t).dot(d);
+        if (absf(pos.x - t.x) < STAIR_HALF + 0.05f && along > -0.5f && along < STAIR_LEN - 0.6f) {
+            pos.x = clampf(pos.x, t.x - STAIR_HALF + r * 0.6f, t.x + STAIR_HALF - r * 0.6f);
+            return;
+        }
+    }
+    // The hall box
+    pos.x = clampf(pos.x, s.x - HALL_HALF + r, s.x + HALL_HALF - r);
+    pos.z = clampf(pos.z, s.z0 + r, s.z1 - r);
+    // The track pit between the platforms
+    if (absf(pos.x - s.x) < PLATFORM_EDGE + r) pos.x = s.x + (pos.x < s.x ? -1.0f : 1.0f) * (PLATFORM_EDGE + r);
+    // Beside a stairway (it rises over the platform): keep off it
+    for (int i = 0; i < 2; ++i) {
+        Vec2 t = stairTop(st, i), d = stairDir(st, i);
+        float along = (pos - t).dot(d);
+        float lo = -3.5f, hi = STAIR_LEN - 0.8f;     // also the dead end behind the top of the stairs
+        if (along > lo && along < hi && absf(pos.x - t.x) < STAIR_HALF + r) {
+            float push = STAIR_HALF + r;
+            pos.x = t.x + (pos.x < t.x ? -push : push);
+        }
+    }
 }
 
 void World::addTree(const Vec2& p, float size) {
@@ -664,6 +750,35 @@ void World::generate(uint32_t seed) {
             steamVents[ventCount++] = p;
         }
 
+    // ---- Subway stations under four avenues
+    {
+        struct Want { const char* name; int a, s; } want[MAX_STATIONS] = {
+            {"49 St - 7 Av", 5, 8}, {"45 St - 10 Av", 2, 4}, {"Lexington Av - 59 St", 9, 18}, {"Kent Av - N 4 St", RIVER_COL + 2, BORO_S0 + 3}};
+        stationCount = 0;
+        for (int i = 0; i < MAX_STATIONS; ++i) {
+            const Want& w = want[i];
+            Node n0 = {w.a, w.s}, n1 = {w.a, w.s + 1};
+            if (!linkExists(n0, n1) || !walkableBlock(w.a - 1, w.s) || !walkableBlock(w.a, w.s)) continue;
+            SubwayStation& st = stations[stationCount++];
+            snprintf(st.name, sizeof(st.name), "%s", w.name);
+            st.a = w.a; st.s = w.s;
+            st.x = avenueX(w.a);
+            st.z0 = streetZ(w.s) + ROAD_HALF + SIDEWALK;
+            st.z1 = streetZ(w.s + 1) - ROAD_HALF - SIDEWALK;
+        }
+        // Railings around each stairway on the sidewalk (open at the top end)
+        for (int st = 0; st < stationCount; ++st)
+            for (int i = 0; i < 2; ++i) {
+                Vec2 t = stairTop(st, i), d = stairDir(st, i);
+                float za = t.z, zb = t.z + d.z * STAIR_LEN;
+                float lo = minf(za, zb), hi = maxf(za, zb);
+                addSolid(t.x - STAIR_HALF - 0.08f, lo, t.x - STAIR_HALF, hi, true);
+                addSolid(t.x + STAIR_HALF, lo, t.x + STAIR_HALF + 0.08f, hi, true);
+                float zbk = d.z > 0 ? hi : lo;
+                addSolid(t.x - STAIR_HALF - 0.08f, zbk - 0.04f, t.x + STAIR_HALF + 0.08f, zbk + 0.04f, true);
+            }
+    }
+
     // Lamp posts along every existing road link, both sides, skipping the intersections.
     for (int a = 0; a < AVENUES; ++a)
         for (int st = 0; st < STREETS - 1; ++st) {
@@ -672,6 +787,7 @@ void World::generate(uint32_t seed) {
             for (float z = streetZ(st) + inset + 4.0f; z < streetZ(st + 1) - inset - 2.0f; z += 32.0f)
                 for (int side = -1; side <= 1; side += 2) {
                     if (lampCount >= MAX_LAMPS) break;
+                    if (nearStair(Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z), 0.8f)) continue;   // not in a stairway
                     LampPost& l = lamps[lampCount++];
                     l.pos = Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z);
                     l.heading = side > 0 ? -PI * 0.5f : PI * 0.5f;  // arm reaches over the road

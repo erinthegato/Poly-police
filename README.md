@@ -11,7 +11,8 @@ files). The sound effects and the soundtrack were made with ElevenLabs (`assets/
 
 > **Status:** core gameplay, AI, enterable buildings, 11 vehicle types, high-poly people,
 > rumble, sound effects, a soundtrack, the open world, weather, day and night shifts, seven
-> kinds of callouts, a partner, EMS and fire, two boroughs and a PS Vita edition are done (see Roadmap).
+> kinds of callouts plus three in Northport, a partner, EMS and fire, air support and a K-9 unit,
+> the subway, career ranks, two boroughs and a PS Vita edition are done (see Roadmap).
 
 ## The city
 
@@ -26,6 +27,12 @@ files). The sound effects and the soundtrack were made with ElevenLabs (`assets/
   rowhouses, a waterfront promenade.
 - **Northport**: across the Northport Bridge. Vernon Blvd, Crescent Ave and Steinway Ave,
   30th Rd to 37th Rd: old warehouses and factories, new glass towers along the water.
+- **Green guide signs** over both ends of both bridges, and name plates on the Northport truss.
+- **The subway**: four stations you can walk down into: 49 St - 7 Av, 45 St - 10 Av (by the
+  precinct), Lexington Av - 59 St and Kent Av - N 4 St. Green globe lamps mark the stairs; down
+  below there are white tile walls with the station name, benches, and the silver H train
+  pulling in, opening its doors and heading off into the tunnel. Commuters wait, board and get
+  off. Your partner (and your prisoner) follow you down the stairs.
 
 Only the blocks around you are built in full detail. A second PPU thread builds them as you
 drive and the far blocks are freed; everything further out is drawn as a light version.
@@ -126,17 +133,41 @@ Dispatch offers calls (accept with Select / the CAD):
 - **Domestic disturbance:** take the caller's statement first. It only gives you cause to
   arrest if there really was an assault; otherwise a warning is the right call.
 
+Northport calls (offered when you're in or near Northport):
+- **Warehouse break-in:** a burglar loading a van, the driver waiting. They drive off, run,
+  or give up; the man in the passenger seat is your partner's.
+- **Street racing:** a coupe and a sedan flat out down Vernon Blvd. Hit your lights: the coupe
+  runs, the sedan gives up (racing is arrestable).
+- **Suspicious unloading at the docks** (mostly at night): crates going into a box truck on
+  the waterfront road. Search the truck; your partner takes the second man.
+
 ## Your partner, EMS and fire
 
 - **Partner officer:** rides in the passenger seat. On a stop they get out with you and cover
   the passenger side, run plates for you ("Partner: run that plate" on the radio), chase runners
-  on foot and call things out. Turn them off in the pause menu if you like to work alone.
+  on foot and call things out. Facing an armed suspect they get behind the cruiser. When you
+  arrest a driver, they pull the passenger out and run them (a warrant or drugs: cuffed; clean:
+  free to go), and they walk prisoners to the back seat (it holds two). Turn them off in the
+  pause menu if you like to work alone.
+- **Air support (Air 3):** request it on the radio in a pursuit. The helicopter is overhead in
+  about 15 seconds and the suspect can't lose you while it's watching; at night its searchlight
+  follows them.
+- **K-9 unit:** request it in a foot chase (Rex runs the suspect down) or on a traffic stop
+  (Rex sniffs around the car and sits if there are drugs: that's your probable cause).
 - **Ambulances and fire engines** drive to scenes with lights and sirens; traffic pulls over
   for them. Request EMS on a crash call, or see them on their own calls around the city.
 - **Wipers:** D-pad up in the car (or tap WIPER on the Vita touchscreen). Rain beads up on the
   windshield and the blades clear it.
 - **Saving:** your score, shifts worked, time on duty and options save on their own
   (PS3: in the game's folder, Vita: `ux0:data/PolyPolice/save.dat`).
+
+## Career
+
+Points and arrests carry over between shifts. Make rank: **Police Officer**, **Senior Officer**
+(1,500 pts, 5 arrests), **Sergeant** (4,000, 15), **Lieutenant** (8,000, 30) and **Captain**
+(15,000, 60). Every rank unlocks something for your patrol car in the pause menu: the police
+utility and Highway navy paint, then Ghost grey, Midnight black and Heritage cream. The CAD shows
+your rank and what the next one takes.
 
 ## The in-car screens
 
@@ -227,3 +258,5 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] PS Vita edition: PS1-style people, front touchscreen controls
 - [x] Partner officer, ambulances and fire engines, wipers and rain on the glass, saving
 - [x] Second borough (Northport) and a second bridge (steel truss)
+- [x] Smarter partner (cover, passengers, back seat), Northport callouts, career ranks
+- [x] Air support with a searchlight, K-9 unit, subway stations with trains

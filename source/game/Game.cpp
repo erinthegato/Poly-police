@@ -31,7 +31,63 @@ void colorName(const uint8_t c[3], char* out, int size) {
     snprintf(out, size, "%s", n);
 }
 
-Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPerfOption(false), perfMode(false), inputEaten(false), accumulator(0) { partnerOn = true; }
+Game::Game() : playerPed(0), playerCar(0), cullFlip(false), musicOn(true), hasPerfOption(false), perfMode(false), inputEaten(false), accumulator(0) {
+    partnerOn = true;
+    rank = livery = carChoice = 0;
+}
+
+// ---- Career
+static const char* RANK_NAMES[Game::RANKS] = {"Police Officer", "Senior Officer", "Sergeant", "Lieutenant", "Captain"};
+static const char* RANK_SHORT[Game::RANKS] = {"P.O.", "S.P.O.", "Sgt.", "Lt.", "Capt."};
+static const int RANK_POINTS[Game::RANKS] = {0, 1500, 4000, 8000, 15000};
+static const int RANK_ARRESTS[Game::RANKS] = {0, 5, 15, 30, 60};
+static const struct { const char* name; uint8_t r, g, b; int rank; } LIVERY[Game::LIVERIES] = {
+    {"Classic white", 235, 235, 235, 0}, {"Highway navy", 34, 44, 84, 1}, {"Ghost grey", 112, 115, 122, 2},
+    {"Midnight black", 24, 24, 28, 3}, {"Heritage cream", 222, 212, 182, 4}};
+const char* Game::rankName(int r) { return RANK_NAMES[clampi(r, 0, RANKS - 1)]; }
+const char* Game::rankShort(int r) { return RANK_SHORT[clampi(r, 0, RANKS - 1)]; }
+int Game::rankPoints(int r) { return RANK_POINTS[clampi(r, 0, RANKS - 1)]; }
+int Game::rankArrests(int r) { return RANK_ARRESTS[clampi(r, 0, RANKS - 1)]; }
+const char* Game::liveryName(int l) { return LIVERY[clampi(l, 0, LIVERIES - 1)].name; }
+int Game::liveryRank(int l) { return LIVERY[clampi(l, 0, LIVERIES - 1)].rank; }
+int Game::carRank(int c) { return c == 1 ? 1 : 0; }
+int Game::carModel(int c) { return c == 1 ? MODEL_POLICE_SUV : MODEL_POLICE; }
+
+int Game::earnedRank() const {
+    int r = 0;
+    while (r + 1 < RANKS && score >= RANK_POINTS[r + 1] && arrests >= RANK_ARRESTS[r + 1]) r++;
+    return r;
+}
+
+void Game::checkPromotion() {
+    int e = earnedRank();
+    if (e <= rank) return;
+    rank++;
+    const char* unlock = rank == 1 ? "the police utility and the Highway navy paint" :
+                         rank == 2 ? "the Ghost grey paint" : rank == 3 ? "the Midnight black paint" : "the Heritage cream paint";
+    notice(2, "PROMOTED to %s! Unlocked: %s (pause menu).", rankName(rank), unlock);
+    say("Dispatch: \"All units, congratulations to %s on making %s.\"", "Unit 27", rankName(rank));
+    addCadLog(1, "Promotion: %s", rankName(rank));
+    events.promotions++;
+}
+
+void Game::applyPatrolCar() {
+    if (carRank(carChoice) > rank) carChoice = 0;
+    if (liveryRank(livery) > rank) livery = 0;
+    Vehicle& car = vehicles[playerCar];
+    if (playerInCar() || car.speed() > 0.5f) return;
+    int model = carModel(carChoice);
+    if (car.model != model) {
+        int pass = car.passenger, r1 = car.rearPassenger, r2 = car.rearPassenger2;
+        Vec2 pos = car.pos;
+        float h = car.heading;
+        car.reset(model, pos, h);
+        car.passenger = pass; car.rearPassenger = r1; car.rearPassenger2 = r2;
+        strcpy(car.plate, "HCPD-27");
+    }
+    const auto& L = LIVERY[livery];
+    car.color[0] = L.r; car.color[1] = L.g; car.color[2] = L.b;
+}
 
 void Game::init(uint32_t seed) {
     rng = Rng(seed);
@@ -58,6 +114,7 @@ void Game::init(uint32_t seed) {
     car.color[0] = car.color[1] = car.color[2] = 235;
     strcpy(car.plate, "HCPD-27");
     ai[playerCar].mode = DRIVE_NONE;
+    applyPatrolCar();
     p.pos = car.driverDoorPos();
     p.heading = car.heading;
 
@@ -75,6 +132,14 @@ void Game::init(uint32_t seed) {
     partnerChatter = 90.0f;
     partnerSaidStop = partnerSaidRun = partnerSaidCover = false;
     partnerTask = PT_NONE; partnerTaskCar = -1; partnerCustodyPed = -1;
+    airState = AIR_NONE; airPos = Vec3(0, 0, 0); airVel = Vec2(0, 0); airHeading = airTimer = airOrbit = airLinger = 0.0f;
+    airAim = Vec2(0, 0); airSpotlight = airHasEyes = false;
+    k9State = K9_NONE; k9Car = k9Handler = k9Dog = k9Target = -1; k9Timer = 0.0f; k9Corner = 0;
+    playerStation = -1;
+    for (int i = 0; i < World::MAX_STATIONS; ++i) {
+        trains[i].pos = 200.0f; trains[i].speed = 0.0f; trains[i].timer = 10.0f + i * 17.0f;
+        trains[i].track = i & 1; trains[i].phase = 0; trains[i].doorsOpen = false;
+    }
     if (partnerOn) spawnPartner();
     menu.id = MENU_NONE; menu.count = 0;
     cadOpen = false; cadTab = CAD_CALL; incidentNumber = 4810; callPriority = 3;
@@ -207,36 +272,45 @@ static uint32_t get32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 1
 
 uint32_t Game::statsHash() const {
     uint32_t h = 2166136261u;
-    const int v[13] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
-                       haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0};
-    for (int i = 0; i < 13; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
+    const int v[16] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
+                       haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0,
+                       rank, livery, carChoice};
+    for (int i = 0; i < 16; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
     return h;
 }
 
 void Game::writeSave(uint8_t* out) const {
     memset(out, 0, SAVE_SIZE);
     memcpy(out, "PPSV", 4);
-    put32(out + 4, 2);   // version
-    const int32_t v[14] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
-                           haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0};
-    for (int i = 0; i < 14; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
+    put32(out + 4, 3);   // version
+    const int32_t v[17] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
+                           haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0,
+                           rank, livery, carChoice};
+    for (int i = 0; i < 17; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + out[i];
     put32(out + SAVE_SIZE - 4, sum);
 }
 
 bool Game::readSave(const uint8_t* in, int size) {
-    if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0 || get32(in + 4) != 2) return false;
+    if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0) return false;
+    uint32_t version = get32(in + 4);
+    if (version != 2 && version != 3) return false;   // version 2: before ranks
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + in[i];
     if (sum != get32(in + SAVE_SIZE - 4)) return false;
-    int32_t v[14];
-    for (int i = 0; i < 14; ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
+    int32_t v[17] = {0};
+    for (int i = 0; i < (version >= 3 ? 17 : 14); ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
     score = v[0]; arrests = v[1]; citations = v[2]; warnings = v[3]; mistakes = v[4]; escapes = v[5];
     shiftsWorked = v[6] + 1;   // this is a new shift
     careerSeconds = (float)v[7];
     haptics.enabled = v[8] != 0; musicOn = v[9] != 0; cullFlip = v[10] != 0; perfMode = v[11] != 0;
     weather.mode = (v[12] >= 0 && v[12] <= WX_KINDS) ? v[12] : 0;
+    rank = clampi(v[14], 0, RANKS - 1);
+    livery = clampi(v[15], 0, LIVERIES - 1);
+    carChoice = clampi(v[16], 0, PATROL_CARS - 1);
+    if (version < 3) rank = earnedRank();   // older saves: rank from the record
+    applyPatrolCar();
     bool wantPartner = v[13] != 0;
     if (wantPartner != partnerOn) { partnerOn = wantPartner; if (partnerOn) spawnPartner(); else removePartner(); }
     savedHash = statsHash();
@@ -247,6 +321,7 @@ bool Game::readSave(const uint8_t* in, int size) {
 void Game::step(float dt) {
     clock += dt;
     careerSeconds += dt;
+    checkPromotion();
     updateWeather(dt);
     // Save a few seconds after anything worth keeping changes (not every frame)
     saveTimer += dt;
@@ -307,6 +382,9 @@ void Game::step(float dt) {
     updatePeds(dt);
     updatePolice(dt);
     updatePursuitVisibility(dt);
+    updateAirSupport(dt);
+    updateK9(dt);
+    updateSubway(dt);
     updateCallouts(dt);
     manageTraffic(dt);
     manageAmbientPeds();
@@ -491,7 +569,7 @@ void Game::updateCamera(float dt) {
     // Mouse-like look with a little acceleration.
     camYaw = wrapAngle(camYaw + rx * absf(rx) * 3.0f * dt + rx * 0.8f * dt);
     camPitch = clampf(camPitch - (ry * absf(ry) * 2.2f + ry * 0.5f) * dt, -1.3f, 1.3f);
-    float ground = world.groundHeight(p.pos) + (world.onRoad(p.pos) ? 0.0f : 0.15f);
+    float ground = pedGround(p);
     float spd = p.vel.len();
     float eyeH = 1.66f;
     float bobAmt = clampf(spd / 6.4f, 0.0f, 1.0f);
@@ -647,6 +725,8 @@ void Game::updatePartner(float dt) {
     // ---- On foot
     p.state = PED_PARTNER;
     p.crouch = maxf(0.0f, p.crouch - dt * 3.0f);
+    // Left far behind (out of sight): catch up, a few steps behind the officer
+    if (!playerInCar() && (p.pos - me.pos).len() > 150.0f) { p.pos = me.pos - headingDir(camYaw) * 3.0f; p.vel = Vec2(0, 0); p.underground = me.underground; }
 
     // Armed suspect facing us: get behind the cruiser, on the far side from the gun.
     int threat = armedThreat();
@@ -686,7 +766,7 @@ void Game::updatePartner(float dt) {
         Ped& s = peds[escort];
         Vec2 door = car.rearDoorPos();
         bool holding = (s.pos - p.pos).len() < 2.2f;
-        p.target = holding ? door : s.pos;
+        p.target = holding ? levelRoute(p, door, false) : levelRoute(p, s.pos, s.underground);
         p.walkSpeed = holding ? 1.7f : 3.5f;
         if (holding && car.speed() < 1.0f && (p.pos - door).len() < 1.6f && (s.pos - door).len() < 2.8f && (car.rearPassenger < 0 || car.rearPassenger2 < 0)) {
             s.state = PED_IN_CUSTODY;
@@ -741,11 +821,12 @@ void Game::updatePartner(float dt) {
     if (playerInCar()) {
         // Back to the passenger door; hop in. If the car pulls away, jump in when close.
         Vec2 door = car.passengerDoorPos();
-        p.target = door;
+        p.target = levelRoute(p, door, false);
         p.walkSpeed = (door - p.pos).len() > 8.0f ? 5.0f : 1.8f;
         bool close = (door - p.pos).len() < 1.4f || ((car.pos - p.pos).len() < 30.0f && car.speed() > 3.0f) || (car.pos - p.pos).len() > 150.0f;
         if (close && car.passenger < 0) {
             p.vehicle = playerCar;
+            p.underground = false;
             p.state = PED_IN_VEHICLE;
             car.passenger = partnerPed;
             partnerTimer = 0.0f;
@@ -774,11 +855,13 @@ void Game::updatePartner(float dt) {
         p.walkSpeed = (p.target - p.pos).len() > 8.0f ? 4.6f : ((p.target - p.pos).len() > 3.0f ? 2.6f : 1.5f);
         return;
     }
-    // Follow a couple of steps behind and to the right
+    // Follow a couple of steps behind and to the right (down into the subway too)
     Vec2 back = headingDir(camYaw);
     Vec2 spot = me.pos - back * 1.8f + back.right() * 1.4f;
     if (stopStage != STOP_NONE && stopPed >= 0) spot = me.pos + (me.pos - peds[stopPed].pos).normalized() * 1.5f + back.right() * 2.2f;
-    if ((spot - p.pos).len() > 1.2f) p.target = spot;
+    if (me.underground) spot = me.pos - back * 1.6f;   // close behind on the platform
+    spot = levelRoute(p, spot, me.underground);
+    if ((spot - p.pos).len() > 1.2f || p.underground != me.underground) p.target = spot;
     p.walkSpeed = (p.target - p.pos).len() > 6.0f ? 4.5f : 1.6f;
 }
 
@@ -966,9 +1049,9 @@ void Game::despawnVehicle(int v) {
 
 bool Game::isInvolved(int v) const {
     return v == playerCar || v == stopVehicle || v == pursuitVehicle || v == calloutVehicle ||
-           (calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH && v == calloutExtra[0]) ||
+           (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
-           ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP;
+           ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE);
 }
 
 void Game::manageTraffic(float dt) {

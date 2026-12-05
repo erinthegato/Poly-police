@@ -66,6 +66,8 @@ void Profile::generate(Rng& rng, float crimeLevel) {
 
     clocked = 0.0f;
     assault = false;
+    racing = false;
+    dogAlert = false;
     statementTaken = false;
     twist = TWIST_NONE;
     ranRedLight = false;
@@ -82,6 +84,7 @@ bool Profile::hasProbableCause() const {
     if (searched && (contraband == ITEM_DRUGS || contraband == ITEM_GUN || contraband == ITEM_STOLEN_GOODS)) return true;
     if (plateRan && vehicleStolen) return true;
     if (statementTaken && assault) return true;
+    if (racing) return true;
     return false;
 }
 

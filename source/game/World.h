@@ -77,6 +77,14 @@ struct Interior {
     }
 };
 
+// A subway station: a platform hall under an avenue between two streets, with a stair down
+// from each sidewalk (west stair at the south end going north, east stair at the north end).
+struct SubwayStation {
+    char name[28];
+    int a, s;              // the avenue, and the street at the hall's south end
+    float x, z0, z1;       // avenue center line; the hall runs from z0 to z1
+};
+
 // Axis-aligned collision box (buildings are split into several around their rooms).
 struct Solid { float minX, minZ, maxX, maxZ; bool low; };   // low = waist-high furniture (doesn't block sight)
 struct LampPost { Vec2 pos; float heading; uint8_t style; };   // style 0 street (cobra head), 1 park (acorn globe)
@@ -188,6 +196,25 @@ public:
     int treeCount;
     LampPost lamps[MAX_LAMPS];
     int lampCount;
+    // ---- The subway
+    static const int MAX_STATIONS = 4;
+    static constexpr float SUB_FLOOR = -6.0f;      // platform level
+    static constexpr float SUB_TRACK = -7.1f;      // rails
+    static constexpr float SUB_CEIL = -2.2f;       // hall ceiling (the street is above it)
+    static constexpr float STAIR_LEN = 9.5f;       // street to platform
+    static constexpr float STAIR_HALF = 0.65f;     // half width of a stairway
+    static constexpr float STAIR_X = 7.95f;        // stairway center from the avenue center (next to the curb)
+    static constexpr float PLATFORM_EDGE = 4.4f;   // the tracks lie between the two platforms
+    static constexpr float HALL_HALF = 11.0f;      // the hall reaches under both sidewalks
+    SubwayStation stations[MAX_STATIONS];
+    int stationCount;
+    Vec2 stairTop(int st, int i) const;            // where the stairway opens on the sidewalk
+    Vec2 stairDir(int st, int i) const;            // downhill direction
+    int stationAt(const Vec2& p, float margin = 0.0f) const;   // hall footprint
+    bool inStair(const Vec2& p, float* height, int* station = 0, int* stair = 0) const;
+    float undergroundHeight(const Vec2& p) const;  // stair or platform height
+    void collideUnderground(Vec2& pos, float radius) const;
+    bool nearStair(const Vec2& p, float margin) const;
     Vec2 steamVents[MAX_VENTS];   // orange-and-white steam stacks in the road
     int ventCount;
     Interior interiors[MAX_INTERIORS];

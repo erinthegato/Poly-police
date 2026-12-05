@@ -70,6 +70,8 @@ private:
     float skidVol, skidTarget;
     float hornVol, hornTarget;
     float rainVol, rainTarget, rainLP, rainHP, rainDrop;   // rain: hiss outside, drumming on the roof inside
+    float rotorVol, rotorTarget, rotorPhase, rotorLP, rotorPan;   // Air 3 overhead: the blade "whop"
+    float trainVol, trainTarget, trainLP, squealVol, squealTarget, squealPhase, subT;   // subway: rumble, brake squeal
     float otherSirenVol, otherSirenTarget, otherSirenPan;
     float ambienceVol;
     bool inCar;

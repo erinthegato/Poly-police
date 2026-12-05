@@ -209,6 +209,18 @@ void MeshBuilder::latheX(const float* R, const float* X, int count, int sides) {
     }
 }
 
+void MeshBuilder::flipFrom(int start) {
+    for (int i = start; i < m->vertexCount; ++i) {
+        Vertex& v = m->vertices[i];
+        v.nx = -v.nx; v.ny = -v.ny; v.nz = -v.nz;
+    }
+    for (int k = m->indexCount - 3; k >= 0; k -= 3) {
+        uint16_t* t = m->indices + k;
+        if (t[0] < start || t[1] < start || t[2] < start) break;
+        uint16_t tmp = t[1]; t[1] = t[2]; t[2] = tmp;
+    }
+}
+
 void MeshBuilder::smoothFrom(int start, float maxAngleDeg) {
     int end = m->vertexCount;
     int n = end - start;
@@ -1109,12 +1121,12 @@ static void buildParkPiece(MeshBuilder& b, const World& w, int a, int s, bool lo
 // ---- Sign lettering from the HUD font: each glyph is sampled on a coarse grid and every
 // horizontal run of "ink" becomes one quad. 'origin' is the bottom-left of the first letter,
 // 'along' the reading direction (unit), letters 'height' meters tall. Returns the text width.
-static float signTextWidth(const char* text, float height) {
+float signTextWidth(const char* text, float height) {
     float px = height / font::CELL_H, w = 0;
     for (const char* c = text; *c; ++c) { int i = (unsigned char)*c - 32; if (i >= 0 && i < 96) w += font::advance[i] * px; }
     return w;
 }
-static void signText(MeshBuilder& b, Vec3 origin, Vec3 along, float height, const char* text) {
+void signText(MeshBuilder& b, Vec3 origin, Vec3 along, float height, const char* text) {
     const int G = 2;                                  // sample every 2 font pixels
     float px = height / font::CELL_H;
     Vec3 up(0, 1, 0);
@@ -1480,6 +1492,216 @@ static void buildTruss(MeshBuilder& b, const World& w, float bz, float xa, float
 // Is a building, tree or lamp at p inside chunk c?
 static bool inChunk(const World& w, const Vec2& p, int c) { return chunkIndexFor(w, p) == c; }
 
+// A horizontal rectangle with the subway stairway openings cut out (recursive split around each hole).
+static void slabWithHoles(MeshBuilder& b, float x0, float z0, float x1, float z1, float y, const World& w, int from) {
+    if (x1 - x0 < 0.01f || z1 - z0 < 0.01f) return;
+    for (int st = 0; st < w.stationCount; ++st)
+        for (int i = 0; i < 2; ++i) {
+            if (st * 2 + i < from) continue;
+            Vec2 t = w.stairTop(st, i), d = w.stairDir(st, i);
+            float hx0 = t.x - World::STAIR_HALF, hx1 = t.x + World::STAIR_HALF;
+            float hz0 = minf(t.z, t.z + d.z * World::STAIR_LEN), hz1 = maxf(t.z, t.z + d.z * World::STAIR_LEN);
+            if (hx1 <= x0 || hx0 >= x1 || hz1 <= z0 || hz0 >= z1) continue;
+            int next = st * 2 + i + 1;
+            slabWithHoles(b, x0, z0, x1, maxf(z0, hz0), y, w, next);                 // in front of the hole
+            slabWithHoles(b, x0, minf(z1, hz1), x1, z1, y, w, next);                 // behind it
+            slabWithHoles(b, x0, maxf(z0, hz0), maxf(x0, hx0), minf(z1, hz1), y, w, next);   // left
+            slabWithHoles(b, minf(x1, hx1), maxf(z0, hz0), x1, minf(z1, hz1), y, w, next);   // right
+            return;
+        }
+    b.quad(Vec3(x0, y, z1), Vec3(x1, y, z1), Vec3(x1, y, z0), Vec3(x0, y, z0), x0, z1, x1, z0);
+}
+
+// ---- Subway station under an avenue: platforms, tracks running off into tunnels, white tile
+// walls with the station name in the mosaic band, fluorescent lights and the stairways.
+static void buildStairway(MeshBuilder& b, const World& w, int st, int i) {
+    Vec2 t2 = w.stairTop(st, i), d2 = w.stairDir(st, i);
+    Vec3 t(t2.x, 0.15f, t2.z), d(d2.x, 0, d2.z), side(1, 0, 0);
+    const float L = World::STAIR_LEN, H = World::STAIR_HALF, F = World::SUB_FLOOR;
+    // Steps: tread and riser, with a yellow nosing line
+    const int N = 32;
+    float run = L / N, rise = (0.15f - F) / N;
+    for (int k = 0; k < N; ++k) {
+        float y = 0.15f - (k + 1) * rise;
+        Vec3 p0 = t + d * (k * run), p1 = t + d * ((k + 1) * run);
+        b.color(128, 126, 122, MAT_INDOOR);
+        Vec3 a0 = p0 - side * H + Vec3(0, y - 0.15f, 0), a1 = p0 + side * H + Vec3(0, y - 0.15f, 0);
+        Vec3 b0 = p1 - side * H + Vec3(0, y - 0.15f, 0), b1 = p1 + side * H + Vec3(0, y - 0.15f, 0);
+        if (d.z > 0) b.quad(a0, b0, b1, a1); else b.quad(a1, b1, b0, a0);                 // tread (faces up)
+        Vec3 r0 = a0 + Vec3(0, rise, 0), r1 = a1 + Vec3(0, rise, 0);
+        if (d.z > 0) b.quad(a0, a1, r1, r0); else b.quad(a1, a0, r0, r1);                 // riser (faces up the stairs)
+        b.color(200, 170, 40, MAT_INDOOR);
+        Vec3 n0 = a0 + d * 0.05f + Vec3(0, 0.005f, 0), n1 = a1 + d * 0.05f + Vec3(0, 0.005f, 0);
+        if (d.z > 0) b.quad(a0 + Vec3(0, 0.005f, 0), n0, n1, a1 + Vec3(0, 0.005f, 0)); else b.quad(a1 + Vec3(0, 0.005f, 0), n1, n0, a0 + Vec3(0, 0.005f, 0));
+    }
+    // Side walls: white tile inside the stairway (street level down to the steps), and the outside
+    // faces seen from the platform (floor to the hall ceiling)
+    for (int s = -1; s <= 1; s += 2) {
+        Vec3 wx = side * (s * H);
+        Vec3 top0 = t + wx, top1 = t + wx + d * L;
+        b.color(222, 222, 214, MAT_INDOOR);
+        Vec3 q0 = top0 + Vec3(0, -0.2f, 0), q1 = top1 + Vec3(0, F - 0.15f - 0.2f, 0), q2 = top1, q3 = top0;
+        Vec3 n = (q1 - q0).cross(q3 - q0);
+        if (n.dot(side * (-(float)s)) > 0) b.quad(q0, q1, q2, q3); else b.quad(q3, q2, q1, q0);
+        // outside face (toward the platform), from 3.5 m behind the top to just before the bottom
+        Vec3 o0 = t + wx * 1.06f - d * 3.5f + Vec3(0, F - 0.15f, 0), o1 = t + wx * 1.06f + d * (L - 0.8f) + Vec3(0, F - 0.15f, 0);
+        Vec3 o2 = o1 + Vec3(0, World::SUB_CEIL - F, 0), o3 = o0 + Vec3(0, World::SUB_CEIL - F, 0);
+        Vec3 on = (o1 - o0).cross(o3 - o0);
+        b.color(222, 222, 214, MAT_INDOOR);
+        if (on.dot(side * (float)s) > 0) b.quad(o0, o1, o2, o3); else b.quad(o3, o2, o1, o0);
+    }
+    // The ends of the opening in the hall ceiling
+    b.color(200, 200, 194, MAT_INDOOR);
+    Vec3 e0 = t - side * H + Vec3(0, World::SUB_CEIL - 0.15f, 0), e1 = t + side * H + Vec3(0, World::SUB_CEIL - 0.15f, 0);
+    if (d.z > 0) b.quad(e0, e1, e1 + Vec3(0, 0.15f - World::SUB_CEIL, 0), e0 + Vec3(0, 0.15f - World::SUB_CEIL, 0));
+    else b.quad(e1, e0, e0 + Vec3(0, 0.15f - World::SUB_CEIL, 0), e1 + Vec3(0, 0.15f - World::SUB_CEIL, 0));
+    Vec3 f0 = e0 + d * L, f1 = e1 + d * L;
+    if (d.z > 0) b.quad(f1, f0, f0 + Vec3(0, 0.15f - World::SUB_CEIL, 0), f1 + Vec3(0, 0.15f - World::SUB_CEIL, 0));
+    else b.quad(f0, f1, f1 + Vec3(0, 0.15f - World::SUB_CEIL, 0), f0 + Vec3(0, 0.15f - World::SUB_CEIL, 0));
+    // On the sidewalk: green railings around the opening, the globe lamps and a SUBWAY sign
+    b.color(30, 60, 40);
+    for (int s = -1; s <= 1; s += 2) {
+        Vec3 r = t + side * (s * (H + 0.04f));
+        b.beam(r + Vec3(0, 1.0f, 0), r + d * L + Vec3(0, 1.0f, 0), 0.05f);
+        for (int k = 0; k <= 6; ++k) b.beam(r + d * (L * k / 6.0f), r + d * (L * k / 6.0f) + Vec3(0, 1.0f, 0), 0.035f);
+    }
+    b.beam(t - side * (H + 0.04f) + d * L + Vec3(0, 1.0f, 0), t + side * (H + 0.04f) + d * L + Vec3(0, 1.0f, 0), 0.05f);
+    for (int s = -1; s <= 1; s += 2) {
+        Vec3 post = t + side * (s * (H + 0.04f));
+        b.color(30, 60, 40);
+        b.beam(post, post + Vec3(0, 2.4f, 0), 0.07f);
+        b.color(80, 255, 130, MAT_GLOW);
+        b.sphere(post + Vec3(0, 2.62f, 0), 0.2f, 8, 6, 1.0f);
+    }
+    b.color(20, 20, 22);
+    Vec3 sg = t + Vec3(0, 2.15f, 0) - d * 0.02f;
+    b.box(sg - side * 0.62f - Vec3(0, 0.16f, 0.03f), sg + side * 0.62f + Vec3(0, 0.16f, 0.03f), true, true);
+    b.color(236, 236, 230, MAT_GLOW);
+    float th = 0.22f, tw = signTextWidth("SUBWAY", th);
+    Vec3 along = d.z > 0 ? Vec3(1, 0, 0) : Vec3(-1, 0, 0);   // reads from the sidewalk side
+    signText(b, sg - d * 0.035f - along * (tw * 0.5f) - Vec3(0, 0.1f, 0), along, th, "SUBWAY");
+}
+
+static void buildStation(MeshBuilder& b, const World& w, int st) {
+    const SubwayStation& s = w.stations[st];
+    const float F = World::SUB_FLOOR, T = World::SUB_TRACK - 0.15f, C = World::SUB_CEIL;
+    const float E = World::PLATFORM_EDGE, HH = World::HALL_HALF, TUN = 110.0f;
+    float x = s.x, z0 = s.z0, z1 = s.z1;
+    // Platforms
+    for (int sd = -1; sd <= 1; sd += 2) {
+        float xa = sd < 0 ? x - HH : x + E, xb = sd < 0 ? x - E : x + HH;
+        b.color(146, 144, 138, MAT_INDOOR);
+        b.quad(Vec3(xa, F, z1), Vec3(xb, F, z1), Vec3(xb, F, z0), Vec3(xa, F, z0));
+        // yellow warning strip and the platform edge face
+        float ex = x + sd * E, ix = x + sd * (E + 0.6f);
+        b.color(215, 180, 40, MAT_INDOOR);
+        float sa = minf(ex, ix), sb = maxf(ex, ix);
+        b.quad(Vec3(sa, F + 0.005f, z1), Vec3(sb, F + 0.005f, z1), Vec3(sb, F + 0.005f, z0), Vec3(sa, F + 0.005f, z0));
+        b.color(90, 88, 84, MAT_INDOOR);
+        if (sd < 0) b.quad(Vec3(ex, T, z1), Vec3(ex, T, z0), Vec3(ex, F, z0), Vec3(ex, F, z1));   // faces the pit
+        else b.quad(Vec3(ex, T, z0), Vec3(ex, T, z1), Vec3(ex, F, z1), Vec3(ex, F, z0));
+        // Side walls: white tile with a maroon mosaic band and the station name
+        float wx = x + sd * HH;
+        b.color(226, 226, 218, MAT_INDOOR);
+        if (sd < 0) b.quad(Vec3(wx, F, z1), Vec3(wx, F, z0), Vec3(wx, C, z0), Vec3(wx, C, z1));
+        else b.quad(Vec3(wx, F, z0), Vec3(wx, F, z1), Vec3(wx, C, z1), Vec3(wx, C, z0));
+        b.color(120, 34, 36, MAT_INDOOR);
+        float bx = wx - sd * 0.02f;
+        if (sd < 0) b.quad(Vec3(bx, -4.15f, z1), Vec3(bx, -4.15f, z0), Vec3(bx, -3.35f, z0), Vec3(bx, -3.35f, z1));
+        else b.quad(Vec3(bx, -4.15f, z0), Vec3(bx, -4.15f, z1), Vec3(bx, -3.35f, z1), Vec3(bx, -3.35f, z0));
+        char shortName[16];
+        int n = 0;
+        for (const char* c = s.name; *c && *c != ' ' && n < 14; ++c) shortName[n++] = *c;   // "49", "45", "Lexington", "Kent"
+        shortName[n] = 0;
+        const char* label = s.name;
+        float th = 0.5f, tw = signTextWidth(label, th);
+        if (tw > 9.0f) { th *= 9.0f / tw; tw = 9.0f; }
+        Vec3 along = sd < 0 ? Vec3(0, 0, -1) : Vec3(0, 0, 1);   // reads left to right from the platform
+        b.color(236, 234, 226, MAT_INDOOR);
+        for (int k = 0; k < 3; ++k) {
+            float zc = z0 + (z1 - z0) * (0.2f + 0.3f * k);
+            Vec3 o(bx - sd * 0.01f, -4.0f, zc - along.z * tw * 0.5f);
+            signText(b, o, along, th, label);
+        }
+        (void)shortName;
+        // End walls of the platform
+        b.color(226, 226, 218, MAT_INDOOR);
+        b.quad(Vec3(xa, F, z0), Vec3(xb, F, z0), Vec3(xb, C, z0), Vec3(xa, C, z0));
+        b.quad(Vec3(xb, F, z1), Vec3(xa, F, z1), Vec3(xa, C, z1), Vec3(xb, C, z1));
+        // Fluorescent strips over the platform, benches against the wall, the hanging direction sign
+        for (float z = z0 + 3.0f; z < z1 - 2.0f; z += 4.5f) {
+            float lx = x + sd * 7.3f;
+            b.color(255, 255, 246, MAT_GLOW);
+            b.box(Vec3(lx - 0.12f, C - 0.08f, z), Vec3(lx + 0.12f, C - 0.02f, z + 2.4f), false, true);
+        }
+        for (int k = 0; k < 2; ++k) {
+            float zc = z0 + (z1 - z0) * (0.38f + 0.24f * k);
+            float bx0 = sd < 0 ? wx + 0.15f : wx - 0.65f;
+            b.color(120, 84, 50, MAT_INDOOR);
+            b.box(Vec3(bx0, F + 0.42f, zc - 1.2f), Vec3(bx0 + 0.5f, F + 0.48f, zc + 1.2f), true, true);
+            b.box(Vec3(sd < 0 ? wx + 0.05f : wx - 0.15f, F + 0.48f, zc - 1.2f), Vec3(sd < 0 ? wx + 0.15f : wx - 0.05f, F + 0.95f, zc + 1.2f));
+            b.color(60, 60, 64, MAT_INDOOR);
+            b.box(Vec3(bx0 + 0.05f, F, zc - 1.1f), Vec3(bx0 + 0.12f, F + 0.42f, zc - 1.0f));
+            b.box(Vec3(bx0 + 0.05f, F, zc + 1.0f), Vec3(bx0 + 0.12f, F + 0.42f, zc + 1.1f));
+        }
+        {
+            const char* dirText = sd < 0 ? "UPTOWN" : "DOWNTOWN";
+            float sx0 = x + sd * 7.6f, zc = (z0 + z1) * 0.5f;
+            b.color(18, 18, 20, MAT_INDOOR);
+            b.box(Vec3(sx0 - 0.05f, -3.05f, zc - 1.4f), Vec3(sx0 + 0.05f, -2.65f, zc + 1.4f), true, true);
+            b.box(Vec3(sx0 - 0.02f, -2.65f, zc - 1.0f), Vec3(sx0 + 0.02f, C, zc - 0.97f));
+            b.box(Vec3(sx0 - 0.02f, -2.65f, zc + 0.97f), Vec3(sx0 + 0.02f, C, zc + 1.0f));
+            b.color(240, 240, 236, MAT_GLOW);
+            float dth = 0.3f, dtw = signTextWidth(dirText, dth);
+            // both faces of the sign
+            signText(b, Vec3(sx0 - 0.055f, -3.0f, zc + dtw * 0.5f), Vec3(0, 0, -1), dth, dirText);
+            signText(b, Vec3(sx0 + 0.055f, -3.0f, zc - dtw * 0.5f), Vec3(0, 0, 1), dth, dirText);
+        }
+    }
+    // Ceiling over the hall, with the stairway openings left open
+    b.color(196, 196, 190, MAT_INDOOR);
+    {
+        // face down: build each piece as an upward quad and flip it
+        int start = b.mark();
+        slabWithHoles(b, x - HH, z0, x + HH, z1, C, w, 0);
+        b.flipFrom(start);
+    }
+    // The track pit and the tunnels running off both ends
+    b.color(52, 48, 44, MAT_INDOOR);
+    b.quad(Vec3(x - E, T, z1 + TUN), Vec3(x + E, T, z1 + TUN), Vec3(x + E, T, z0 - TUN), Vec3(x - E, T, z0 - TUN));
+    b.color(40, 40, 42, MAT_INDOOR);
+    for (int e = 0; e < 2; ++e) {
+        float za = e == 0 ? z0 - TUN : z1, zb = e == 0 ? z0 : z1 + TUN;
+        b.quad(Vec3(x - E, T, za), Vec3(x - E, T, zb), Vec3(x - E, C, zb), Vec3(x - E, C, za));     // west wall faces +x
+        b.quad(Vec3(x + E, T, zb), Vec3(x + E, T, za), Vec3(x + E, C, za), Vec3(x + E, C, zb));     // east wall faces -x
+        b.quad(Vec3(x - E, C, za), Vec3(x - E, C, zb), Vec3(x + E, C, zb), Vec3(x + E, C, za));     // tunnel roof faces down
+        // a few dim work lights along the tunnel
+        for (float z = za + 8.0f; z < zb - 4.0f; z += 22.0f) {
+            b.color(255, 210, 140, MAT_GLOW);
+            b.box(Vec3(x - E + 0.02f, -3.0f, z), Vec3(x - E + 0.1f, -2.9f, z + 0.25f));
+            b.color(40, 40, 42, MAT_INDOOR);
+        }
+    }
+    b.color(14, 14, 16, MAT_INDOOR);
+    b.quad(Vec3(x - E, T, z0 - TUN), Vec3(x + E, T, z0 - TUN), Vec3(x + E, C, z0 - TUN), Vec3(x - E, C, z0 - TUN));
+    b.quad(Vec3(x + E, T, z1 + TUN), Vec3(x - E, T, z1 + TUN), Vec3(x - E, C, z1 + TUN), Vec3(x + E, C, z1 + TUN));
+    // Rails, ties and the third rail, two tracks
+    for (int k = -1; k <= 1; k += 2) {
+        float tx = x + k * 2.2f;
+        b.color(70, 60, 50, MAT_INDOOR);
+        for (float z = z0 - 20.0f; z < z1 + 20.0f; z += 1.1f) b.box(Vec3(tx - 1.2f, T, z), Vec3(tx + 1.2f, T + 0.1f, z + 0.25f));
+        b.color(150, 146, 140, MAT_INDOOR);
+        for (int r = -1; r <= 1; r += 2)
+            b.box(Vec3(tx + r * 0.72f - 0.04f, T + 0.1f, z0 - TUN), Vec3(tx + r * 0.72f + 0.04f, World::SUB_TRACK, z1 + TUN));
+        b.color(120, 100, 60, MAT_INDOOR);
+        b.box(Vec3(tx + k * 1.45f - 0.1f, T + 0.15f, z0 - TUN), Vec3(tx + k * 1.45f + 0.1f, T + 0.4f, z1 + TUN));
+    }
+    // I-beam columns between the tracks
+    b.color(40, 70, 70, MAT_INDOOR);
+    for (float z = z0 + 2.5f; z < z1 - 1.0f; z += 5.0f) b.box(Vec3(x - 0.15f, T, z - 0.15f), Vec3(x + 0.15f, C, z + 0.15f));
+    for (int i = 0; i < 2; ++i) buildStairway(b, w, st, i);
+}
+
 // Sidewalk slab and curb around a block (a..a+1, s..s+1).
 static void buildBlockSidewalk(MeshBuilder& b, const World& w, int a, int s) {
     const float R = World::ROAD_HALF;
@@ -1489,8 +1711,8 @@ static void buildBlockSidewalk(MeshBuilder& b, const World& w, int a, int s) {
     bool park = a == w.parkBlockA && s == w.parkBlockS;
     if (!park && !w.walkableBlock(a, s)) return;
     b.color(150, 148, 142, MAT_SIDEWALK);
-    // Top surface
-    b.quad(Vec3(x0, top, z1), Vec3(x1, top, z1), Vec3(x1, top, z0), Vec3(x0, top, z0), x0, z1, x1, z0);
+    // Top surface (with the subway stairway openings cut out)
+    slabWithHoles(b, x0, z0, x1, z1, top, w, 0);
     // Granite curb stones along the edge
     b.color(165, 162, 156);
     b.box(Vec3(x0, top, z0), Vec3(x1, top + 0.005f, z0 + 0.3f), true);
@@ -1616,6 +1838,8 @@ static void buildOutskirts(MeshBuilder& b, const World& w) {
 static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
     int c = s * World::AVENUES + a;
     buildChunkGround(b, world, a, s);
+    for (int st = 0; st < world.stationCount; ++st)
+        if (chunkIndexFor(world, Vec2(world.stations[st].x, world.stations[st].z0 + 4.0f)) == c) buildStation(b, world, st);
     buildParkPiece(b, world, a, s, false);
     buildWaterfront(b, world, a, s, false);
     buildBridge(b, world, a, s, false, 1);
@@ -1644,8 +1868,7 @@ static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
                 buildNewsBox(b, n + Vec2(side, side + 3.0f), PI * 1.5f, (int)(h >> 6));
             }
         }
-        if (a <= World::RIVER_COL && world.walkableBlock(a - 1, s) && h % 5 == 2)
-            buildSubwayEntrance(b, n + Vec2(-(World::ROAD_HALF + 2.3f), World::ROAD_HALF + 9.0f), PI);
+
         // Manholes along the avenue
         if (armExists(world, a, s, 2)) buildManhole(b, n + Vec2(1.2f, 25.0f + (h % 20)));
     }
@@ -1962,6 +2185,7 @@ void MeshLibrary::build(const World& world) {
     buildEffects(*this);
     buildInterior(&meshes[MESH_INTERIOR]);
     buildShopDoor(&meshes[MESH_DOOR]);
+    buildSupportUnits(*this);
     for (int i = 0; i < World::MAX_INTERIORS; ++i) {
         if (i >= world.interiorCount) continue;
         alloc(MESH_ROOM0 + i, 40000, 60000);

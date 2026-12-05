@@ -19,6 +19,8 @@ struct Profile {
     int warrant;
     float bac;            // blood alcohol, legal limit 0.08
     int contraband;
+    bool racing;          // seen street racing by the officer (reckless driving: arrestable)
+    bool dogAlert;        // a K-9 alerted on their car
     bool vehicleStolen;
     bool registrationExpired;
     int attitude;

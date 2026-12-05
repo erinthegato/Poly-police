@@ -73,6 +73,7 @@ static void cleanProfile(Profile& p) {
     p.speeding = 0; p.age = 35;
 }
 
+static void put32le(uint8_t* p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static void walkPlayerTo(const Vec2& p) { G->peds[G->playerPed].pos = p; run(0.1f); }
 
 static void startFresh(uint32_t seed) {
@@ -618,7 +619,7 @@ static void testVehicleRoster() {
         CHECK(v >= 0, "every model spawns with a driver");
         if (v < 0) continue;
         Vec2 start = G->vehicles[v].pos;
-        for (int f = 0; f < 60 * 25; ++f) { G->peds[G->playerPed].pos = G->vehicles[v].pos + Vec2(0, 30); G->update(held, 1.0f / 60.0f); }
+        for (int f = 0; f < 60 * 40; ++f) { G->peds[G->playerPed].pos = G->vehicles[v].pos + Vec2(0, 30); G->update(held, 1.0f / 60.0f); }   // a full signal cycle
         const Vehicle& c = G->vehicles[v];
         if (c.active && (c.pos - start).len() > 60.0f) moved++;
         else printf("  model %d (%s) only moved %.1f m\n", m, vehicleSpec(m).name, (c.pos - start).len());
@@ -1246,6 +1247,63 @@ static void testSaving() {
     CHECK(!third.readSave(buf, sizeof(buf)) && third.score == 0, "a damaged save is ignored");
 }
 
+static void testCareer() {
+    printf("[career and ranks]\n");
+    startFresh(90);
+    G->rank = G->livery = G->carChoice = 0;
+    CHECK(G->earnedRank() == 0 && strcmp(Game::rankName(0), "Police Officer") == 0, "everyone starts as a Police Officer");
+    tap(&Input::start);
+    selectAction(ACT_NEXT_CAR);
+    CHECK(G->carChoice == 0, "the utility is locked for a rookie");
+    tap(&Input::start);
+    G->score = 1600; G->arrests = 4;
+    run(0.5f);
+    CHECK(G->rank == 0, "points alone don't make rank (arrests too)");
+    G->arrests = 5;
+    run(0.5f);
+    CHECK(G->rank == 1, "promoted to Senior Officer");
+    bool told = false;
+    for (int i = 0; i < Game::MAX_NOTICES; ++i) if (G->notices[i].time > 0 && strstr(G->notices[i].text, "PROMOTED")) { told = true; printf("  %s\n", G->notices[i].text); }
+    CHECK(told, "the promotion is announced");
+    // New car and paint from the pause menu (on foot)
+    if (G->playerInCar()) tap(&Input::triangle);
+    tap(&Input::start);
+    selectAction(ACT_NEXT_CAR);
+    selectAction(ACT_NEXT_LIVERY);
+    tap(&Input::start);
+    const Vehicle& car = G->vehicles[G->playerCar];
+    printf("  patrol car model %d, paint %s (%d,%d,%d)\n", car.model, Game::liveryName(G->livery), car.color[0], car.color[1], car.color[2]);
+    CHECK(car.model == MODEL_POLICE_SUV && G->carChoice == 1, "the police utility is unlocked");
+    CHECK(G->livery == 1 && car.color[2] > car.color[0], "the Highway navy paint is unlocked");
+    // A big career: straight to Captain one rank at a time, never back down
+    G->score = 20000; G->arrests = 80;
+    run(1.0f);
+    CHECK(G->rank == Game::RANKS - 1, "made Captain");
+    G->score = 100;
+    run(0.5f);
+    CHECK(G->rank == Game::RANKS - 1, "a bad week doesn't cost you the rank");
+    // Saved and loaded with the rest of the career
+    uint8_t buf[Game::SAVE_SIZE];
+    G->writeSave(buf);
+    static Game other;
+    other.init(91);
+    CHECK(other.readSave(buf, sizeof(buf)) && other.rank == Game::RANKS - 1 && other.carChoice == 1 && other.livery == 1, "rank, car and paint are saved");
+    CHECK(other.vehicles[other.playerCar].model == MODEL_POLICE_SUV, "the loaded career brings its patrol car");
+    // An older save (version 2) gets its rank from the record
+    buf[4] = 2;
+    for (int i = 8 + 14 * 4; i < Game::SAVE_SIZE - 4; ++i) buf[i] = 0;
+    put32le(buf + 8, 5000); put32le(buf + 12, 20);
+    uint32_t sum = 0;
+    for (int i = 0; i < Game::SAVE_SIZE - 4; ++i) sum = sum * 31u + buf[i];
+    put32le(buf + Game::SAVE_SIZE - 4, sum);
+    static Game third;
+    third.init(92);
+    third.rank = 0;
+    CHECK(third.readSave(buf, sizeof(buf)) && third.rank == 2, "an old save gets the rank its record earns (Sergeant)");
+    G->rank = G->livery = G->carChoice = 0;
+    G->applyPatrolCar();
+}
+
 static void testPartner() {
     printf("[partner officer]\n");
     startFresh(50);
@@ -1384,6 +1442,256 @@ static void testSmartPartner() {
     CHECK(G->armedThreat() < 0 && pt.crouch < 0.2f, "the partner stands up once the gun is taken");
 }
 
+static void testNorthportCallouts() {
+    printf("[Northport callouts]\n");
+    // ---- Street racing: two cars flat out; the coupe runs, the sedan gives up
+    startFresh(70);
+    const World& w = G->world;
+    tap(&Input::triangle);
+    Vehicle& cop = G->vehicles[G->playerCar];
+    G->offerCallout(CALLOUT_RACING);
+    G->startCallout();
+    CHECK(G->calloutState == CO_ACTIVE && G->calloutVehicle >= 0 && G->calloutExtra[0] >= 0, "racing: two racers on Vernon Blvd");
+    int a = G->calloutVehicle, b = G->calloutExtra[0];
+    float top = 0.0f;
+    for (int i = 0; i < 60 * 6; ++i) {
+        run(1.0f / 60.0f); top = maxf(top, G->vehicles[a].speed());
+    }
+    char where[64];
+    w.describeLocation(G->vehicles[a].pos, where, sizeof(where));
+    printf("  racer top speed %.0f mph, now at %s\n", top * 2.237f, where);
+    CHECK(top > 22.0f, "racing: they really race");
+    Vehicle& ra = G->vehicles[a];
+    cop.reset(cop.model, ra.pos - ra.forward() * 30.0f, ra.heading);
+    cop.vel = ra.vel;
+    tap(&Input::circle);   // lights
+    run(0.5f);
+    CHECK(G->calloutSpotted && G->pursuit && G->pursuitVehicle == a, "racing: the coupe runs from the lights");
+    printf("  sedan: active %d racer %d driver %d racing %d / coupe racing %d\n", G->vehicles[b].active, G->ai[b].racer, G->vehicles[b].driver, G->peds[G->vehicles[b].driver].profile.racing, G->vehicles[a].driver >= 0 ? G->peds[G->vehicles[a].driver].profile.racing : -1);
+    CHECK(!G->ai[b].racer && G->peds[G->vehicles[b].driver].profile.racing, "racing: the sedan gives up (and can be arrested for it)");
+    G->endPursuit(false);
+
+    // ---- Warehouse break-in / dock smuggling: they drive off, run, or give up
+    int outcomes[3] = {0, 0, 0};
+    for (int k = 0; k < 14; ++k) {
+        startFresh(80 + k);
+        int type = k % 2 ? CALLOUT_SMUGGLING : CALLOUT_WAREHOUSE;
+        G->offerCallout(type);
+        G->startCallout();
+        CHECK(G->calloutState == CO_ACTIVE && G->calloutVehicle >= 0 && G->calloutPed >= 0, "warehouse/docks: vehicle and suspect on scene");
+        if (G->calloutVehicle < 0) continue;
+        int v = G->calloutVehicle;
+        const Vehicle& car = G->vehicles[v];
+        CHECK(World::boroughOf(G->world.nearestNode(car.pos).s) == 2, "the call is in Northport");
+        CHECK(car.model == (type == CALLOUT_SMUGGLING ? MODEL_BOX_TRUCK : MODEL_VAN), "warehouse: a van / docks: a box truck");
+        if (G->playerInCar()) tap(&Input::triangle);
+        walkPlayerTo(car.pos - car.forward() * 24.0f);
+        run(0.3f);
+        if (G->pursuit && G->pursuitVehicle == v) { outcomes[0]++; CHECK(car.passenger == G->calloutPed, "both suspects in the getaway vehicle"); }
+        else if (G->pursuit && G->pursuitPed >= 0) outcomes[1]++;
+        else if (G->stopStage == STOP_STOPPED && G->stopVehicle == v) outcomes[2]++;
+    }
+    printf("  14 calls: %d drove off, %d ran on foot, %d gave up\n", outcomes[0], outcomes[1], outcomes[2]);
+    CHECK(outcomes[0] + outcomes[1] + outcomes[2] == 14 && outcomes[0] > 0 && outcomes[1] > 0 && outcomes[2] > 0, "warehouse/docks: every outcome happens");
+
+    // ---- They give up at the docks: arrest the driver, the partner takes the man with the crates
+    for (uint32_t seed = 100; seed < 140; ++seed) {
+        startFresh(seed);
+        G->offerCallout(CALLOUT_SMUGGLING);
+        G->startCallout();
+        if (G->playerInCar()) tap(&Input::triangle);
+        run(1.0f);
+        int v = G->calloutVehicle;
+        Vehicle& cruiser = G->vehicles[G->playerCar];   // the cruiser parks behind the truck
+        cruiser.reset(cruiser.model, G->vehicles[v].pos - G->vehicles[v].forward() * 40.0f, G->vehicles[v].heading);
+        walkPlayerTo(G->vehicles[v].pos - G->vehicles[v].forward() * 24.0f);
+        run(0.3f);
+        if (G->stopStage != STOP_STOPPED) continue;
+        int d = G->stopPed, m = G->calloutPed;
+        Ped& drv = G->peds[d];
+        walkPlayerTo(G->vehicles[v].driverDoorPos() + G->vehicles[v].forward() * 0.5f);
+        tap(&Input::cross);
+        selectAction(ACT_ORDER_OUT);
+        if (G->pursuit) continue;   // he floored it instead
+        if (G->menu.id != MENU_STOP) tap(&Input::cross);
+        selectAction(ACT_SEARCH);
+        CHECK(drv.profile.hasProbableCause(), "docks: the search turns up the cargo");
+        selectAction(ACT_ARREST);
+        if (drv.state != PED_HANDS_UP) break;
+        walkPlayerTo(drv.pos + Vec2(1.0f, 0.0f));
+        held.square = true; run(1.5f); held.square = false;
+        CHECK(G->partnerTask == PT_PASSENGER, "docks: the partner goes for the man in the passenger seat");
+        for (int i = 0; i < 60 * 30 && G->peds[m].state != PED_IN_CUSTODY; ++i) {
+            run(1.0f / 60.0f);
+        }
+        printf("  docks: driver %s, the man with the crates %s\n", drv.state == PED_CUFFED || drv.state == PED_IN_CUSTODY ? "cuffed" : "free",
+               G->peds[m].state == PED_IN_CUSTODY ? "in the back seat" : "not in custody");
+        CHECK(G->peds[m].state == PED_IN_CUSTODY && G->partnerCustodyPed == m, "docks: both men arrested");
+        break;
+    }
+}
+
+static void testSupportUnits() {
+    printf("[air support and K-9]\n");
+    // ---- Air 3 keeps eyes on a fleeing car the officer can't see
+    startFresh(110);
+    tap(&Input::triangle);
+    int v = placeCarAhead(18.0f);
+    int pi = G->vehicles[v].driver;
+    cleanProfile(G->peds[pi].profile);
+    G->startPursuit(v, pi);
+    tap(&Input::select);
+    selectAction(ACT_REQUEST_AIR);
+    CHECK(G->airState == AIR_INBOUND, "Air 3 requested from the radio");
+    // The officer stays put; the suspect drives away
+    float maxLost = 0.0f;
+    int onSceneAt = -1;
+    for (int i = 0; i < 60 * 70 && G->pursuit; ++i) {
+        run(1.0f / 60.0f);
+        if (G->airState == AIR_ON_SCENE && onSceneAt < 0) onSceneAt = i / 60;
+        if (onSceneAt >= 0 && i / 60 > onSceneAt + 3) maxLost = maxf(maxLost, G->lostTimer);
+    }
+    float suspectDist = (G->vehicles[v].pos - G->playerPos()).len();
+    printf("  Air 3 on scene after %d s, suspect %.0f m away, worst lost timer after that %.1f s\n", onSceneAt, suspectDist, maxLost);
+    CHECK(onSceneAt >= 0 && onSceneAt < 50, "Air 3 arrives");
+    CHECK(G->pursuit && maxLost < 3.0f, "with Air 3 overhead the suspect can't shake you");
+    CHECK(G->hasWaypoint && (G->waypoint - G->vehicles[v].pos).len() < 40.0f, "the map follows the suspect live");
+    G->startShift(22 * 60);
+    run(0.5f);
+    CHECK(G->airSpotlight, "the searchlight is on at night");
+    G->endPursuit(true);
+    run(25.0f);
+    CHECK(G->airState == AIR_LEAVING, "Air 3 heads home after the pursuit");
+    run(35.0f);
+    CHECK(G->airState == AIR_NONE, "and is gone");
+
+    // ---- K-9 runs down a suspect on foot
+    startFresh(111);
+    Ped& me = G->peds[G->playerPed];
+    int r = G->spawnPed(me.pos + Vec2(0.0f, 30.0f), 0.0f, 0.5f);
+    Ped& runner = G->peds[r];
+    runner.state = PED_FLEEING; runner.stamina = 1.0f;
+    G->removePartner();   // (the partner would tackle him first)
+    G->startPursuit(-1, r);
+    G->requestK9();
+    CHECK(G->k9State == K9_ENROUTE && G->k9Dog >= 0 && G->peds[G->k9Dog].isDog, "K-9 unit on the way with a dog");
+    bool tackled = false;
+    for (int i = 0; i < 60 * 150 && !tackled; ++i) {
+        // the officer keeps up with the runner from a distance
+        if (i % 30 == 0 && (runner.pos - me.pos).len() > 35.0f) me.pos = runner.pos - (runner.pos - me.pos).normalized() * 30.0f;
+        run(1.0f / 60.0f);
+        tackled = runner.state == PED_TACKLED && G->k9State == K9_GUARD;
+    }
+    printf("  K-9: %s (state %d)\n", tackled ? "the dog brought the runner down" : "no catch", G->k9State);
+    CHECK(tackled, "the K-9 catches a runner");
+    walkPlayerTo(runner.pos + Vec2(1.0f, 0.0f));
+    held.square = true; run(1.5f); held.square = false;
+    CHECK(runner.state == PED_CUFFED, "cuffed while the dog holds him");
+    for (int i = 0; i < 60 * 60 && G->k9State != K9_NONE; ++i) run(1.0f / 60.0f);
+    CHECK(G->k9State == K9_NONE, "the K-9 team goes back to their car and leaves");
+
+    // ---- K-9 sniffs a stopped car
+    for (int k = 0; k < 2; ++k) {
+        startFresh(112 + k);
+        tap(&Input::triangle);
+        int sv = placeCarAhead(18.0f);
+        int d = G->vehicles[sv].driver;
+        cleanProfile(G->peds[d].profile);
+        if (k == 0) G->peds[d].profile.contraband = ITEM_DRUGS;
+        doStop(sv);
+        tap(&Input::circle);   // close the stop menu
+        G->menu.id = MENU_NONE;
+        G->requestK9();
+        for (int i = 0; i < 60 * 150 && G->k9State != K9_NONE; ++i) run(1.0f / 60.0f);
+        printf("  K-9 sniff (%s): alert %d, searched %d\n", k == 0 ? "drugs" : "clean", G->peds[d].profile.dogAlert, G->peds[d].profile.searched);
+        if (k == 0) CHECK(G->peds[d].profile.dogAlert && G->peds[d].profile.hasProbableCause(), "the dog alerts on drugs: probable cause");
+        else CHECK(!G->peds[d].profile.dogAlert, "no alert on a clean car");
+    }
+}
+
+static void testSubway() {
+    printf("[subway]\n");
+    startFresh(120);
+    const World& w = G->world;
+    printf("  %d stations:", w.stationCount);
+    for (int i = 0; i < w.stationCount; ++i) printf(" %s;", w.stations[i].name);
+    printf("\n");
+    CHECK(w.stationCount == World::MAX_STATIONS, "four subway stations");
+    int st = 0;
+    Vec2 top = w.stairTop(st, 0), dn = w.stairDir(st, 0);
+    // No lamp post or tree inside a stairway, and nobody on the street can fall in from the side
+    bool clear = true;
+    for (int i = 0; i < w.lampCount; ++i) if (w.nearStair(w.lamps[i].pos, 0.0f)) clear = false;
+    for (int i = 0; i < w.treeCount; ++i) if (w.nearStair(w.trees[i].pos, 0.0f)) clear = false;
+    CHECK(clear, "stairways are clear of lamps and trees");
+    Ped& me = G->peds[G->playerPed];
+    run(1.5f);   // the partner climbs out of the car
+    Ped& pt = G->peds[G->partnerPed];
+    me.pos = top + Vec2(1.6f, 3.0f);   // on the sidewalk beside the railing
+    G->camYaw = dirHeading(dn);
+    Vec2 toward = Vec2(top.x - me.pos.x, 0.0f).normalized();
+    held.lx = headingDir(G->camYaw).right().dot(toward) > 0 ? 1.0f : -1.0f;   // sideways, into the railing
+    run(1.5f); held.lx = 0.0f;
+    CHECK(!me.underground && absf(me.pos.x - top.x) > World::STAIR_HALF, "the railing keeps you out of the side of the stairs");
+    // Down the stairs
+    me.pos = top - dn * 2.0f;
+    G->camYaw = dirHeading(dn);
+    pt.pos = me.pos - dn * 3.0f;
+    held.ly = -1.0f;
+    float lowest = 1.0f;
+    for (int i = 0; i < 60 * 10 && !(me.underground && w.stationAt(me.pos) >= 0 && !w.inStair(me.pos, 0)); ++i) {
+        run(1.0f / 60.0f);
+        lowest = minf(lowest, G->pedGround(me));
+    }
+    run(1.0f);
+    held.ly = 0.0f;
+    printf("  officer at (%.1f, %.1f), floor %.1f m, station %d, eye %.1f m\n", me.pos.x, me.pos.z, G->pedGround(me), G->playerStation, G->camPos.y);
+    CHECK(me.underground && G->playerStation == st, "walked down into the station");
+    CHECK(absf(G->pedGround(me) - World::SUB_FLOOR) < 0.01f && G->camPos.y < World::SUB_CEIL, "on the platform, below the street");
+    // Can't walk onto the tracks
+    G->camYaw = PI * 0.5f;   // facing +x, toward the tracks
+    held.ly = -1.0f; run(4.0f); held.ly = 0.0f;
+    CHECK(me.pos.x < w.stations[st].x - World::PLATFORM_EDGE, "the platform edge keeps you off the tracks");
+    // Nothing up on the street can touch you down here
+    int car = G->playerCar;
+    Vec2 carWas = G->vehicles[car].pos;
+    G->vehicles[car].pos = me.pos;   // a car parked right "above" you
+    run(0.5f);
+    CHECK(me.state != PED_KNOCKED && me.underground, "street traffic passes overhead");
+    G->vehicles[car].pos = carWas;
+    // The partner followed you down; commuters wait; a train comes in and opens its doors
+    bool doors = false, partnerDown = false;
+    int commuters = 0, boarded = 0;
+    for (int i = 0; i < 60 * 90 && !(doors && partnerDown); ++i) {
+        run(1.0f / 60.0f);
+        if (G->trains[st].doorsOpen) doors = true;
+        if (pt.underground && w.stationAt(pt.pos) == st) partnerDown = true;
+    }
+    for (int i = 0; i < Game::MAX_PEDS; ++i) if (G->peds[i].active && G->peds[i].state == PED_COMMUTER) commuters++;
+    for (int i = 0; i < 60 * 15; ++i) {
+        int before = 0, after = 0;
+        for (int k = 0; k < Game::MAX_PEDS; ++k) if (G->peds[k].active && G->peds[k].state == PED_COMMUTER && G->peds[k].pathKind == 1) before++;
+        run(1.0f / 60.0f);
+        for (int k = 0; k < Game::MAX_PEDS; ++k) if (G->peds[k].active && G->peds[k].state == PED_COMMUTER && G->peds[k].pathKind == 1) after++;
+        if (after < before) boarded += before - after;
+    }
+    printf("  train doors opened: %s, partner on the platform: %s, %d commuters, %d boarded\n", doors ? "yes" : "no", partnerDown ? "yes" : "no", commuters, boarded);
+    CHECK(doors, "a train pulls in and opens its doors");
+    CHECK(partnerDown, "the partner follows you down the stairs");
+    CHECK(commuters >= 2, "people wait on the platform");
+    // Back up to the street
+    me.pos = w.stairTop(st, 0) + dn * (World::STAIR_LEN + 1.0f);
+    G->camYaw = dirHeading(dn * -1.0f);
+    held.ly = -1.0f;
+    for (int i = 0; i < 60 * 12 && me.underground; ++i) run(1.0f / 60.0f);
+    run(1.5f);
+    held.ly = 0.0f;
+    printf("  back on the street at (%.1f, %.1f), floor %.2f m\n", me.pos.x, me.pos.z, G->pedGround(me));
+    CHECK(!me.underground && G->playerStation < 0 && G->pedGround(me) > -0.5f, "back up on the street");
+    for (int i = 0; i < 60 * 20 && pt.underground; ++i) run(1.0f / 60.0f);
+    CHECK(!pt.underground, "the partner comes back up too");
+}
+
 // Traffic keeps flowing at the bridge ends: no car sits still (away from a red light) for long.
 static void testBridgeTraffic() {
     printf("[bridge traffic]\n");
@@ -1446,8 +1754,12 @@ int main() {
     testNewCallouts();
     testParkAndBridgeLife();
     testSaving();
+    testCareer();
     testPartner();
     testSmartPartner();
+    testNorthportCallouts();
+    testSupportUnits();
+    testSubway();
     testBridgeTraffic();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
