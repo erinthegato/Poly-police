@@ -237,8 +237,8 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 
 ### Voiced radio (optional)
 
-Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. The dispatcher's
-17 lines are recorded and ship in `pkgfiles/USRDIR/voices.bin`; the rest are still subtitles. The game looks for
+Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. All 41 lines
+are recorded and ship in `pkgfiles/USRDIR/voices.bin` (dispatch, Air 3, K-9, both partners, suspects). The game looks for
 `voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
@@ -315,4 +315,4 @@ tools/make_font.py  regenerates the HUD font atlas
       and partner pathing
 - [x] Detective cases from interview leads, end-of-tour report, a busy precinct (cruisers and
       officers coming and going, the desk phone)
-- [x] Search-warrant raids, stakeouts, court day; voiced dispatcher
+- [x] Search-warrant raids, stakeouts, court day; fully voiced radio and partners
