@@ -179,7 +179,7 @@ struct AiDriver {
 };
 
 // ---------------------------------------------------------------- UI
-enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT };
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT };
 
 enum MenuAction {
     ACT_NONE = 0,
@@ -189,7 +189,8 @@ enum MenuAction {
     ACT_RESUME, ACT_RESPAWN, ACT_TOGGLE_CULL, ACT_TOGGLE_VIBRATION, ACT_TOGGLE_MUSIC,
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
-    ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO
+    ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
+    ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -217,7 +218,7 @@ inline bool isNorthportCallout(int t) { return t == CALLOUT_WAREHOUSE || t == CA
 enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
 
 // ---------------------------------------------------------------- CAD (in-car computer)
-enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_TABS };
+enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_SHIFT, CAD_TABS };
 enum UnitStatus { UNIT_AVAILABLE = 0, UNIT_ENROUTE, UNIT_ONSCENE, UNIT_PURSUIT, UNIT_TRANSPORT };
 
 struct CadPerson {
@@ -410,14 +411,37 @@ public:
     void endInterview();
     void giveLead(int calloutType, const char* tip);
     // A lead becomes a short case: search an address, find the second suspect, book them
-    int caseStage;                          // 0 none, 1 search the address, 2 find the suspect
-    int caseType, casePed;
+    // Stages: 1 serve the search warrant (raid the room), 2 find / stop the suspect, 3 stakeout
+    int caseStage;
+    int caseType, casePed, caseRoom, caseCar;
     Vec2 caseAddr;
     char caseWhere[64];
     void startCase(int type);
     void searchCaseAddress();
     void closeCase();
     void manageCase(float dt);
+    // The raid: knock and announce, backup breaches, clear the room's corners, search it
+    int raidStage;                          // 0 not yet, 1 announcing, 2 clearing, 3 cleared (search), 4 searched
+    float raidTimer;
+    int raidCop[2], raidOcc[2];
+    int raidCleared;                        // bit per checkpoint
+    Vec2 raidPoint(int k) const;            // the three corners to clear, then the spot to search (k = 3)
+    void endRaid();
+    // Stakeout: watch a door from the parked car until the suspect comes out
+    Vec2 stakeAddr;
+    float stakeTimer, stakeNeed, stakeWarn;
+    void startStakeout();
+    // Court: every booked arrest waits for testimony; answers must match what you actually did
+    enum { PC_WARRANT = 0, PC_LICENSE, PC_DUI, PC_GUN, PC_DRUGS, PC_STOLEN, PC_STOLEN_CAR, PC_ASSAULT, PC_RACING, PC_KINDS };
+    struct CourtCase { char name[32]; bool idRan; int pc; };
+    static const int MAX_COURT = 8;
+    CourtCase court[MAX_COURT];
+    int courtCount, courtAt, courtQ, courtRight, courtAnswer, courtOpts[3];
+    bool courtMiss;                         // got the first question of this case wrong
+    int shiftConvictions, shiftDismissed;
+    void recordCourtCase(const Ped& s);
+    void openCourtQuestion();
+    void courtAnswerPick(int option);
     // ---- The end-of-tour report (your locker): this shift's numbers and the lieutenant's word
     int shiftStartScore, shiftStartArrests, shiftStartCitations, shiftStartWarnings, shiftStartMistakes, shiftStartEscapes;
     float shiftStartMinutes;
@@ -440,6 +464,7 @@ public:
     int spawnParkedCruiser(int model, const Vec2& pos, float heading);
     void manageLot(float dt);
     void beginTrafficStop(int v);
+    void doAction(int action);
     // Precinct life: a cruiser leaving or coming back, its officer walking to or from the door; the desk phone
     int lifeState;                          // 0 waiting, 1 officer to the car, 2 driving out, 3 waiting, 4 driving in, 5 officer to the door
     float lifeTimer;
@@ -597,7 +622,6 @@ private:
     void selectMenuAction(int action);   // highlight the menu line with this action
     void rebuildStopMenu();
     void handleMenu();
-    void doAction(int action);
     void bookSuspect();
     void updateFootChase(float dt);
     void updateCallouts(float dt);

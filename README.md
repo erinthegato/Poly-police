@@ -109,17 +109,25 @@ rank with a gold star and what the next one takes.
 More of the station house:
 - **Interview room** (back corridor): sit at the table with Cross to bring a prisoner from the
   cells. Ask about the arrest, offer a good word, or lean on them. Prisoners caught with guns,
-  drugs or stolen goods often know something. A lead (+25) opens a **case**: search the address
-  on the GPS (Cross at the door), find the second suspect it points to (the GPS shows the area),
-  and book them to close the case (+150). Hard cases ask for a lawyer.
+  drugs or stolen goods often know something. A lead (+25) opens a **case** with a **search
+  warrant** for one of the city's rooms: knock and announce at the door (Cross), backup breaches,
+  then clear the left, right and back of the room (walk to each) and search it (Cross). Whoever
+  was inside puts their hands up (or runs). The evidence points to the second suspect: either on
+  a corner (the GPS shows the area; an amber arrow appears over them up close) or a **stakeout**:
+  park where you can see their door, not too close, and wait until they come out and drive off,
+  then pull them over. Book them to close the case (+150). Hard cases ask for a lawyer.
+- **Court day**: every arrest you book waits for testimony. From your locker's report choose
+  "Go to court": the defense asks whether you ran the ID and what your probable cause was.
+  Answer what you actually did for a conviction (+40); get it wrong and the case is dismissed (-20).
 - **Roll call**: once per shift, walk up to the lieutenant's podium in the back room. You get
   your sector and a **BOLO** (car, colour, plate, why). The car shows up in traffic a while later;
-  the radar flags its plate, and stopping it pays +50. The BOLO also sits on the CAD's Call tab.
+  the radar flags its plate, and stopping it pays +50. The BOLO also sits on the CAD's Call tab,
+  and the CAD's **Shift** tab keeps the running numbers for the tour.
 - **Your locker** gives the **end-of-tour report**: arrests, citations, warnings, court results,
   BOLO stops, leads, cases, points and the lieutenant's verdict. File it (save) or sign off and
   start the next tour.
-- **The station is busy**: officers walk out to the lot and drive cruisers out through the gate,
-  others pull back in, park and head inside, and the desk phone rings.
+- **The station is busy**: officers walk out to the lot and drive cruisers out through the gate
+  (waiting for a gap in traffic), others pull back in, park and head inside, and the desk phone rings.
 - **The lot** (fenced, left of the station house): a cruiser and a police utility wait in their
   bays (the gate has a proper curb cut). Get in one to sign it out as your patrol car (the utility needs Senior Officer). Park in
   the **paint bay** and press Cross on foot to cycle through the paint schemes you've unlocked.
@@ -229,7 +237,8 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 
 ### Voiced radio (optional)
 
-Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. The game looks for
+Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. The dispatcher's
+17 lines are recorded and ship in `pkgfiles/USRDIR/voices.bin`; the rest are still subtitles. The game looks for
 `voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
@@ -306,3 +315,4 @@ tools/make_font.py  regenerates the HUD font atlas
       and partner pathing
 - [x] Detective cases from interview leads, end-of-tour report, a busy precinct (cruisers and
       officers coming and going, the desk phone)
+- [x] Search-warrant raids, stakeouts, court day; voiced dispatcher

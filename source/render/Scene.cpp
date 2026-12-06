@@ -198,6 +198,7 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     addVehicles(g);
     addPeds(g);
     addSupportUnits(g);
+    addSuspectMarkers(g);
     // Steam rising from the street stacks
     for (int i = 0; i < g.world.ventCount; ++i) {
         Vec3 base(g.world.steamVents[i], 2.4f);
@@ -322,6 +323,23 @@ void Scene::addDog(const Ped& p, float ground, float t) {
 }
 
 // ------------------------------------------------------------------ Air 3
+// A small amber arrow bobbing over the case suspect (and a callout's suspect) once you're close
+void Scene::addSuspectMarkers(const Game& g) {
+    int who[2] = {g.caseStage == 2 ? g.casePed : -1, g.calloutState == CO_ACTIVE ? g.calloutPed : -1};
+    for (int k = 0; k < 2; ++k) {
+        int i = who[k];
+        if (i < 0 || !g.peds[i].active || g.peds[i].vehicle >= 0) continue;
+        const Ped& p = g.peds[i];
+        if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY || p.state == PED_PRISONER || p.underground != g.peds[g.playerPed].underground) continue;
+        float d = (p.pos - g.playerPos()).len();
+        if (d > 30.0f) continue;
+        float y = (p.underground ? World::SUB_FLOOR : 0.0f) + 2.15f + 0.08f * sinf(g.clock * 3.0f);
+        DrawItem* it = add(MESH_ARROW, PASS_BLEND, Mat4::translation(Vec3(p.pos.x, y, p.pos.z)) * Mat4::rotationY(g.clock * 1.5f) *
+                                                    Mat4::scale(Vec3(0.5f, 0.5f, 0.5f)));
+        if (it) { it->tint[0] = 1.0f; it->tint[1] = 0.72f; it->tint[2] = 0.15f; it->tint[3] = clampf((30.0f - d) / 6.0f, 0.0f, 0.9f); }
+    }
+}
+
 void Scene::addSupportUnits(const Game& g) {
     // Subway trains: only worth drawing from down in (or on the stairs of) a station
     float h;
@@ -846,7 +864,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
     text(tx - 14 - bw + 9, y + 9, unitStatusText(st), 0.42f, white);
     text(tx - 30 - bw - textWidth("UNIT 27", 0.45f), y + 10, "UNIT 27", 0.45f, white);
 
-    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG"};
+    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG", "SHIFT"};
     float tw = w / CAD_TABS, ty = y + 38;
     rect(x, ty, w, 32, RGBA(18, 24, 34));
     for (int i = 0; i < CAD_TABS; ++i) {
@@ -928,6 +946,25 @@ void Scene::drawCad(const Game& g, float w, float h) {
             }
             if (g.calloutState == CO_OFFERED) hint = "X  Accept call";
         }
+    } else if (g.cadTab == CAD_SHIFT) {
+        // The tour so far (the same numbers as the end-of-tour report in your locker)
+        text(cx, cy, "THIS TOUR", 0.6f, white);
+        cy += 40;
+        int hours = (int)((g.gameMinutesF() - g.shiftStartMinutes) / 60.0f);
+        snprintf(buf, sizeof(buf), "%d h on duty", hours);
+        FIELD("TIME", buf, white);
+        snprintf(buf, sizeof(buf), "%d arrests  %d citations  %d warnings", g.arrests - g.shiftStartArrests,
+                 g.citations - g.shiftStartCitations, g.warnings - g.shiftStartWarnings);
+        FIELD("ENFORCEMENT", buf, white);
+        snprintf(buf, sizeof(buf), "%d BOLO stops  %d leads  %d cases closed", g.shiftBolos, g.shiftLeads, g.shiftCases);
+        FIELD("PROACTIVE", buf, white);
+        snprintf(buf, sizeof(buf), "%d convicted  %d dismissed  %d waiting", g.shiftConvictions, g.shiftDismissed, g.courtCount);
+        FIELD("COURT", buf, g.courtCount > 0 ? amber : white);
+        int bad = g.mistakes - g.shiftStartMistakes;
+        snprintf(buf, sizeof(buf), "%d", bad);
+        FIELD("MISTAKES", buf, bad > 0 ? red : white);
+        snprintf(buf, sizeof(buf), "%+d", g.score - g.shiftStartScore);
+        FIELD("POINTS", buf, green);
     } else if (g.cadTab == CAD_PERSON) {
         const CadPerson& p = g.cadPerson;
         if (!p.valid) {

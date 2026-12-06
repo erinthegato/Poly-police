@@ -537,6 +537,7 @@ void Game::bookOne(int idx, bool* closesCallout, bool walkIn) {
         score += pts;
         arrests++;
         notice(2, "%s booked into the 27th Precinct. +%d", name, pts);
+        recordCourtCase(s);
         if (idx == casePed && caseStage == 2) closeCase();
         addCadLog(1, "%s booked, 27th Pct", name);
     } else {
@@ -733,6 +734,8 @@ void Game::handleMenu() {
 void Game::doAction(int action) {
     if (action >= ACT_IV_CHARGE && action <= ACT_IV_END) { interviewAction(action); return; }
     if (action == ACT_REPORT_INFO) return;
+    if (action == ACT_COURT_GO) { courtMiss = false; courtAt = 0; courtQ = 0; courtRight = 0; openCourtQuestion(); return; }
+    if (action >= ACT_COURT_A0 && action <= ACT_COURT_A2) { courtAnswerPick(action - ACT_COURT_A0); return; }
     if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
     if (action == ACT_REPORT_SIGN_OFF) {
         // Sign off and come back for the next tour (day after night, night after day)

@@ -418,10 +418,10 @@ void World::furnish(Interior& r, Rng& rng) {
         addProp(r, PROP_INTERVIEW, true, dc - 0.7f, dc + 0.7f, D - 2.6f, D - 1.8f, 0.76f);
         interviewU = dc; interviewD = D - 3.2f;
         // Roll call: chairs in two blocks with an aisle, the podium against the lobby's back wall
-        addProp(r, PROP_PODIUM, true, dc - 0.4f, dc + 0.4f, bw1 + 0.3f, bw1 + 0.8f, 1.15f);
+        addProp(r, PROP_PODIUM, true, dc - 0.4f, dc + 0.4f, bw1 + 0.95f, bw1 + 1.45f, 1.15f);   // the lieutenant stands behind it
         addProp(r, PROP_MUSTER, true, dc - 3.6f, dc - 0.8f, bw1 + 2.2f, bw1 + 3.6f, 0.9f);
         addProp(r, PROP_MUSTER, true, dc + 0.8f, dc + 3.6f, bw1 + 2.2f, bw1 + 3.6f, 0.9f);
-        podiumU = dc; podiumD = bw1 + 1.2f;
+        podiumU = dc; podiumD = bw1 + 0.45f;
         deskU = dc; deskD = 5.2f;
         rankBoardU = 0.9f; rankBoardD = 6.8f;
         lockerU = 1.1f; lockerD = bw1 + 4.3f;

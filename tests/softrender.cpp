@@ -536,6 +536,22 @@ int main(int argc, char** argv) {
                 Vec3 v0((L.gate0 + L.gate1) * 0.5f - 9.0f, 1.5f, L.laneZ - 9.0f), v1((L.gate0 + L.gate1) * 0.5f, 0.3f, L.z0 + 2.0f);
                 look(v0, v1);
                 shot(dir, "54_lot_driveway");
+                // Serving a search warrant: backup at the door, the occupant's hands up inside
+                game.startCase(CALLOUT_STOLEN);
+                if (game.caseStage == 1 && game.caseRoom >= 0) {
+                    const Interior& cr = w.interiors[game.caseRoom];
+                    me.pos = game.caseAddr;
+                    for (int f = 0; f < 10; ++f) game.update(in, 1.0f / 60.0f);
+                    in.cross = true; game.update(in, 1.0f / 60.0f); in.cross = false;
+                    for (int f = 0; f < 60 * 5; ++f) game.update(in, 1.0f / 60.0f);
+                    for (int k = 0; k < 2; ++k) if (game.raidOcc[k] >= 0) { game.peds[game.raidOcc[k]].state = PED_HANDS_UP; game.peds[game.raidOcc[k]].pos = cr.toWorld(cr.width * (k ? 0.7f : 0.35f), cr.depth * 0.7f); }
+                    me.pos = cr.toWorld(cr.doorU, -3.0f);
+                    for (int f = 0; f < 30; ++f) game.update(in, 1.0f / 60.0f);
+                    Vec2 e0 = cr.toWorld(cr.doorU - 0.3f, -2.2f), e1 = cr.toWorld(cr.width * 0.5f, cr.depth * 0.7f);
+                    look(Vec3(e0.x, 1.65f, e0.z), Vec3(e1.x, 1.1f, e1.z));
+                    shot(dir, "55_search_warrant");
+                    game.caseStage = 0; game.endRaid();
+                }
             }
             if (r.type == INT_DELI) {
                 Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);

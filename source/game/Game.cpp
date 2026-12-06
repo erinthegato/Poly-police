@@ -112,7 +112,11 @@ void Game::init(uint32_t seed) {
     shiftCases = shiftBolos = shiftLeads = 0;
     shiftStartScore = shiftStartArrests = shiftStartCitations = shiftStartWarnings = shiftStartMistakes = shiftStartEscapes = 0;
     shiftStartMinutes = 0.0f;
-    caseStage = 0; caseType = 0; casePed = -1; caseAddr = Vec2(0, 0); caseWhere[0] = 0;
+    caseStage = 0; caseType = 0; casePed = -1; caseRoom = -1; caseCar = -1; caseAddr = Vec2(0, 0); caseWhere[0] = 0;
+    raidStage = 0; raidTimer = 0.0f; raidCop[0] = raidCop[1] = raidOcc[0] = raidOcc[1] = -1; raidCleared = 0;
+    stakeAddr = Vec2(0, 0); stakeTimer = stakeNeed = stakeWarn = 0.0f;
+    courtCount = courtAt = courtQ = courtRight = courtAnswer = 0; courtMiss = false;
+    shiftConvictions = shiftDismissed = 0;
     lifeState = 0; lifeTimer = 20.0f; lifeCar = lifePed = -1; lifeStep = 0;
     phoneRing = 0.0f; phoneTimer = 30.0f; phonePos = Vec2(0, 0);
     playerInterior = -1;
@@ -1120,7 +1124,7 @@ bool Game::isInvolved(int v) const {
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
-           (boloActive && v == boloCar) || (v == lifeCar && lifeState != 0 && lifeState != 3);
+           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3);
 }
 
 void Game::manageTraffic(float dt) {

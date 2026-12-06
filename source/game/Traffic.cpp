@@ -199,6 +199,24 @@ void Game::updateAi(int v, float dt) {
             else { d.mode = DRIVE_PARKED; car.controls = VehicleControls(); car.controls.handbrake = true; }
             return;
         }
+        // Pulling out of the lot: wait at the sidewalk for a gap in the traffic coming along the lane
+        if (d.lotExit && d.lotStep == 2) {
+            Vec2 lane = d.lotPath[3], up = (world.nodePos(d.exitTo) - world.nodePos(d.exitFrom)).normalized();
+            bool clear = true;
+            for (int o = 0; o < MAX_VEHICLES && clear; ++o) {
+                const Vehicle& w = vehicles[o];
+                if (o == v || !w.active) continue;
+                Vec2 rel = w.pos - lane;
+                float along = rel.dot(up), lat = absf(rel.dot(up.right()));
+                if (lat < 3.5f && along > -40.0f && along < 8.0f && (along > -12.0f || w.vel.dot(up) > 1.0f)) clear = false;
+            }
+            if (!clear && (car.pos - d.lotPath[2]).len() < 6.0f) {
+                car.controls = VehicleControls();
+                car.controls.handbrake = true;
+                d.waitTimer += dt;
+                if (d.waitTimer < 20.0f) return;   // (after a long wait, nose out anyway)
+            }
+        }
         steerToward(v, target, last ? minf(3.0f, dist) : 3.5f, dt);
         return;
     }

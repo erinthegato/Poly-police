@@ -393,7 +393,7 @@ static void podium(RoomBuilder& R, const Prop& p) {
     b.color(225, 190, 90, MAT_CHROME);   // seal on the front
     R.box((p.u0 + p.u1) * 0.5f - 0.13f, (p.u0 + p.u1) * 0.5f + 0.13f, p.d1 + 0.001f, p.d1 + 0.01f, 0.6f, 0.86f);
     // Map of the precinct's sectors and the BOLO board, on the back of the lobby wall (facing +d)
-    float d = p.d0 - 0.28f, um = (p.u0 + p.u1) * 0.5f;
+    float d = 9.42f, um = (p.u0 + p.u1) * 0.5f;   // on the back face of the lobby wall
     b.color(235, 232, 220, MAT_INDOOR);
     R.wallDFacing(d, um - 3.2f, um - 1.0f, 1.2f, 2.6f, 1.0f);
     static const uint8_t SC[4][3] = {{220, 120, 110}, {120, 170, 220}, {130, 200, 130}, {230, 200, 110}};

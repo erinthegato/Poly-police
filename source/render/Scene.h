@@ -98,6 +98,7 @@ private:
     void addPeds(const Game& g);
     void addDog(const Ped& p, float ground, float t);
     void addSupportUnits(const Game& g);   // Air 3 and its searchlight
+    void addSuspectMarkers(const Game& g);   // the arrow over a case / callout suspect nearby
     void addInterior(const Game& g);
     void beginCanvas(const Mat4& mvp, bool depthTest, bool interior);
     void endCanvas();

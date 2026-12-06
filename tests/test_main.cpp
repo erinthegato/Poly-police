@@ -832,22 +832,92 @@ static void testPrecinctExtras() {
           "afterwards they go back to the cell, and can't be interviewed twice");
     G->calloutState = CO_IDLE;
 
-    // The case: search the address, find the second suspect, book them
-    me.pos = G->caseAddr + Vec2(0.5f, 0.0f);
+    // The case starts with a search warrant: knock and announce, backup breaches, clear the room, search it
+    CHECK(G->caseRoom >= 0, "the warrant is for one of the city's rooms");
+    const Interior& cr = w.interiors[G->caseRoom];
+    printf("  warrant for %s\n", cr.name);
+    me.pos = G->caseAddr + Vec2(0.3f, 0.0f);
     run(0.2f);
     printf("  prompt: %s\n", G->prompt);
     tap(&Input::cross);
+    CHECK(G->raidStage == 1 && G->raidCop[0] >= 0 && G->raidCop[1] >= 0, "knock and announce: backup stacks up at the door");
+    run(3.5f);
     printf("  %s\n", G->subtitle);
+    CHECK(G->raidStage == 2 && G->raidOcc[0] >= 0, "backup breaches; somebody's inside");
+    for (int k = 0; k < 3; ++k) { me.pos = G->raidPoint(k); run(0.3f); printf("  %s\n", G->subtitle); }
+    CHECK(G->raidStage == 3, "checking the left, right and back clears the room");
+    me.pos = G->raidPoint(3);
+    run(0.2f);
+    tap(&Input::cross);
+    printf("  %s\n", G->subtitle);
+    CHECK(G->caseStage == 2 || G->caseStage == 3, "the search turns up the second suspect (on a corner, or a stakeout)");
+    if (G->caseStage == 3) { G->stakeTimer = G->stakeNeed; run(0.1f); }   // (the stakeout gets its own test below)
     int cp = G->casePed;
-    CHECK(G->caseStage == 2 && cp >= 0 && G->peds[cp].profile.warrant == WARRANT_FELONY && (G->waypoint - G->peds[cp].pos).len() < 40.0f,
-          "the address points to a second suspect (GPS shows the area)");
-    G->peds[cp].state = PED_CUFFED; G->peds[cp].arrestJustified = true; G->custodyPed = cp;
+    CHECK(G->caseStage == 2 && cp >= 0 && G->peds[cp].profile.warrant == WARRANT_FELONY, "the second suspect is a wanted felon");
+    run(1.0f);
+    CHECK(G->raidCop[0] >= 0 || (me.pos - cr.doorPos()).len() < 60.0f, "backup stays while you're at the scene");
+    // Book them at the desk (ID was run on the street: that's the probable cause for court)
+    if (G->peds[cp].vehicle >= 0) G->exitVehicle(cp);
+    G->peds[cp].state = PED_CUFFED; G->peds[cp].arrestJustified = true; G->peds[cp].profile.idRan = true; G->custodyPed = cp;
     me.pos = pr.toWorld(w.deskU, w.deskD);
     G->peds[cp].pos = pr.toWorld(w.deskU, w.deskD - 1.0f);
     score = G->score;
     run(0.5f);
     CHECK(G->caseStage == 0 && G->shiftCases == 1 && G->score >= score + 250, "booking the second suspect closes the case (+150)");
+    CHECK(G->raidCop[0] < 0 && G->raidOcc[0] < 0, "backup and the people from the raid leave once you're gone");
     G->lodgePrisoner(cp, false);
+
+    // A stakeout: park where you can see the door, wait; the suspect comes out and drives off
+    G->startCase(CALLOUT_STOLEN);
+    CHECK(G->caseStage == 1, "a second case opens");
+    G->startStakeout();
+    CHECK(G->caseStage == 3 && G->caseCar >= 0, "stakeout: their car is parked at the curb");
+    {
+        Vehicle& mine = G->vehicles[G->playerCar];
+        Vec2 tc = G->vehicles[G->caseCar].pos;
+        Vec2 away = (G->stakeAddr - tc).len() > 0.1f ? (tc - G->stakeAddr).normalized() : Vec2(1, 0);
+        Vec2 spot = G->stakeAddr + Vec2(away.z, -away.x) * 32.0f;
+        if (G->world.lineBlocked(spot, G->stakeAddr)) spot = G->stakeAddr - Vec2(away.z, -away.x) * 32.0f;
+        if (G->world.lineBlocked(spot, G->stakeAddr)) spot = tc + (tc - G->stakeAddr).normalized() * 25.0f;
+        mine.pos = spot; mine.vel = Vec2(0, 0); mine.siren = SIREN_OFF;
+        if (!G->playerInCar()) { me.pos = mine.driverDoorPos(); run(0.1f); tap(&Input::triangle); }
+        G->vehicles[G->playerCar].pos = spot; G->vehicles[G->playerCar].vel = Vec2(0, 0);
+        printf("  watching from %.0f m, line of sight %s\n", (spot - G->stakeAddr).len(), G->world.lineBlocked(spot, G->stakeAddr) ? "blocked" : "clear");
+        for (int t = 0; t < 50 * 4 && G->caseStage == 3; ++t) run(0.25f);
+        CHECK(G->caseStage == 2 && G->casePed >= 0 && G->peds[G->casePed].homeCar == G->caseCar, "the suspect comes out and heads for the car");
+        run(12.0f);
+        int cpp = G->casePed;
+        printf("  suspect %s\n", cpp >= 0 && G->peds[cpp].vehicle == G->caseCar ? "drove off in the car" : "still on foot");
+        CHECK(cpp >= 0 && G->peds[cpp].vehicle == G->caseCar, "...gets in and drives off (pull them over)");
+        G->caseStage = 0; G->casePed = G->caseCar = -1;
+        tap(&Input::triangle);
+    }
+
+    // Court: testify about the arrest; the answers must match the record
+    me.pos = pr.toWorld(w.lockerU + 0.3f, w.lockerD);
+    G->camYaw = dirHeading(pr.across * -1.0f);   // facing the lockers
+    run(0.2f);
+    tap(&Input::cross);
+    printf("  menu %d court %d incar %d prompt %s\n", G->menu.id, G->courtCount, G->playerInCar(), G->prompt);
+    CHECK(G->menu.id == MENU_REPORT && G->courtCount == 1, "one arrest is waiting for court");
+    score = G->score;
+    selectAction(ACT_COURT_GO);
+    CHECK(G->menu.id == MENU_COURT, "court is in session");
+    printf("    %s\n    %s\n", G->menu.title, G->menu.items[0].text);
+    G->doAction(ACT_COURT_A0);                                // yes, the ID was run
+    printf("    %s\n", G->menu.items[0].text);
+    G->doAction(ACT_COURT_A0 + G->courtAnswer);               // the real probable cause
+    printf("  %s\n", G->subtitle);
+    CHECK(G->shiftConvictions == 1 && G->score == score + 40 && G->courtCount == 0, "matching testimony convicts (+40)");
+    // A wrong answer gets a case thrown out
+    Ped fake = G->peds[cp];
+    fake.profile.idRan = false; fake.profile.searched = true; fake.profile.contraband = ITEM_DRUGS; fake.profile.warrant = WARRANT_NONE;
+    G->recordCourtCase(fake);
+    G->doAction(ACT_COURT_GO);
+    G->doAction(ACT_COURT_A0);                                // "yes" (it wasn't run)
+    G->doAction(ACT_COURT_A0 + G->courtAnswer);
+    CHECK(G->shiftDismissed == 1, "testimony that doesn't match the record gets the case dismissed");
+    G->menu.id = MENU_NONE;
 
     // Your locker: the end-of-tour report, and signing off
     walkToward(pr.toWorld(w.deskU - 5.6f, 6.0f), 4.0f);
@@ -856,6 +926,7 @@ static void testPrecinctExtras() {
     walkToward(pr.toWorld(w.lockerU + 0.3f, w.lockerD), 6.0f);
     tap(&Input::cross);
     CHECK(G->menu.id == MENU_REPORT && G->menu.count >= 6, "the locker opens the end-of-tour report");
+    CHECK(strstr(G->menu.items[5].text, "1 convicted, 1 dismissed") != 0, "the report shows night court");
     for (int k = 0; k < G->menu.count; ++k) printf("    %s\n", G->menu.items[k].text);
     CHECK(strstr(G->menu.items[2].text, "Cases closed 1") != 0, "the report counts the closed case");
     int worked = G->shiftsWorked;

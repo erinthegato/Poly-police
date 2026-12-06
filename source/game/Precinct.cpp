@@ -51,41 +51,75 @@ void Game::giveLead(int type, const char* tip) {
 }
 
 void Game::startCase(int type) {
-    // An address a few blocks away: the front door of a building on the street
+    // The address is one of the city's rooms (a back room behind a shop or an office lobby),
+    // a few blocks away. The judge signs the warrant on the way over.
     Vec2 me = playerPos();
     int best = -1;
     float bestScore = 1e9f;
-    for (int i = 0; i < world.buildingCount; ++i) {
-        const Building& bd = world.buildings[i];
-        if (bd.style == STYLE_PRECINCT) continue;
-        Vec2 c((bd.minX + bd.maxX) * 0.5f, (bd.minZ + bd.maxZ) * 0.5f);
-        float d = (c - me).len();
-        if (d < 220.0f || d > 600.0f) continue;
+    for (int r = 0; r < world.interiorCount; ++r) {
+        if (r == world.precinctInterior || (calloutState == CO_ACTIVE && r == calloutRoom)) continue;
+        float d = (world.interiors[r].doorPos() - me).len();
+        if (d < 220.0f || d > 650.0f) continue;
         float sc = absf(d - 380.0f) + rng.range(0.0f, 150.0f);
-        if (sc < bestScore) { bestScore = sc; best = i; }
+        if (sc < bestScore) { bestScore = sc; best = r; }
     }
     if (best < 0) { notice(1, "Detectives: we'll follow that lead up ourselves."); return; }
-    const Building& bd = world.buildings[best];
-    float mx = (bd.minX + bd.maxX) * 0.5f;
-    caseAddr = world.streetSide(bd) < 0 ? Vec2(mx, bd.minZ - 1.2f) : Vec2(mx, bd.maxZ + 1.2f);
+    const Interior& room = world.interiors[best];
+    caseRoom = best;
+    caseAddr = room.doorPos() - room.inward * 1.6f;
     caseType = type;
     caseStage = 1;
-    casePed = -1;
+    casePed = caseCar = -1;
+    raidStage = 0; raidCleared = 0;
     world.describeLocation(caseAddr, caseWhere, sizeof(caseWhere));
     hasWaypoint = true;
     waypoint = caseAddr;
-    snprintf(objective, sizeof(objective), "Case: search the address near %.48s (Cross at the door).", caseWhere);
-    addCadLog(1, "Case opened: address near %s", caseWhere);
-    notice(2, "Lead! +25. Detectives want the address near %s checked. Marked on the GPS.", caseWhere);
+    snprintf(objective, sizeof(objective), "Case: serve the search warrant at %.28s (Cross at the door).", room.name);
+    addCadLog(1, "Case opened: warrant for %s", room.name);
+    notice(2, "Lead! +25. The judge signed a search warrant for %s, near %s. Marked on the GPS.", room.name, caseWhere);
+}
+
+// Room coordinates of the three corners to clear and (k = 3) the spot to search
+Vec2 Game::raidPoint(int k) const {
+    const Interior& r = world.interiors[caseRoom];
+    float W = r.width, D = r.depth;
+    static const float WANT[4][2] = {{0.2f, 0.35f}, {0.8f, 0.35f}, {0.5f, 0.72f}, {0.5f, 0.55f}};
+    float u0 = W * WANT[k][0], d0 = D * WANT[k][1];
+    // The nearest spot that isn't inside the furniture
+    for (int ring = 0; ring < 12; ++ring)
+        for (int t = 0; t < 8; ++t) {
+            float a = t * (TWO_PI / 8.0f), rr = ring * 0.35f;
+            float u = clampf(u0 + cosf(a) * rr, 0.7f, W - 0.7f), d = clampf(d0 + sinf(a) * rr, 1.0f, D - 0.7f);
+            bool free = true;
+            for (int i = 0; i < r.propCount && free; ++i) {
+                const Prop& p = r.props[i];
+                if (p.solid && u > p.u0 - 0.55f && u < p.u1 + 0.55f && d > p.d0 - 0.55f && d < p.d1 + 0.55f) free = false;
+            }
+            if (free) return r.toWorld(u, d);
+            if (ring == 0) break;
+        }
+    return r.toWorld(u0, d0);
+}
+
+void Game::endRaid() {
+    // Backup takes the people found inside; everyone leaves when you're well away
+    for (int k = 0; k < 2; ++k) {
+        if (raidCop[k] >= 0 && peds[raidCop[k]].active) peds[raidCop[k]].active = false;
+        if (raidOcc[k] >= 0 && peds[raidOcc[k]].active && raidOcc[k] != custodyPed && peds[raidOcc[k]].state != PED_FLEEING &&
+            raidOcc[k] != pursuitPed) peds[raidOcc[k]].active = false;
+        raidCop[k] = raidOcc[k] = -1;
+    }
 }
 
 void Game::searchCaseAddress() {
-    // What's behind the door points at the second suspect, a few blocks further on
+    // The evidence names the second suspect
+    raidStage = 4;
+    if (rng.chance(0.5f)) { startStakeout(); return; }
     Node n, nb;
     if (!world.randomNodeNear(rng, caseAddr, 200.0f, 400.0f, &n, &nb)) n = world.nearestNode(caseAddr);
     Vec2 spot = world.nodePos(n) + Vec2(World::ROAD_HALF + 2.0f, World::ROAD_HALF + 2.0f);
     casePed = spawnPed(spot, rng.range(0.0f, TWO_PI), 1.0f);
-    if (casePed < 0) { notice(1, "Nobody home. The case stays open."); return; }
+    if (casePed < 0) { notice(1, "Nothing worth taking. The case stays open."); return; }
     Ped& s = peds[casePed];
     s.state = PED_LOITER;
     s.profile.warrant = WARRANT_FELONY;
@@ -96,45 +130,193 @@ void Game::searchCaseAddress() {
     s.profile.fullName(name, sizeof(name));
     world.describeLocation(spot, caseWhere, sizeof(caseWhere));
     if (caseType == CALLOUT_STOLEN)
-        say("You find a spare key and a garage receipt made out to %s. Last seen near %s.", name, caseWhere);
+        say("In a drawer: a spare key and a garage receipt made out to %s. Last seen near %s.", name, caseWhere);
     else if (caseType == CALLOUT_WAREHOUSE)
-        say("Packaging and a ledger. The supplier is %s, working the corner near %s.", name, caseWhere);
+        say("Packaging and a ledger in the back. The supplier is %s, working the corner near %s.", name, caseWhere);
     else
-        say("A burner phone on the table. Last text, from %s: \"Meet me near %s.\"", name, caseWhere);
+        say("A burner phone behind the counter. Last text, from %s: \"Meet me near %s.\"", name, caseWhere);
     caseStage = 2;
-    // The GPS gets the area, not the exact spot
-    waypoint = spot + Vec2(rng.range(-20.0f, 20.0f), rng.range(-20.0f, 20.0f));
+    waypoint = spot + Vec2(rng.range(-20.0f, 20.0f), rng.range(-20.0f, 20.0f));   // the area, not the exact spot
     hasWaypoint = true;
     snprintf(objective, sizeof(objective), "Case: find %.28s near %.44s, bring them in.", name, caseWhere);
     addCadLog(1, "Case: suspect %s, felony warrant, near %s", name, caseWhere);
     score += 10;
 }
 
+// Some suspects don't hang around on corners: watch their door until they come out to their car
+void Game::startStakeout() {
+    Vec2 me = caseAddr;
+    int best = -1;
+    float bestScore = 1e9f;
+    for (int i = 0; i < world.buildingCount; ++i) {
+        const Building& bd = world.buildings[i];
+        if (bd.style == STYLE_PRECINCT) continue;
+        Vec2 c((bd.minX + bd.maxX) * 0.5f, (bd.minZ + bd.maxZ) * 0.5f);
+        float d = (c - me).len();
+        if (d < 150.0f || d > 340.0f) continue;
+        float sc = absf(d - 240.0f) + rng.range(0.0f, 100.0f);
+        if (sc < bestScore) { bestScore = sc; best = i; }
+    }
+    caseCar = -1;
+    if (best >= 0) {
+        const Building& bd = world.buildings[best];
+        float mx = (bd.minX + bd.maxX) * 0.5f;
+        int side = world.streetSide(bd);
+        stakeAddr = side < 0 ? Vec2(mx, bd.minZ - 1.0f) : Vec2(mx, bd.maxZ + 1.0f);
+        // Their car waits at the curb in front: a street link whose right-hand lane is on this side
+        Node n = world.nearestNode(stakeAddr);
+        Node m = n;
+        for (int k = 0; k < 2; ++k) {
+            Node t = n; t.a += k ? -1 : 1;
+            if (!world.linkExists(n, t)) continue;
+            Vec2 dir = (world.nodePos(t) - world.nodePos(n)).normalized();
+            if (dir.right().dot(stakeAddr - world.nodePos(n)) > 0.0f) { m = t; break; }
+        }
+        if (!(m.a == n.a && m.s == n.s)) {
+            static const int MODELS[4] = {MODEL_SEDAN, MODEL_COUPE, MODEL_SUV, MODEL_COMPACT};
+            float along = absf(stakeAddr.x - world.nodePos(n).x) + 7.0f;
+            int v = spawnVehicle(MODELS[rng.next() % 4], n, m, along, 0.0f, false);
+            if (v >= 0) {
+                Vehicle& car = vehicles[v];
+                Vec2 dir = (world.nodePos(m) - world.nodePos(n)).normalized();
+                car.pos = car.pos + dir.right() * (World::CURB_OFFSET - World::LANE_OFFSET);
+                car.vel = Vec2(0, 0);
+                ai[v].mode = DRIVE_PARKED;
+                caseCar = v;
+            }
+        }
+    }
+    if (best < 0 || caseCar < 0) {   // nowhere to stake out: they're on the street instead
+        raidStage = 4;
+        Node n, nb;
+        if (!world.randomNodeNear(rng, caseAddr, 200.0f, 400.0f, &n, &nb)) n = world.nearestNode(caseAddr);
+        Vec2 spot = world.nodePos(n) + Vec2(World::ROAD_HALF + 2.0f, World::ROAD_HALF + 2.0f);
+        casePed = spawnPed(spot, 0.0f, 1.0f);
+        if (casePed >= 0) { peds[casePed].state = PED_LOITER; peds[casePed].profile.warrant = WARRANT_FELONY; caseStage = 2; waypoint = spot; }
+        return;
+    }
+    world.describeLocation(stakeAddr, caseWhere, sizeof(caseWhere));
+    stakeTimer = 0.0f;
+    stakeNeed = rng.range(22.0f, 38.0f);
+    stakeWarn = 0.0f;
+    caseStage = 3;
+    hasWaypoint = true;
+    waypoint = stakeAddr;
+    say("An address on a lease in the back office: the suspect lives near %s. They'll come out to their car eventually.", caseWhere);
+    snprintf(objective, sizeof(objective), "Stakeout: watch the door near %.40s from your parked car. Not too close.", caseWhere);
+    addCadLog(1, "Case: stakeout near %s", caseWhere);
+    score += 10;
+}
+
 void Game::closeCase() {
     score += 150;
     caseStage = 0;
-    casePed = -1;
+    casePed = caseCar = -1;
     shiftCases++;
     notice(2, "Case closed! Detectives send their thanks. +150");
     addCadLog(1, "Case closed");
 }
 
 void Game::manageCase(float dt) {
-    (void)dt;
-    if (caseStage == 1) {
-        Vec2 me = peds[playerPed].pos;
-        if (!playerInCar() && (me - caseAddr).len() < 2.5f && menu.id == MENU_NONE && !prompt[0]) {
-            snprintf(prompt, sizeof(prompt), "Cross: Search the address");
-            if (pressed(&Input::cross) && !inputEaten) { inputEaten = true; searchCaseAddress(); }
+    Vec2 me = peds[playerPed].pos;
+    bool onFoot = !playerInCar();
+    if (caseStage == 1 && caseRoom >= 0) {
+        const Interior& room = world.interiors[caseRoom];
+        if (raidStage == 0) {
+            if (onFoot && (me - caseAddr).len() < 2.8f && menu.id == MENU_NONE && !prompt[0]) {
+                snprintf(prompt, sizeof(prompt), "Cross: Knock and announce (search warrant)");
+                if (pressed(&Input::cross) && !inputEaten) {
+                    inputEaten = true;
+                    say("You: \"Police! Search warrant! Open the door!\"");
+                    // Backup stacks up beside the door
+                    for (int k = 0; k < 2; ++k) {
+                        Vec2 at = caseAddr + room.across * (k ? 1.6f : -1.6f) - room.inward * 0.6f;
+                        raidCop[k] = spawnPed(at + room.inward * -6.0f, dirHeading(room.inward), 0.0f);
+                        if (raidCop[k] >= 0) { makeCop(peds[raidCop[k]]); peds[raidCop[k]].state = PED_GOTO; peds[raidCop[k]].target = at; }
+                    }
+                    raidStage = 1;
+                    raidTimer = 3.0f;
+                }
+            }
+        } else if (raidStage == 1) {
+            raidTimer -= dt;
+            if (raidTimer <= 0.0f) {
+                say("Backup: \"No answer. Breaching!\"");
+                // Whoever was inside: most give up, now and then one runs for it
+                int n = rng.chance(0.5f) ? 2 : 1;
+                for (int k = 0; k < n; ++k) {
+                    Vec2 at = room.toWorld(room.width * (k ? 0.75f : 0.3f), room.depth * 0.8f);
+                    raidOcc[k] = spawnPed(at, dirHeading(room.inward * -1.0f), 0.6f);
+                    if (raidOcc[k] < 0) continue;
+                    Ped& o = peds[raidOcc[k]];
+                    o.interior = caseRoom;
+                    o.state = PED_HANDS_UP;
+                    o.profile.contraband = caseType == CALLOUT_WAREHOUSE ? ITEM_DRUGS : (caseType == CALLOUT_STOLEN ? ITEM_STOLEN_GOODS : ITEM_NONE);
+                    if (k == 0 && rng.chance(0.3f)) { o.state = PED_FLEEING; o.stateTimer = 0.0f; say("Occupant: \"Cops!\""); }
+                }
+                for (int k = 0; k < 2; ++k)
+                    if (raidCop[k] >= 0) peds[raidCop[k]].target = room.toWorld(room.doorU + (k ? 1.2f : -1.2f), 1.4f);
+                raidStage = 2;
+                raidCleared = 0;
+                snprintf(objective, sizeof(objective), "Clear the room: check the left, right and back (walk to each).");
+            }
+        } else if (raidStage == 2) {
+            doorOpen[caseRoom] = 1.0f;
+            static const char* CALL[3] = {"Backup: \"Left side clear!\"", "Backup: \"Right side clear!\"", "Backup: \"Back's clear!\""};
+            for (int k = 0; k < 3; ++k)
+                if (!(raidCleared & (1 << k)) && onFoot && (me - raidPoint(k)).len() < 2.4f) { raidCleared |= 1 << k; say("%s", CALL[k]); }
+            if (raidCleared == 7) {
+                raidStage = 3;
+                snprintf(objective, sizeof(objective), "Room's clear. Search it for evidence (Cross in the middle).");
+            }
+        } else if (raidStage == 3) {
+            if (onFoot && (me - raidPoint(3)).len() < 2.2f && menu.id == MENU_NONE && !prompt[0]) {
+                snprintf(prompt, sizeof(prompt), "Cross: Search the room");
+                if (pressed(&Input::cross) && !inputEaten) { inputEaten = true; searchCaseAddress(); }
+            }
+        }
+    } else if (caseStage == 3) {
+        // The stakeout: parked, engine idle, close enough to see the door but not so close they make you
+        if (stakeWarn > 0.0f) stakeWarn -= dt;
+        float d = (playerPos() - stakeAddr).len();
+        bool watching = playerInCar() && vehicles[playerCar].speed() < 0.5f && d < 75.0f && !world.lineBlocked(playerPos(), stakeAddr);
+        if (watching && d < 14.0f) {
+            if (stakeWarn <= 0.0f) { notice(0, "Too close: they'll make you. Back off a little."); stakeWarn = 6.0f; }
+            stakeTimer = maxf(0.0f, stakeTimer - dt);
+        } else if (watching && vehicles[playerCar].siren == SIREN_OFF) {
+            stakeTimer += dt;
+            if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Watching the door...");
+        }
+        if (stakeTimer >= stakeNeed) {
+            if (caseCar < 0 || !vehicles[caseCar].active) { notice(1, "Their car is gone. The case went cold."); caseStage = 0; return; }
+            casePed = spawnPed(stakeAddr, 0.0f, 1.0f);
+            if (casePed < 0) return;
+            Ped& s = peds[casePed];
+            s.state = PED_WALK_TO_CAR;
+            s.homeCar = caseCar;
+            s.profile.warrant = WARRANT_FELONY;
+            s.profile.fleeChance = 0.5f;
+            s.profile.attitude = ATT_NERVOUS;
+            s.profile.contraband = caseType == CALLOUT_STOLEN ? ITEM_STOLEN_GOODS : (caseType == CALLOUT_WAREHOUSE ? ITEM_DRUGS : ITEM_GUN);
+            char name[40];
+            s.profile.fullName(name, sizeof(name));
+            notice(2, "That's %s coming out! They're heading for the car.", name);
+            snprintf(objective, sizeof(objective), "Case: %.28s is driving off. Pull them over and bring them in.", name);
+            hasWaypoint = false;
+            caseStage = 2;
         }
     } else if (caseStage == 2) {
         if (casePed < 0 || !peds[casePed].active) {
             caseStage = 0;
-            casePed = -1;
+            casePed = caseCar = -1;
             notice(1, "The case went cold.");
             addCadLog(2, "Case gone cold");
         }
     }
+    // Backup and the people from the raid go once you're well clear of the place
+    if (caseRoom >= 0 && (raidCop[0] >= 0 || raidCop[1] >= 0 || raidOcc[0] >= 0 || raidOcc[1] >= 0) &&
+        (caseStage != 1 || raidStage >= 4) && (playerPos() - world.interiors[caseRoom].doorPos()).len() > 60.0f)
+        endRaid();
 }
 
 void Game::interviewAction(int action) {
@@ -219,7 +401,7 @@ void Game::manageBriefing(float dt) {
     if (briefingStage >= 4 || briefingPed < 0) return;
 
     if (briefingStage == 0) {
-        if (playerInterior == pr && (peds[playerPed].pos - podium).len() < 5.0f) {
+        if (playerInterior == pr && (peds[playerPed].pos - podium).len() < 5.5f) {
             briefingStage = 1;
             briefingTimer = 0.0f;
         } else if (playerInterior == pr && !prompt[0]) {
@@ -231,7 +413,7 @@ void Game::manageBriefing(float dt) {
     if (briefingTimer > 0.0f) return;
     // He points at the sector map, then the BOLO board, then turns back to the room
     Ped& lt = peds[briefingPed];
-    Vec2 mapAt = precinctPoint(world.podiumU - 2.1f, world.podiumD - 1.2f), boloAt = precinctPoint(world.podiumU + 2.1f, world.podiumD - 1.2f);
+    Vec2 mapAt = precinctPoint(world.podiumU - 2.1f, 9.4f), boloAt = precinctPoint(world.podiumU + 2.1f, 9.4f);
     if (briefingStage == 1) {
         lt.homeHeading = dirHeading(mapAt - lt.pos);
         lt.waveTimer = 3.5f;
@@ -513,6 +695,7 @@ void Game::beginShiftStats() {
     shiftStartWarnings = warnings; shiftStartMistakes = mistakes; shiftStartEscapes = escapes;
     shiftStartMinutes = gameMinutesF();
     shiftCases = shiftBolos = shiftLeads = 0;
+    shiftConvictions = shiftDismissed = 0;
 }
 
 void Game::openReport() {
@@ -541,7 +724,108 @@ void Game::openReport() {
     else if (pts > 0) word = "Lt.: \"Quiet tour. They can't all be busy.\"";
     else word = "Lt.: \"I need more than that from you, officer.\"";
     addMenuItem(word, ACT_REPORT_INFO, false);
+    if (shiftConvictions + shiftDismissed > 0) {
+        snprintf(t, sizeof(t), "Night court: %d convicted, %d dismissed", shiftConvictions, shiftDismissed);
+        addMenuItem(t, ACT_REPORT_INFO, false);
+    }
+    if (courtCount > 0) {
+        snprintf(t, sizeof(t), "Go to court: testify in %d case%s", courtCount, courtCount == 1 ? "" : "s");
+        addMenuItem(t, ACT_COURT_GO, true);
+    }
     addMenuItem("File it and keep working (save)", ACT_REPORT_SAVE, true);
     addMenuItem("Sign off and start the next tour", ACT_REPORT_SIGN_OFF, true);
     menu.selected = menu.count - 2;
+}
+
+// ================================================================== court
+static const char* PC_TEXT[Game::PC_KINDS] = {
+    "An open warrant came back on the ID", "Driving on a suspended / no license", "Failed the breath test",
+    "A gun found when I searched them", "Drugs found when I searched them", "Stolen property in the search",
+    "The plate came back stolen", "A witness statement: assault", "I saw them street racing"};
+
+void Game::recordCourtCase(const Ped& s) {
+    const Profile& p = s.profile;
+    int pc = -1;
+    if (p.idRan && p.warrant != WARRANT_NONE) pc = PC_WARRANT;
+    else if (p.idRan && (p.license == LICENSE_SUSPENDED || p.license == LICENSE_NONE)) pc = PC_LICENSE;
+    else if (p.breathTested && p.bac >= 0.08f) pc = PC_DUI;
+    else if (p.searched && p.contraband == ITEM_GUN) pc = PC_GUN;
+    else if (p.searched && p.contraband == ITEM_DRUGS) pc = PC_DRUGS;
+    else if (p.searched && p.contraband == ITEM_STOLEN_GOODS) pc = PC_STOLEN;
+    else if (p.plateRan && p.vehicleStolen) pc = PC_STOLEN_CAR;
+    else if (p.statementTaken && p.assault) pc = PC_ASSAULT;
+    else if (p.racing) pc = PC_RACING;
+    else if (p.warrant != WARRANT_NONE) pc = PC_WARRANT;   // booked by the desk on a warrant you didn't run
+    if (pc < 0) return;
+    if (courtCount >= MAX_COURT) {   // the oldest case got pleaded out
+        for (int i = 1; i < MAX_COURT; ++i) court[i - 1] = court[i];
+        courtCount = MAX_COURT - 1;
+    }
+    CourtCase& c = court[courtCount++];
+    p.fullName(c.name, sizeof(c.name));
+    c.idRan = p.idRan;
+    c.pc = pc;
+}
+
+// Two questions per case from the defense: did you run the ID, and what was your probable cause?
+void Game::openCourtQuestion() {
+    if (courtAt >= courtCount) {
+        int n = courtCount;
+        courtCount = 0;
+        menu.id = MENU_NONE;
+        notice(2, "Court's adjourned: %d of %d convicted.", courtRight, n);
+        return;
+    }
+    const CourtCase& c = court[courtAt];
+    menu.id = MENU_COURT;
+    menu.count = 0;
+    snprintf(menu.title, sizeof(menu.title), "Court: The People v. %s", c.name);
+    if (courtQ == 0) {
+        addMenuItem("Defense: \"Did you run my client's ID before the arrest?\"", ACT_REPORT_INFO, false);
+        addMenuItem("Yes, dispatch ran it", ACT_COURT_A0, true);
+        addMenuItem("No, I didn't run it", ACT_COURT_A1, true);
+        courtOpts[0] = 1; courtOpts[1] = 0; courtOpts[2] = -1;
+        courtAnswer = c.idRan ? 0 : 1;
+    } else {
+        addMenuItem("Defense: \"What gave you probable cause to arrest?\"", ACT_REPORT_INFO, false);
+        // The true reason and two others, in a shuffled order
+        int a = c.pc, b = (a + 1 + (int)(rng.next() % (PC_KINDS - 1))) % PC_KINDS, d;
+        do d = (int)(rng.next() % PC_KINDS); while (d == a || d == b);
+        int order[3] = {a, b, d};
+        for (int i = 2; i > 0; --i) { int j = (int)(rng.next() % (uint32_t)(i + 1)); int t = order[i]; order[i] = order[j]; order[j] = t; }
+        for (int i = 0; i < 3; ++i) {
+            courtOpts[i] = order[i];
+            addMenuItem(PC_TEXT[order[i]], ACT_COURT_A0 + i, true);
+            if (order[i] == a) courtAnswer = i;
+        }
+    }
+    menu.selected = 1;
+}
+
+void Game::courtAnswerPick(int option) {
+    if (courtAt >= courtCount) { menu.id = MENU_NONE; return; }
+    const CourtCase& c = court[courtAt];
+    bool right = option == courtAnswer;
+    if (courtQ == 0) {
+        courtQ = 1;
+        courtMiss = !right;   // a wrong first answer already sinks it, but you still finish your testimony
+        openCourtQuestion();
+        return;
+    }
+    bool convicted = right && !courtMiss;
+    courtMiss = false;
+    if (convicted) {
+        courtRight++;
+        shiftConvictions++;
+        score += 40;
+        say("Judge: \"Guilty. %s, the court thanks you for your testimony.\" +40", rankShort(rank));
+    } else {
+        shiftDismissed++;
+        score -= 20;
+        say("Judge: \"Your testimony doesn't match the record. Case dismissed.\" -20");
+    }
+    addCadLog(convicted ? 1 : 2, "Court: People v. %s, %s", c.name, convicted ? "convicted" : "dismissed");
+    courtAt++;
+    courtQ = 0;
+    openCourtQuestion();
 }
