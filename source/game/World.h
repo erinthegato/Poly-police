@@ -26,7 +26,7 @@ inline bool isBrownstone(const Building& b) {
 struct Tree { Vec2 pos; float size; };
 
 // ---- Enterable ground-floor rooms (a deli, a diner, an office lobby, the precinct lobby)
-enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_PIZZA, INT_TYPE_COUNT };
+enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_PIZZA, INT_COURT, INT_TYPE_COUNT };
 
 // Furniture inside a room, in room coordinates: u across the room (0 = left as you walk in),
 // d inward from the facade wall, h = height. Solid pieces also block movement.
@@ -55,6 +55,13 @@ enum PropKind {
     PROP_INTERVIEW,     // precinct: interview table with two chairs (and the one-way mirror)
     PROP_MUSTER,        // precinct: rows of roll-call chairs facing the podium
     PROP_PODIUM,        // precinct: lectern with the sector map board behind it
+    PROP_EVIDENCE,      // precinct: the property & evidence window (a caged counter on the wall)
+    PROP_JUDGE,         // court: the judge's raised bench
+    PROP_WITNESS,       // court: the witness stand (a box with a rail, open at the side)
+    PROP_JURY,          // court: jury box, two rows of chairs behind a panel
+    PROP_COUNSEL,       // court: counsel table with chairs
+    PROP_BAR,           // court: the wooden rail between the gallery and the well
+    PROP_PEW,           // court: gallery pew
     PROP_KIND_COUNT
 };
 struct Prop { uint8_t kind; bool solid; float u0, u1, d0, d1, h; };
@@ -196,6 +203,7 @@ public:
     int interiorAt(const Vec2& p) const;
     // Which side of a building faces its street: -1 = the minZ face, +1 = the maxZ face.
     int streetSide(const Building& b) const;
+    bool nearCourtFront(const Vec2& p) const;
 
     // Precinct: where arrested suspects are dropped off.
     Vec2 precinctDropoff() const { return precinctDrop; }
@@ -233,6 +241,10 @@ public:
     Interior interiors[MAX_INTERIORS];
     int interiorCount;
     int precinctInterior;        // index of the precinct lobby
+    int courtInterior;           // Hudson City Criminal Court (-1 if it didn't fit)
+    int courtBuilding;
+    float witnessU, witnessD;    // court: where the officer stands to testify
+    float evidenceU, evidenceD;  // precinct: in front of the property & evidence window
     // Precinct layout (room coordinates of the precinct interior)
     static const int CELLS = 2;
     HoldingCell cells[CELLS];

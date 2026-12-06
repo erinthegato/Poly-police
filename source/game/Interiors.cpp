@@ -27,6 +27,16 @@ void Game::manageInteriors(float dt) {
                     p.homeHeading = room.staffHeading[k];
                     p.target = room.staffPos[k];
                     if (room.type == INT_PRECINCT) makeCop(p);
+                    else if (room.type == INT_COURT) {
+                        if (k == 1) makeCop(p);           // court officer
+                        else {                            // the judge in a black robe; the attorney in a grey suit
+                            p.outfit = p.female ? OUTFIT_F_COAT : OUTFIT_SUIT;
+                            uint8_t c = k == 0 ? 22 : 90;
+                            p.shirt[0] = p.shirt[1] = c; p.shirt[2] = (uint8_t)(c + 4);
+                            p.pants[0] = p.pants[1] = c; p.pants[2] = (uint8_t)(c + 4);
+                            if (p.hairStyle == HAIR_CAP) p.hairStyle = HAIR_SHORT;
+                        }
+                    }
                     else if (k == 0 && room.type == INT_LOBBY) {   // security guard: dark uniform
                         p.outfit = p.female ? OUTFIT_F_COAT : OUTFIT_JACKET;
                         p.shirt[0] = 30; p.shirt[1] = 32; p.shirt[2] = 40;
@@ -82,8 +92,28 @@ void Game::manageInteriors(float dt) {
         if (best >= 0) {
             snprintf(prompt, sizeof(prompt), "Cross: Talk");
             if (pressed(&Input::cross)) { inputEaten = true; staffTalk(best); }
+        } else if (playerInterior >= 0 && playerInterior == world.courtInterior) {
+            const Interior& cr = world.interiors[playerInterior];
+            if ((me - cr.toWorld(world.witnessU, world.witnessD)).len() < 1.3f) {
+                if (courtCount > 0) {
+                    snprintf(prompt, sizeof(prompt), "Cross: Take the stand (%d case%s)", courtCount, courtCount == 1 ? "" : "s");
+                    if (pressed(&Input::cross)) { inputEaten = true; say("Court officer: \"Raise your right hand.\""); startTestimony(); }
+                } else snprintf(prompt, sizeof(prompt), "No cases of yours on the docket today");
+            }
         } else if (playerInterior == world.precinctInterior) {
-            if ((me - precinctPoint(world.rankBoardU, world.rankBoardD)).len() < 2.0f) {
+            if ((me - precinctPoint(world.evidenceU, world.evidenceD)).len() < 1.5f) {
+                int n = evidenceHeld();
+                if (n > 0) {
+                    snprintf(prompt, sizeof(prompt), "Cross: Voucher %d item%s into evidence", n, n == 1 ? "" : "s");
+                    if (pressed(&Input::cross)) {
+                        inputEaten = true;
+                        for (int i = 0; i < courtCount; ++i) if (court[i].needsEvidence) court[i].evidenceIn = true;
+                        score += 15 * n;
+                        notice(2, "Property clerk: \"Logged and sealed.\" %d item%s vouchered. +%d", n, n == 1 ? "" : "s", 15 * n);
+                        addCadLog(1, "%d item(s) vouchered into evidence", n);
+                    }
+                } else snprintf(prompt, sizeof(prompt), "Property & Evidence: nothing to voucher");
+            } else if ((me - precinctPoint(world.rankBoardU, world.rankBoardD)).len() < 2.0f) {
                 snprintf(prompt, sizeof(prompt), "Cross: Read the rank board");
                 if (pressed(&Input::cross)) {
                     inputEaten = true;
@@ -230,6 +260,13 @@ void Game::staffTalk(int pi) {
                                        "Pizza man: \"Somebody's been tagging my gate again. Keep an eye out?\""};
             say("%s", L[v]);
         } else say("Customer: \"Best slice in Brookfield, I swear.\"");
+        break;
+    case INT_COURT:
+        if (k == 0) say("%s", courtCount > 0 ? "Judge: \"Officer, you're up. Take the stand when you're ready.\""
+                                             : "Judge: \"Nothing of yours on my docket tonight, officer.\"");
+        else if (k == 1) say("Court officer: \"Witness stand's to the right of the bench.\"");
+        else say("%s", v < 2 ? "Defense attorney: \"I hope your paperwork's in order, officer.\""
+                             : "Defense attorney: \"Did you voucher the evidence? We'll see.\"");
         break;
     case INT_LOBBY:
         say("%s", v < 2 ? "Guard: \"Help you, officer? Building's quiet tonight.\""

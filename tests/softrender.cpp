@@ -480,8 +480,8 @@ int main(int argc, char** argv) {
 
     // Rooms: walk in through the door of each kind
     {
-        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct", "24_pizzeria"};
-        bool done[INT_TYPE_COUNT] = {false, false, false, false, false};
+        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct", "24_pizzeria", "56_courtroom"};
+        bool done[INT_TYPE_COUNT] = {false, false, false, false, false, false};
         for (int i = 0; i < w.interiorCount; ++i) {
             const Interior& r = w.interiors[i];
             if (done[r.type]) continue;
@@ -511,6 +511,9 @@ int main(int argc, char** argv) {
                 Vec2 d0 = r.toWorld(w.deskU - 3.5f, 1.5f), d1 = r.toWorld(w.deskU, 7.5f);
                 look(Vec3(d0.x, 1.7f, d0.z), Vec3(d1.x, 1.6f, d1.z));
                 shot(dir, "49_sergeants_desk");
+                Vec2 ev0 = r.toWorld(w.evidenceU + 2.2f, w.evidenceD - 2.0f), ev1 = r.toWorld(w.evidenceU - 1.0f, w.evidenceD);
+                look(Vec3(ev0.x, 1.65f, ev0.z), Vec3(ev1.x, 1.5f, ev1.z));
+                shot(dir, "58_evidence_window");
                 // Interview room, roll call
                 Vec2 i0 = r.toWorld(w.interviewU + 1.6f, w.interviewD - 0.6f), i1 = r.toWorld(w.interviewU - 0.3f, w.interviewD + 2.0f);
                 look(Vec3(i0.x, 1.65f, i0.z), Vec3(i1.x, 0.9f, i1.z));
@@ -552,6 +555,17 @@ int main(int argc, char** argv) {
                     shot(dir, "55_search_warrant");
                     game.caseStage = 0; game.endRaid();
                 }
+            }
+            if (r.type == INT_COURT) {
+                // The well from the gallery, and the courthouse from across the street
+                Vec2 c0 = r.toWorld(r.width * 0.3f, 4.0f), c1 = r.toWorld(r.width * 0.55f, r.depth - 2.0f);
+                look(Vec3(c0.x, 1.7f, c0.z), Vec3(c1.x, 1.6f, c1.z));
+                shot(dir, "57_courtroom_well");
+                me.pos = r.toWorld(r.doorU, -8.0f);
+                for (int f = 0; f < 30; ++f) game.update(in, 1.0f / 60.0f);
+                Vec2 f0 = r.toWorld(r.doorU - 9.0f, -24.0f), f1 = r.toWorld(r.doorU, 0.0f);
+                look(Vec3(f0.x, 1.7f, f0.z), Vec3(f1.x, 4.5f, f1.z));
+                shot(dir, "59_courthouse_front");
             }
             if (r.type == INT_DELI) {
                 Vec2 o = r.toWorld(r.doorU, -6.5f), d = r.toWorld(r.doorU, 0.0f);

@@ -437,7 +437,19 @@ void Game::updatePolice(float dt) {
             float d = (s.pos - me.pos).len();
             if (d < bestD) { bestD = d; target = i; }
         }
+        // People found in a raid are covered by the warrant: pat them down first (Cross)
+        bool occupant = target >= 0 && (target == raidOcc[0] || target == raidOcc[1]);
+        if (occupant && menu.id == MENU_NONE && !peds[target].profile.searched && pressed(&Input::cross) && !inputEaten) {
+            inputEaten = true;
+            Profile& pr = peds[target].profile;
+            pr.searched = true;
+            if (pr.contraband >= ITEM_DRUGS) say("Search: %s. That's an arrest.", contrabandText(pr.contraband));
+            else say("Search: nothing on them. Backup: \"They're clean, we'll cut them loose.\"");
+        }
         if (target >= 0 && menu.id == MENU_NONE) {
+            if (occupant && !peds[target].profile.searched)
+                snprintf(prompt, sizeof(prompt), "Cross: Search   Hold Square: Handcuff  %d%%", (int)(cuffProgress / 1.2f * 100.0f));
+            else
             snprintf(prompt, sizeof(prompt), "Hold Square: Handcuff  %d%%", (int)(cuffProgress / 1.2f * 100.0f));
             if (cur.square) cuffProgress += dt;
             else cuffProgress = maxf(0.0f, cuffProgress - dt * 2.0f);
@@ -734,7 +746,16 @@ void Game::handleMenu() {
 void Game::doAction(int action) {
     if (action >= ACT_IV_CHARGE && action <= ACT_IV_END) { interviewAction(action); return; }
     if (action == ACT_REPORT_INFO) return;
-    if (action == ACT_COURT_GO) { courtMiss = false; courtAt = 0; courtQ = 0; courtRight = 0; openCourtQuestion(); return; }
+    if (action == ACT_COURT_GO) {
+        // The courthouse goes on the GPS; testimony happens at the witness stand
+        menu.id = MENU_NONE;
+        if (world.courtInterior >= 0) {
+            hasWaypoint = true;
+            waypoint = world.interiors[world.courtInterior].doorPos() - world.interiors[world.courtInterior].inward * 1.5f;
+            notice(1, "Criminal Court is marked on the GPS. Take the stand in the courtroom.");
+        }
+        return;
+    }
     if (action >= ACT_COURT_A0 && action <= ACT_COURT_A2) { courtAnswerPick(action - ACT_COURT_A0); return; }
     if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
     if (action == ACT_REPORT_SIGN_OFF) {
@@ -1147,7 +1168,7 @@ void Game::offerCallout(int forceType) {
         int best = -1;
         float bestScore = 1e9f;
         for (int r = 0; r < world.interiorCount; ++r) {
-            if (r == world.precinctInterior) continue;
+            if (r == world.precinctInterior || r == world.courtInterior) continue;
             float d = (world.interiors[r].doorPos() - me).len();
             float score = absf(d - 320.0f) + rng.range(0.0f, 120.0f);
             if (d > 150.0f && score < bestScore) { bestScore = score; best = r; }

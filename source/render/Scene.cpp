@@ -176,6 +176,8 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
             Mat4 dm = Mat4::translation(Vec3(hinge.x, 0.16f, hinge.z)) * Mat4::rotationY(atan2f(dir.z, dir.x)) *
                       Mat4::scale(Vec3(width, 1.0f, 1.0f));
             add(MESH_DOOR, PASS_OPAQUE, dm);
+            DrawItem* gl = add(MESH_DOOR_GLASS, PASS_BLEND, dm);
+            if (gl) { gl->tint[0] = 0.75f; gl->tint[1] = 0.85f; gl->tint[2] = 0.9f; gl->tint[3] = 0.22f; }
         }
         if (i == g.world.precinctInterior) {
             // Holding cell doors swing out into the corridor; a star marks the officer's rank on the board
@@ -864,7 +866,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
     text(tx - 14 - bw + 9, y + 9, unitStatusText(st), 0.42f, white);
     text(tx - 30 - bw - textWidth("UNIT 27", 0.45f), y + 10, "UNIT 27", 0.45f, white);
 
-    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG", "SHIFT"};
+    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG", "SHIFT", "CASES"};
     float tw = w / CAD_TABS, ty = y + 38;
     rect(x, ty, w, 32, RGBA(18, 24, 34));
     for (int i = 0; i < CAD_TABS; ++i) {
@@ -965,6 +967,26 @@ void Scene::drawCad(const Game& g, float w, float h) {
         FIELD("MISTAKES", buf, bad > 0 ? red : white);
         snprintf(buf, sizeof(buf), "%+d", g.score - g.shiftStartScore);
         FIELD("POINTS", buf, green);
+    } else if (g.cadTab == CAD_CASES) {
+        // The court docket: what you'll be asked about, straight from your arrest reports
+        if (g.courtCount == 0) {
+            text(cx, cy + 10, "No cases waiting for court", 0.65f, white);
+            text(cx, cy + 44, "Book an arrest and it shows up here.", 0.48f, muted);
+        } else {
+            snprintf(buf, sizeof(buf), "%d case%s for Criminal Court", g.courtCount, g.courtCount == 1 ? "" : "s");
+            text(cx, cy, buf, 0.6f, white);
+            cy += 36;
+            for (int i = 0; i < g.courtCount && i < 5; ++i) {
+                const Game::CourtCase& c = g.court[i];
+                text(cx, cy, c.name, 0.5f, white);
+                const char* ev = !c.needsEvidence ? "no evidence seized" : (c.evidenceIn ? "evidence vouchered" : "EVIDENCE NOT VOUCHERED");
+                text(cx + 250, cy, ev, 0.42f, !c.needsEvidence ? muted : (c.evidenceIn ? green : red));
+                cy += 22;
+                snprintf(buf, sizeof(buf), "ID %s.  PC: %s", c.idRan ? "run" : "not run", Game::pcText(c.pc));
+                text(cx + 12, cy, buf, 0.42f, muted);
+                cy += 28;
+            }
+        }
     } else if (g.cadTab == CAD_PERSON) {
         const CadPerson& p = g.cadPerson;
         if (!p.valid) {

@@ -4,7 +4,7 @@ build puts it in the .vpk).
 
 Input: one take per speaker in assets/voices/, the speaker's lines read in the order listed in
 source/game/Voices.h with a clear pause between them (ElevenLabs: "[long pause]" between lines):
-    dispatch.mp3  air.mp3  k9.mp3  kowalski.mp3  reyes.mp3  suspect.mp3
+    dispatch.mp3  air.mp3  k9.mp3  kowalski.mp3  reyes.mp3  suspect.mp3  suspect_f.mp3
 Each take is split at its pauses into exactly that many clips (the longest gaps win), trimmed,
 levelled, and stored as 16 kHz mono IMA ADPCM. Speakers without a file are skipped; the game
 shows subtitles for any line it has no voice for.
@@ -21,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RATE = 16000
 SPB = 256   # samples per ADPCM block
 FILES = {"SPK_DISPATCH": "dispatch.mp3", "SPK_AIR": "air.mp3", "SPK_K9": "k9.mp3",
-         "SPK_KOWALSKI": "kowalski.mp3", "SPK_REYES": "reyes.mp3", "SPK_SUSPECT": "suspect.mp3"}
+         "SPK_KOWALSKI": "kowalski.mp3", "SPK_REYES": "reyes.mp3", "SPK_SUSPECT": "suspect.mp3", "SPK_SUSPECT_F": "suspect_f.mp3"}
 
 STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
          107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
@@ -43,6 +43,22 @@ def decode(path):
     return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
 
 
+TARGET_RMS = 0.11   # every line at the same loudness: a shout and a calm radio call sit together
+
+
+def level(c):
+    """Even loudness: scale the speech (the louder 20 ms frames) to TARGET_RMS, then round off peaks."""
+    win = int(0.02 * RATE)
+    n = len(c) // win
+    if n == 0:
+        return c
+    env = np.sqrt(np.mean(c[:n * win].reshape(n, win) ** 2, axis=1))
+    speech = env[env > float(np.max(env)) * 0.15]
+    rms = float(np.sqrt(np.mean(speech ** 2))) if len(speech) else float(np.max(env))
+    c = c * (TARGET_RMS / max(rms, 1e-6))
+    return np.tanh(c * 1.1) / np.tanh(1.1)   # soft limiter: peaks never clip
+
+
 def trim(x):
     """One line on its own: cut the silence off both ends and level it."""
     win = int(0.02 * RATE)
@@ -57,7 +73,7 @@ def trim(x):
     f = min(len(c) // 8, int(0.02 * RATE))
     if f > 0:
         c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
-    return c * (0.85 / max(1e-6, float(np.max(np.abs(c)))))
+    return level(c)
 
 
 def split(x, n):
@@ -93,7 +109,7 @@ def split(x, n):
         f = min(len(c) // 8, int(0.02 * RATE))
         if f > 0:
             c[:f] *= np.linspace(0, 1, f); c[-f:] *= np.linspace(1, 0, f)
-        c *= 0.85 / max(1e-6, float(np.max(np.abs(c))))
+        c = level(c)
         clips.append(c)
     return clips
 
@@ -155,7 +171,7 @@ def main():
                 continue
             enc, blocks = adpcm(c)
             entries.append((vid, len(c), blocks, enc))
-            print("  %-14s %4.1f s  %s" % (vid, len(c) / RATE, text))
+            print("  %-14s %4.1f s  peak %.2f  %s" % (vid, len(c) / RATE, float(np.max(np.abs(c))), text))
     head = 20 + 36 * len(entries)
     out = bytearray(b"PPVO" + struct.pack("<IIII", 1, RATE, SPB, len(entries)))
     offset = head

@@ -57,7 +57,7 @@ void Game::startCase(int type) {
     int best = -1;
     float bestScore = 1e9f;
     for (int r = 0; r < world.interiorCount; ++r) {
-        if (r == world.precinctInterior || (calloutState == CO_ACTIVE && r == calloutRoom)) continue;
+        if (r == world.precinctInterior || r == world.courtInterior || (calloutState == CO_ACTIVE && r == calloutRoom)) continue;
         float d = (world.interiors[r].doorPos() - me).len();
         if (d < 220.0f || d > 650.0f) continue;
         float sc = absf(d - 380.0f) + rng.range(0.0f, 150.0f);
@@ -106,7 +106,8 @@ void Game::endRaid() {
     for (int k = 0; k < 2; ++k) {
         if (raidCop[k] >= 0 && peds[raidCop[k]].active) peds[raidCop[k]].active = false;
         if (raidOcc[k] >= 0 && peds[raidOcc[k]].active && raidOcc[k] != custodyPed && peds[raidOcc[k]].state != PED_FLEEING &&
-            raidOcc[k] != pursuitPed) peds[raidOcc[k]].active = false;
+            raidOcc[k] != pursuitPed && peds[raidOcc[k]].state != PED_CUFFED && peds[raidOcc[k]].state != PED_IN_CUSTODY &&
+            peds[raidOcc[k]].state != PED_PRISONER && peds[raidOcc[k]].state != PED_STAFF) peds[raidOcc[k]].active = false;
         raidCop[k] = raidOcc[k] = -1;
     }
 }
@@ -163,27 +164,24 @@ void Game::startStakeout() {
         float mx = (bd.minX + bd.maxX) * 0.5f;
         int side = world.streetSide(bd);
         stakeAddr = side < 0 ? Vec2(mx, bd.minZ - 1.0f) : Vec2(mx, bd.maxZ + 1.0f);
-        // Their car waits at the curb in front: a street link whose right-hand lane is on this side
+        // Their car waits at the curb in front: a street link alongside the door, its right-hand lane on this side
         Node n = world.nearestNode(stakeAddr);
-        Node m = n;
-        for (int k = 0; k < 2; ++k) {
-            Node t = n; t.a += k ? -1 : 1;
-            if (!world.linkExists(n, t)) continue;
-            Vec2 dir = (world.nodePos(t) - world.nodePos(n)).normalized();
-            if (dir.right().dot(stakeAddr - world.nodePos(n)) > 0.0f) { m = t; break; }
-        }
-        if (!(m.a == n.a && m.s == n.s)) {
+        for (int k = 0; k < 4 && caseCar < 0; ++k) {
+            Node a = n, b = n;
+            if (k == 0) b.a++; else if (k == 1) b.a--; else if (k == 2) { a.a--; } else { a.a++; }
+            if (!world.linkExists(a, b)) continue;
+            Vec2 pa = world.nodePos(a), pb = world.nodePos(b), dir = (pb - pa).normalized();
+            float len = (pb - pa).len(), t = (stakeAddr - pa).dot(dir);
+            float lat = dir.right().dot(stakeAddr - pa);   // the door is just past the curb on the right
+            if (lat <= 0.0f || lat > World::ROAD_HALF + World::SIDEWALK + 3.0f || t < 12.0f || t > len - 16.0f) continue;
             static const int MODELS[4] = {MODEL_SEDAN, MODEL_COUPE, MODEL_SUV, MODEL_COMPACT};
-            float along = absf(stakeAddr.x - world.nodePos(n).x) + 7.0f;
-            int v = spawnVehicle(MODELS[rng.next() % 4], n, m, along, 0.0f, false);
-            if (v >= 0) {
-                Vehicle& car = vehicles[v];
-                Vec2 dir = (world.nodePos(m) - world.nodePos(n)).normalized();
-                car.pos = car.pos + dir.right() * (World::CURB_OFFSET - World::LANE_OFFSET);
-                car.vel = Vec2(0, 0);
-                ai[v].mode = DRIVE_PARKED;
-                caseCar = v;
-            }
+            int v = spawnVehicle(MODELS[rng.next() % 4], a, b, t + 6.0f, 0.0f, false);
+            if (v < 0) break;
+            Vehicle& car = vehicles[v];
+            car.pos = car.pos + dir.right() * (World::CURB_OFFSET - World::LANE_OFFSET);
+            car.vel = Vec2(0, 0);
+            ai[v].mode = DRIVE_PARKED;
+            caseCar = v;
         }
     }
     if (best < 0 || caseCar < 0) {   // nowhere to stake out: they're on the street instead
@@ -199,6 +197,9 @@ void Game::startStakeout() {
     stakeTimer = 0.0f;
     stakeNeed = rng.range(22.0f, 38.0f);
     stakeWarn = 0.0f;
+    stakeSuspicion = 0.0f;
+    stakePeekPed = -1;
+    stakePeeked = false;
     caseStage = 3;
     hasWaypoint = true;
     waypoint = stakeAddr;
@@ -251,7 +252,10 @@ void Game::manageCase(float dt) {
                     Ped& o = peds[raidOcc[k]];
                     o.interior = caseRoom;
                     o.state = PED_HANDS_UP;
-                    o.profile.contraband = caseType == CALLOUT_WAREHOUSE ? ITEM_DRUGS : (caseType == CALLOUT_STOLEN ? ITEM_STOLEN_GOODS : ITEM_NONE);
+                    // Most of them are holding something connected to the case
+                    int item = caseType == CALLOUT_WAREHOUSE ? ITEM_DRUGS : (caseType == CALLOUT_STOLEN ? ITEM_STOLEN_GOODS : (rng.chance(0.5f) ? ITEM_GUN : ITEM_DRUGS));
+                    o.profile.contraband = rng.chance(0.65f) ? item : ITEM_NONE;
+                    o.profile.searched = false;
                     if (k == 0 && rng.chance(0.3f)) { o.state = PED_FLEEING; o.stateTimer = 0.0f; say("Occupant: \"Cops!\""); }
                 }
                 for (int k = 0; k < 2; ++k)
@@ -279,31 +283,77 @@ void Game::manageCase(float dt) {
         // The stakeout: parked, engine idle, close enough to see the door but not so close they make you
         if (stakeWarn > 0.0f) stakeWarn -= dt;
         float d = (playerPos() - stakeAddr).len();
-        bool watching = playerInCar() && vehicles[playerCar].speed() < 0.5f && d < 75.0f && !world.lineBlocked(playerPos(), stakeAddr);
-        if (watching && d < 14.0f) {
-            if (stakeWarn <= 0.0f) { notice(0, "Too close: they'll make you. Back off a little."); stakeWarn = 6.0f; }
-            stakeTimer = maxf(0.0f, stakeTimer - dt);
-        } else if (watching && vehicles[playerCar].siren == SIREN_OFF) {
-            stakeTimer += dt;
-            if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Watching the door...");
+        bool seen = d < 75.0f && !world.lineBlocked(playerPos(), stakeAddr);
+        bool parked = playerInCar() && vehicles[playerCar].speed() < 0.5f;
+        bool siren = playerInCar() && vehicles[playerCar].siren != SIREN_OFF;
+        // Suspicion: hanging around too close (worse on foot), or lights and siren in view
+        float rise = 0.0f;
+        if (seen) {
+            if (siren) rise = 0.5f;
+            else if (d < 14.0f) rise = playerInCar() ? 0.22f : 0.4f;
+            else if (d < 25.0f) rise = playerInCar() ? 0.05f : 0.15f;
         }
-        if (stakeTimer >= stakeNeed) {
-            if (caseCar < 0 || !vehicles[caseCar].active) { notice(1, "Their car is gone. The case went cold."); caseStage = 0; return; }
+        if (stakePeekPed >= 0 && seen && d < 30.0f) rise += 0.3f;   // they're looking right at you
+        stakeSuspicion = rise > 0.0f ? minf(1.0f, stakeSuspicion + rise * dt) : maxf(0.0f, stakeSuspicion - 0.04f * dt);
+        if (rise > 0.0f && d < 25.0f && stakeWarn <= 0.0f) { notice(0, "Too close: they'll make you. Back off a little."); stakeWarn = 6.0f; }
+        if (seen && parked && !siren && d >= 14.0f) stakeTimer += dt;
+        if (!prompt[0] && seen) {
+            char bar[11];
+            int n = (int)(stakeSuspicion * 10.0f + 0.5f);
+            for (int k = 0; k < 10; ++k) bar[k] = k < n ? '#' : '-';
+            bar[10] = 0;
+            snprintf(prompt, sizeof(prompt), "%s   Suspicion [%s]", parked ? "Watching the door..." : "Stakeout", bar);
+        }
+        // Halfway through, someone checks the street from the doorway
+        if (!stakePeeked && stakeTimer > stakeNeed * 0.5f) {
+            stakePeeked = true;
+            stakePeekPed = spawnPed(stakeAddr, 0.0f, 0.0f);
+            if (stakePeekPed >= 0) {
+                Ped& p = peds[stakePeekPed];
+                p.state = PED_STAFF;      // stands in the doorway, turning toward the officer
+                p.target = stakeAddr;
+                p.homeHeading = p.heading = dirHeading(playerPos() - stakeAddr);
+                stakePeekTimer = 3.5f;
+                if (seen) notice(0, "Someone's checking the street from the doorway...");
+            }
+        }
+        if (stakePeekPed >= 0) {
+            stakePeekTimer -= dt;
+            if (stakePeekTimer <= 0.0f || !peds[stakePeekPed].active) {
+                if (peds[stakePeekPed].active) peds[stakePeekPed].active = false;
+                stakePeekPed = -1;
+            }
+        }
+        bool bolt = stakeSuspicion >= 1.0f;
+        if (stakeTimer >= stakeNeed || bolt) {
+            if (stakePeekPed >= 0) { peds[stakePeekPed].active = false; stakePeekPed = -1; }
+            if (!bolt && (caseCar < 0 || !vehicles[caseCar].active)) { notice(1, "Their car is gone. The case went cold."); caseStage = 0; return; }
             casePed = spawnPed(stakeAddr, 0.0f, 1.0f);
             if (casePed < 0) return;
             Ped& s = peds[casePed];
-            s.state = PED_WALK_TO_CAR;
-            s.homeCar = caseCar;
             s.profile.warrant = WARRANT_FELONY;
             s.profile.fleeChance = 0.5f;
             s.profile.attitude = ATT_NERVOUS;
             s.profile.contraband = caseType == CALLOUT_STOLEN ? ITEM_STOLEN_GOODS : (caseType == CALLOUT_WAREHOUSE ? ITEM_DRUGS : ITEM_GUN);
             char name[40];
             s.profile.fullName(name, sizeof(name));
-            notice(2, "That's %s coming out! They're heading for the car.", name);
-            snprintf(objective, sizeof(objective), "Case: %.28s is driving off. Pull them over and bring them in.", name);
             hasWaypoint = false;
             caseStage = 2;
+            if (bolt) {
+                // They made you: out the door and running
+                s.state = PED_FLEEING;
+                s.stateTimer = 0.0f;
+                say("Suspect: \"Cops!\"");
+                suspectVoice(casePed, VO_S_COPS);
+                startPursuit(-1, casePed);
+                notice(2, "They made you! %s is running!", name);
+                snprintf(objective, sizeof(objective), "Case: %.28s is running on foot. Catch them.", name);
+            } else {
+                s.state = PED_WALK_TO_CAR;
+                s.homeCar = caseCar;
+                notice(2, "That's %s coming out! They're heading for the car.", name);
+                snprintf(objective, sizeof(objective), "Case: %.28s is driving off. Pull them over and bring them in.", name);
+            }
         }
     } else if (caseStage == 2) {
         if (casePed < 0 || !peds[casePed].active) {
@@ -599,6 +649,7 @@ void Game::manageLife(float dt) {
     };
     switch (lifeState) {
     case 0: {   // a car in bay 3 waits for its officer
+        if (lifeCar >= 0 && (vehicles[lifeCar].driver >= 0 || lifeCar == playerCar || (vehicles[lifeCar].pos - L.bay[2]).len() > 4.0f)) lifeCar = -1;
         if (lifeCar < 0 && (playerPos() - L.bay[2]).len() > 15.0f) {
             bool taken = false;
             for (int i = 0; i < MAX_VEHICLES; ++i) if (vehicles[i].active && (vehicles[i].pos - L.bay[2]).len() < 3.5f) taken = true;
@@ -729,8 +780,12 @@ void Game::openReport() {
         addMenuItem(t, ACT_REPORT_INFO, false);
     }
     if (courtCount > 0) {
-        snprintf(t, sizeof(t), "Go to court: testify in %d case%s", courtCount, courtCount == 1 ? "" : "s");
+        snprintf(t, sizeof(t), "Court: %d case%s waiting (GPS to the courthouse)", courtCount, courtCount == 1 ? "" : "s");
         addMenuItem(t, ACT_COURT_GO, true);
+    }
+    if (evidenceHeld() > 0) {
+        snprintf(t, sizeof(t), "Evidence not vouchered yet: %d item%s", evidenceHeld(), evidenceHeld() == 1 ? "" : "s");
+        addMenuItem(t, ACT_REPORT_INFO, false);
     }
     addMenuItem("File it and keep working (save)", ACT_REPORT_SAVE, true);
     addMenuItem("Sign off and start the next tour", ACT_REPORT_SIGN_OFF, true);
@@ -742,6 +797,19 @@ static const char* PC_TEXT[Game::PC_KINDS] = {
     "An open warrant came back on the ID", "Driving on a suspended / no license", "Failed the breath test",
     "A gun found when I searched them", "Drugs found when I searched them", "Stolen property in the search",
     "The plate came back stolen", "A witness statement: assault", "I saw them street racing"};
+
+const char* Game::pcText(int pc) { return pc >= 0 && pc < PC_KINDS ? PC_TEXT[pc] : ""; }
+
+int Game::evidenceHeld() const {
+    int n = 0;
+    for (int i = 0; i < courtCount; ++i) if (court[i].needsEvidence && !court[i].evidenceIn) n++;
+    return n;
+}
+
+void Game::startTestimony() {
+    courtMiss = false; courtAt = 0; courtQ = 0; courtRight = 0;
+    openCourtQuestion();
+}
 
 void Game::recordCourtCase(const Ped& s) {
     const Profile& p = s.profile;
@@ -765,6 +833,9 @@ void Game::recordCourtCase(const Ped& s) {
     p.fullName(c.name, sizeof(c.name));
     c.idRan = p.idRan;
     c.pc = pc;
+    // Anything seized in a search has to be vouchered at the property window before trial
+    c.needsEvidence = p.searched && p.contraband >= ITEM_DRUGS;
+    c.evidenceIn = false;
 }
 
 // Two questions per case from the defense: did you run the ID, and what was your probable cause?
@@ -814,11 +885,18 @@ void Game::courtAnswerPick(int option) {
     }
     bool convicted = right && !courtMiss;
     courtMiss = false;
+    bool noEvidence = convicted && c.needsEvidence && !c.evidenceIn;
+    if (noEvidence) convicted = false;
     if (convicted) {
+        int pts = c.evidenceIn ? 50 : 40;   // logged evidence makes for a stronger case
         courtRight++;
         shiftConvictions++;
-        score += 40;
-        say("Judge: \"Guilty. %s, the court thanks you for your testimony.\" +40", rankShort(rank));
+        score += pts;
+        say("Judge: \"Guilty. %s, the court thanks you for your testimony.\" +%d", rankShort(rank), pts);
+    } else if (noEvidence) {
+        shiftDismissed++;
+        score -= 20;
+        say("Defense: \"The evidence was never vouchered.\" Judge: \"Case dismissed.\" -20");
     } else {
         shiftDismissed++;
         score -= 20;

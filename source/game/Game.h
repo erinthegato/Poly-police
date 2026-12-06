@@ -218,7 +218,7 @@ inline bool isNorthportCallout(int t) { return t == CALLOUT_WAREHOUSE || t == CA
 enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
 
 // ---------------------------------------------------------------- CAD (in-car computer)
-enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_SHIFT, CAD_TABS };
+enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_SHIFT, CAD_CASES, CAD_TABS };
 enum UnitStatus { UNIT_AVAILABLE = 0, UNIT_ENROUTE, UNIT_ONSCENE, UNIT_PURSUIT, UNIT_TRANSPORT };
 
 struct CadPerson {
@@ -430,16 +430,23 @@ public:
     // Stakeout: watch a door from the parked car until the suspect comes out
     Vec2 stakeAddr;
     float stakeTimer, stakeNeed, stakeWarn;
+    float stakeSuspicion;                   // 0..1: they notice you watching; at 1 they bolt on foot
+    int stakePeekPed;                       // someone checking the street from the doorway (-1 = nobody)
+    float stakePeekTimer;
+    bool stakePeeked;
     void startStakeout();
     // Court: every booked arrest waits for testimony; answers must match what you actually did
     enum { PC_WARRANT = 0, PC_LICENSE, PC_DUI, PC_GUN, PC_DRUGS, PC_STOLEN, PC_STOLEN_CAR, PC_ASSAULT, PC_RACING, PC_KINDS };
-    struct CourtCase { char name[32]; bool idRan; int pc; };
+    struct CourtCase { char name[32]; bool idRan; int pc; bool needsEvidence, evidenceIn; };
     static const int MAX_COURT = 8;
     CourtCase court[MAX_COURT];
     int courtCount, courtAt, courtQ, courtRight, courtAnswer, courtOpts[3];
     bool courtMiss;                         // got the first question of this case wrong
     int shiftConvictions, shiftDismissed;
     void recordCourtCase(const Ped& s);
+    void startTestimony();                  // at the witness stand in Criminal Court
+    int evidenceHeld() const;               // seized items not yet vouchered at the precinct
+    static const char* pcText(int pc);
     void openCourtQuestion();
     void courtAnswerPick(int option);
     // ---- The end-of-tour report (your locker): this shift's numbers and the lieutenant's word
@@ -560,7 +567,11 @@ public:
     void voice(int line, const Vec2& at);         // play a voiced line (if the voice bank has it)
     void voiceRadio(int line) { voice(line, playerPos()); }
     int partnerLine(int kowalskiLine) const;      // the same line in the partner's own voice
-    void suspectVoice(int pedIdx, int line) { if (pedIdx >= 0 && !peds[pedIdx].female) voice(line, peds[pedIdx].pos); }
+    // Suspects speak in a man's or a woman's voice (the women's lines follow the men's in the same order)
+    void suspectVoice(int pedIdx, int line) {
+        if (pedIdx < 0) return;
+        voice(peds[pedIdx].female ? line - VO_S_COPS + VO_SF_COPS : line, peds[pedIdx].pos);
+    }
 
     // Spawning (also used by tests and the preview renderer)
     int spawnPed(const Vec2& pos, float heading, float crimeLevel);

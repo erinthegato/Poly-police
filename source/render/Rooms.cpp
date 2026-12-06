@@ -333,6 +333,127 @@ static void desk(RoomBuilder& R, const Prop& p, bool precinct) {
     }
 }
 
+
+// ---------------------------------------------------------------- courtroom and evidence
+// Property & evidence: a steel cage window with a pass-through counter, shelves of boxes behind
+static void evidenceWindow(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float u = p.u1;   // the face toward the corridor (+u)
+    b.color(60, 64, 70, MAT_PAINT);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, 0.95f);
+    b.color(150, 154, 158, MAT_CHROME);
+    R.box(p.u0, u + 0.25f, p.d0 + 0.2f, p.d1 - 0.2f, 0.95f, 1.0f);   // counter
+    // Boxes on shelves seen through the mesh
+    static const uint8_t BX[4][3] = {{170, 140, 95}, {150, 120, 80}, {190, 165, 120}, {120, 95, 60}};
+    for (int row = 0; row < 3; ++row) {
+        float y = 1.1f + row * 0.42f;
+        b.color(90, 94, 100, MAT_INDOOR);
+        R.box(p.u0, p.u0 + 0.2f, p.d0 + 0.1f, p.d1 - 0.1f, y - 0.03f, y);
+        for (float d = p.d0 + 0.15f; d < p.d1 - 0.4f; d += 0.42f) {
+            const uint8_t* c = BX[(int)(d * 7 + row) % 4];
+            b.color(c[0], c[1], c[2], MAT_INDOOR);
+            R.box(p.u0 + 0.02f, p.u0 + 0.19f, d, d + 0.34f, y, y + 0.28f);
+        }
+    }
+    // Wire mesh: thin bars both ways
+    b.color(110, 114, 118, MAT_CHROME);
+    for (float d = p.d0; d <= p.d1; d += 0.12f) R.box(u - 0.01f, u, d, d + 0.012f, 1.0f, p.h);
+    for (float y = 1.0f; y <= p.h; y += 0.12f) R.box(u - 0.01f, u, p.d0, p.d1, y, y + 0.012f);
+    // Sign
+    b.color(30, 40, 90, MAT_INDOOR);
+    R.box(u, u + 0.02f, p.d0 + 0.3f, p.d1 - 0.3f, p.h + 0.05f, p.h + 0.45f);
+    b.color(240, 236, 220, MAT_INDOOR);
+    R.text(u + 0.021f, (p.d0 + p.d1) * 0.5f, p.h + 0.15f, R.r.across, 0.17f, "PROPERTY & EVIDENCE", true);
+}
+
+static void judgeBench(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(95, 58, 32, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h);
+    b.color(120, 76, 44, MAT_INDOOR);
+    R.box(p.u0 - 0.08f, p.u1 + 0.08f, p.d0 - 0.08f, p.d1, p.h, p.h + 0.06f);
+    b.color(80, 48, 26, MAT_INDOOR);
+    for (float u = p.u0 + 0.2f; u + 0.8f < p.u1; u += 1.0f) R.box(u, u + 0.8f, p.d0 - 0.015f, p.d0, 0.2f, p.h - 0.2f, false);
+    // Raised platform behind it, the judge's high-backed chair, a gavel and nameplate
+    b.color(110, 70, 40, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d1, R.r.depth, 0.0f, 0.03f);
+    float um = (p.u0 + p.u1) * 0.5f;
+    b.color(40, 20, 16, MAT_INDOOR);
+    R.box(um - 0.4f, um + 0.4f, R.r.depth - 0.35f, R.r.depth - 0.25f, 0.45f, 2.3f);   // high-backed chair behind the judge
+    R.box(um - 0.35f, um + 0.35f, R.r.depth - 0.9f, R.r.depth - 0.3f, 0.45f, 0.52f);
+    b.color(225, 190, 90, MAT_CHROME);
+    R.box(um - 0.5f, um + 0.5f, p.d0 - 0.03f, p.d0, p.h - 0.35f, p.h - 0.12f);
+    b.color(70, 40, 20, MAT_INDOOR);
+    R.box(um + 0.8f, um + 1.1f, p.d0 + 0.3f, p.d0 + 0.4f, p.h + 0.06f, p.h + 0.1f);
+}
+
+static void witnessStand(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float d1 = p.d0 + 1.3f;   // the box reaches back toward the bench
+    b.color(95, 58, 32, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h);                 // front panel
+    R.box(p.u1 - 0.12f, p.u1, p.d0, d1, 0.0f, p.h);           // far side (open toward the bench side)
+    b.color(120, 76, 44, MAT_INDOOR);
+    R.box(p.u0 - 0.04f, p.u1 + 0.04f, p.d0 - 0.04f, p.d1 + 0.04f, p.h, p.h + 0.05f);
+    b.color(110, 70, 40, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d1, d1, 0.0f, 0.2f);                  // step up
+    b.color(30, 30, 32, MAT_INDOOR);                          // microphone
+    b.cylinder(R.P((p.u0 + p.u1) * 0.5f, p.d0 + 0.05f, p.h + 0.05f), 0.01f, 0.3f, 4);
+}
+
+static void juryBox(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(95, 58, 32, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u0 + 0.12f, p.d0, p.d1, 0.0f, p.h);         // front panel facing the well
+    b.color(120, 76, 44, MAT_INDOOR);
+    R.box(p.u0 - 0.04f, p.u0 + 0.16f, p.d0, p.d1, p.h, p.h + 0.05f);
+    for (int row = 0; row < 2; ++row) {
+        float u = p.u0 + 0.7f + row * 1.3f, y0 = row * 0.25f;
+        b.color(110, 70, 40, MAT_INDOOR_WOOD);
+        R.box(u - 0.4f, u + 0.9f, p.d0, p.d1, 0.0f, y0);
+        for (float d = p.d0 + 0.4f; d < p.d1 - 0.3f; d += 0.75f) {
+            b.color(60, 30, 26, MAT_INDOOR);
+            R.box(u - 0.2f, u + 0.2f, d - 0.22f, d + 0.22f, y0 + 0.42f, y0 + 0.48f);
+            R.box(u + 0.18f, u + 0.22f, d - 0.22f, d + 0.22f, y0 + 0.48f, y0 + 0.95f);
+        }
+    }
+}
+
+static void counselTable(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(110, 70, 40, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d0, p.d1, p.h - 0.04f, p.h);
+    b.color(80, 50, 28, MAT_INDOOR);
+    R.box(p.u0 + 0.05f, p.u0 + 0.12f, p.d0 + 0.05f, p.d1 - 0.05f, 0.0f, p.h - 0.04f);
+    R.box(p.u1 - 0.12f, p.u1 - 0.05f, p.d0 + 0.05f, p.d1 - 0.05f, 0.0f, p.h - 0.04f);
+    b.color(235, 232, 220, MAT_INDOOR);   // papers
+    R.box(p.u0 + 0.5f, p.u0 + 0.8f, p.d0 + 0.2f, p.d0 + 0.6f, p.h, p.h + 0.01f);
+    for (float u = p.u0 + 0.6f; u < p.u1 - 0.4f; u += 1.0f) {   // chairs on the gallery side
+        b.color(40, 22, 18, MAT_INDOOR);
+        R.box(u - 0.22f, u + 0.22f, p.d0 - 0.65f, p.d0 - 0.2f, 0.44f, 0.5f);
+        R.box(u - 0.22f, u + 0.22f, p.d0 - 0.68f, p.d0 - 0.62f, 0.5f, 1.0f);
+    }
+}
+
+static void barRail(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(120, 76, 44, MAT_INDOOR);
+    R.box(p.u0, p.u1, p.d0 - 0.02f, p.d1 + 0.02f, p.h - 0.08f, p.h);
+    b.color(95, 58, 32, MAT_INDOOR_WOOD);
+    for (float u = p.u0 + 0.05f; u < p.u1; u += 0.18f) R.box(u, u + 0.05f, p.d0, p.d1, 0.08f, p.h - 0.08f);
+    R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, 0.08f);
+}
+
+static void pew(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    b.color(110, 70, 40, MAT_INDOOR_WOOD);
+    R.box(p.u0, p.u1, p.d0, p.d1 - 0.1f, 0.42f, 0.47f);                  // seat
+    R.box(p.u0, p.u1, p.d0 - 0.05f, p.d0, 0.47f, p.h);                    // back (people face the bench, +d)
+    b.color(85, 52, 28, MAT_INDOOR);
+    R.box(p.u0, p.u0 + 0.06f, p.d0 - 0.05f, p.d1 - 0.1f, 0.0f, p.h - 0.1f);   // end panels
+    R.box(p.u1 - 0.06f, p.u1, p.d0 - 0.05f, p.d1 - 0.1f, 0.0f, p.h - 0.1f);
+}
+
 // ---------------------------------------------------------------- precinct
 
 // Interview room: steel table bolted down, two chairs, a ring on the table, the one-way mirror
@@ -554,21 +675,17 @@ static void bookingStation(RoomBuilder& R, const Prop& p) {
     R.box(p.u0 + 0.1f, p.u0 + 0.14f, p.d0 + 1.2f, p.d0 + 1.75f, p.h + 0.05f, p.h + 0.42f);
     b.color(120, 160, 220, MAT_GLOW);
     R.box(p.u0 + 0.14f, p.u0 + 0.145f, p.d0 + 1.23f, p.d0 + 1.72f, p.h + 0.08f, p.h + 0.39f, false);
-    // Height chart on the wall at the back, the camera on a tripod facing it
-    float D = R.r.depth;
+    // Height chart on the back wall beside the counter, the mugshot camera hung from the ceiling facing it
+    float D = R.r.depth, H = R.r.height, c0 = p.u1 + 0.3f, c1 = p.u1 + 1.5f, cm = (c0 + c1) * 0.5f;
     b.color(235, 235, 228, MAT_INDOOR);
-    R.wallD(D - 0.006f, p.u0 - 2.6f, p.u0 - 1.4f, 0.9f, 2.2f);
+    R.wallD(D - 0.006f, c0, c1, 0.9f, 2.2f);
     b.color(30, 30, 34, MAT_INDOOR);
-    for (int k = 0; k < 14; ++k) R.wallD(D - 0.008f, p.u0 - 2.6f, p.u0 - (k % 2 ? 2.3f : 2.15f), 0.9f + k * 0.1f, 0.91f + k * 0.1f);
-    Vec3 cam = R.P(p.u0 - 2.0f, D - 3.0f, 1.45f);
+    for (int k = 0; k < 14; ++k) R.wallD(D - 0.008f, c0, c0 + (k % 2 ? 0.3f : 0.45f), 0.9f + k * 0.1f, 0.91f + k * 0.1f);
     b.color(25, 25, 28, MAT_INDOOR);
-    for (int k = 0; k < 3; ++k) {
-        float a = k * 2.09f;
-        b.beam(cam - Vec3(0, 0.05f, 0), cam + Vec3(cosf(a) * 0.3f, -1.4f, sinf(a) * 0.3f), 0.02f);
-    }
-    R.box(p.u0 - 2.12f, p.u0 - 1.88f, D - 3.12f, D - 2.88f, 1.42f, 1.6f);
+    R.box(cm - 0.02f, cm + 0.02f, D - 2.62f, D - 2.58f, 1.6f, H);         // drop rod
+    R.box(cm - 0.12f, cm + 0.12f, D - 2.72f, D - 2.48f, 1.42f, 1.6f);      // camera body
     b.color(60, 60, 66, MAT_CHROME);
-    R.box(p.u0 - 2.05f, p.u0 - 1.95f, D - 2.88f, D - 2.78f, 1.46f, 1.56f);
+    R.box(cm - 0.05f, cm + 0.05f, D - 2.48f, D - 2.38f, 1.46f, 1.56f);     // lens toward the chart
 }
 
 static void elevators(RoomBuilder& R, const Prop& p) {
@@ -717,7 +834,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
 
     // Floor, ceiling, walls
     if (r.type == INT_DELI || r.type == INT_DINER || r.type == INT_PIZZA) b.color(235, 232, 225, MAT_INDOOR_TILE);
-    else if (precinct) b.color(150, 110, 75, MAT_INDOOR_WOOD);
+    else if (precinct || r.type == INT_COURT) b.color(150, 110, 75, MAT_INDOOR_WOOD);
     else b.color(205, 200, 190, MAT_INDOOR);   // polished stone
     R.panel(R.P(0, 0, 0), R.P(W, 0, 0), R.P(W, D, 0), R.P(0, D, 0), R.P(W * 0.5f, D * 0.5f, 1.0f));
     b.color(225, 225, 220, MAT_INDOOR);
@@ -727,12 +844,13 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     if (r.type == INT_PIZZA) { wr = 225; wg = 205; wb = 170; }
     if (lobby) { wr = 185; wg = 175; wb = 160; }
     if (precinct) { wr = 190; wg = 196; wb = 184; }
+    if (r.type == INT_COURT) { wr = 214; wg = 206; wb = 186; }
     b.color(wr, wg, wb, MAT_INDOOR);
     R.wallU(0.0f, 0.0f, D, 0.0f, H);
     R.wallU(W, 0.0f, D, 0.0f, H);
     R.wallD(D, 0.0f, W, 0.0f, H);
     // Lower wall: wood wainscot (diner, precinct) or stone (lobby), and baseboards everywhere
-    if (r.type == INT_DINER || precinct || lobby) {
+    if (r.type == INT_DINER || precinct || lobby || r.type == INT_COURT) {
         if (lobby) b.color(150, 140, 125, MAT_INDOOR); else b.color(120, 80, 50, MAT_INDOOR_WOOD);
         float top = lobby ? 1.3f : 1.05f;
         R.box(0.0f, 0.03f, 0.0f, D, 0.0f, top, true);
@@ -760,7 +878,11 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     b.color(230, 40, 40, MAT_GLOW);
     R.box(r.doorU - 0.2f, r.doorU + 0.2f, 0.0f, 0.06f, dh + 0.2f, dh + 0.38f, true);
 
-    ceilingLights(R, lobby ? 3.0f : 2.4f);
+    ceilingLights(R, lobby || r.type == INT_COURT ? 3.0f : 2.4f);
+    if (r.type == INT_COURT) {
+        b.color(60, 45, 30, MAT_INDOOR);
+        R.text(W * 0.5f, D - 0.01f, 4.75f, r.inward * -1.0f, 0.24f, "IN GOD WE TRUST", true);
+    }
     if (lobby) {
         // Big pendant lights and a stone reception backdrop
         for (float u = W * 0.25f; u < W; u += W * 0.5f) {
@@ -822,7 +944,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_BENCH: bench(R, p); break;
             case PROP_PLANTER: planter(R, p); break;
             case PROP_FLAGS: flags(R, p); break;
-            case PROP_BOARD: board(R, p, precinct); break;
+            case PROP_BOARD: board(R, p, precinct || r.type == INT_COURT); break;
             case PROP_OVEN: oven(R, p); break;
             case PROP_TABLE: cafeTable(R, p); break;
             case PROP_PARTITION: partition(R, p); break;
@@ -833,6 +955,13 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_INTERVIEW: interviewTable(R, p); break;
             case PROP_MUSTER: musterChairs(R, p); break;
             case PROP_PODIUM: podium(R, p); break;
+            case PROP_EVIDENCE: evidenceWindow(R, p); break;
+            case PROP_JUDGE: judgeBench(R, p); break;
+            case PROP_WITNESS: witnessStand(R, p); break;
+            case PROP_JURY: juryBox(R, p); break;
+            case PROP_COUNSEL: counselTable(R, p); break;
+            case PROP_BAR: barRail(R, p); break;
+            case PROP_PEW: pew(R, p); break;
             default: break;
         }
     }
@@ -867,15 +996,23 @@ void buildShopDoor(MeshData* m) {
     b.box(Vec3(w - 0.07f, 0.0f, -t), Vec3(w, h, t));           // lock stile
     b.box(Vec3(0.07f, h - 0.1f, -t), Vec3(w - 0.07f, h, t));   // top rail
     b.box(Vec3(0.07f, 0.0f, -t), Vec3(w - 0.07f, 0.25f, t));   // kick plate
-    b.color(30, 40, 48, MAT_GLASS);
-    b.quad(Vec3(0.07f, 0.25f, -0.01f), Vec3(w - 0.07f, 0.25f, -0.01f), Vec3(w - 0.07f, h - 0.1f, -0.01f), Vec3(0.07f, h - 0.1f, -0.01f));
-    b.quad(Vec3(w - 0.07f, 0.25f, 0.01f), Vec3(0.07f, 0.25f, 0.01f), Vec3(0.07f, h - 0.1f, 0.01f), Vec3(w - 0.07f, h - 0.1f, 0.01f));
+    // (the glass itself is MESH_DOOR_GLASS, drawn see-through)
     b.color(190, 192, 198, MAT_CHROME);
     b.beam(Vec3(0.15f, 1.0f, -0.09f), Vec3(w - 0.12f, 1.0f, -0.09f), 0.035f);   // push bar
     b.beam(Vec3(0.15f, 1.0f, -0.09f), Vec3(0.15f, 1.0f, -t), 0.03f);
     b.beam(Vec3(w - 0.12f, 1.0f, -0.09f), Vec3(w - 0.12f, 1.0f, -t), 0.03f);
     b.color(220, 200, 60);                                     // "OPEN" sticker
     b.quad(Vec3(0.35f, 1.5f, -0.012f), Vec3(0.65f, 1.5f, -0.012f), Vec3(0.65f, 1.62f, -0.012f), Vec3(0.35f, 1.62f, -0.012f));
+    b.finish();
+}
+
+// The shop door's glass pane, drawn blended (tinted, mostly see-through). Same frame of reference as the door.
+void buildShopDoorGlass(MeshData* m) {
+    MeshBuilder b(m);
+    const float w = 1.0f, h = 2.3f;
+    b.color(170, 195, 210, MAT_GLOW);
+    b.quad(Vec3(0.07f, 0.25f, -0.01f), Vec3(w - 0.07f, 0.25f, -0.01f), Vec3(w - 0.07f, h - 0.1f, -0.01f), Vec3(0.07f, h - 0.1f, -0.01f));
+    b.quad(Vec3(w - 0.07f, 0.25f, 0.01f), Vec3(0.07f, 0.25f, 0.01f), Vec3(0.07f, h - 0.1f, 0.01f), Vec3(w - 0.07f, h - 0.1f, 0.01f));
     b.finish();
 }
 

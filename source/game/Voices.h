@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 
-enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, SPK_SUSPECT, SPK_COUNT };
+enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, SPK_SUSPECT, SPK_SUSPECT_F, SPK_COUNT };
 
 // VO(id, speaker, text). Keep each speaker's lines together and in recording order.
 #define VOICE_LINES \
@@ -54,7 +54,12 @@ enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, 
     VO(S_GETAWAY,      SPK_SUSPECT,  "Get away from me!") \
     VO(S_GIVEUP,       SPK_SUSPECT,  "Don't shoot! I give up!") \
     VO(S_NOTHING,      SPK_SUSPECT,  "I didn't do nothing!") \
-    VO(S_GETTINGOUT,   SPK_SUSPECT,  "Okay, okay. I'm getting out.")
+    VO(S_GETTINGOUT,   SPK_SUSPECT,  "Okay, okay. I'm getting out.") \
+    VO(SF_COPS,        SPK_SUSPECT_F, "Cops!") \
+    VO(SF_GETAWAY,     SPK_SUSPECT_F, "Get away from me!") \
+    VO(SF_GIVEUP,      SPK_SUSPECT_F, "Don't shoot! I give up!") \
+    VO(SF_NOTHING,     SPK_SUSPECT_F, "I didn't do nothing!") \
+    VO(SF_GETTINGOUT,  SPK_SUSPECT_F, "Okay, okay. I'm getting out.")
 
 enum VoiceLine {
 #define VO(id, spk, text) VO_##id,

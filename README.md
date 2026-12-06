@@ -116,9 +116,18 @@ More of the station house:
   a corner (the GPS shows the area; an amber arrow appears over them up close) or a **stakeout**:
   park where you can see their door, not too close, and wait until they come out and drive off,
   then pull them over. Book them to close the case (+150). Hard cases ask for a lawyer.
-- **Court day**: every arrest you book waits for testimony. From your locker's report choose
-  "Go to court": the defense asks whether you ran the ID and what your probable cause was.
-  Answer what you actually did for a conviction (+40); get it wrong and the case is dismissed (-20).
+- **Court day**: every arrest you book waits for testimony at **Hudson City Criminal Court**, a
+  columned courthouse a few blocks from the precinct (your locker report can put it on the GPS).
+  Walk in, step up to the witness stand and press Cross. The defense asks whether you ran the ID
+  and what your probable cause was. Answer what you actually did for a conviction (+40, or +50
+  with the evidence logged); get it wrong and the case is dismissed (-20). The laptop's **CASES**
+  tab lists each arrest's facts so you can check them before you testify.
+- **Evidence**: anything you seize in a search (guns, drugs, stolen goods) has to be vouchered at
+  the **Property & Evidence** window in the precinct's back corridor (Cross, +15 per item).
+  Unvouchered evidence gets the case thrown out.
+- **Raids**: people found inside put their hands up; pat them down (Cross) before you cuff them.
+- **Stakeouts** have a suspicion meter: park too close, step out near the door, or show your
+  lights and they make you and run. Halfway through, someone checks the street from the doorway.
 - **Roll call**: once per shift, walk up to the lieutenant's podium in the back room. You get
   your sector and a **BOLO** (car, colour, plate, why). The car shows up in traffic a while later;
   the radar flags its plate, and stopping it pays +50. The BOLO also sits on the CAD's Call tab,
@@ -237,8 +246,9 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 
 ### Voiced radio (optional)
 
-Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. All 41 lines
-are recorded and ship in `pkgfiles/USRDIR/voices.bin` (dispatch, Air 3, K-9, both partners, suspects). The game looks for
+Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. All 46 lines
+are recorded and ship in `pkgfiles/USRDIR/voices.bin` (dispatch, Air 3, K-9, both partners, male and
+female suspects). `make_voices.py` evens out the loudness of every line so shouts don't drown the radio. The game looks for
 `voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
@@ -316,3 +326,4 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Detective cases from interview leads, end-of-tour report, a busy precinct (cruisers and
       officers coming and going, the desk phone)
 - [x] Search-warrant raids, stakeouts, court day; fully voiced radio and partners
+- [x] Criminal Court courtroom, evidence vouchering, female suspect voice, stakeout suspicion

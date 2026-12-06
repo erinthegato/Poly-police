@@ -114,7 +114,7 @@ void Game::init(uint32_t seed) {
     shiftStartMinutes = 0.0f;
     caseStage = 0; caseType = 0; casePed = -1; caseRoom = -1; caseCar = -1; caseAddr = Vec2(0, 0); caseWhere[0] = 0;
     raidStage = 0; raidTimer = 0.0f; raidCop[0] = raidCop[1] = raidOcc[0] = raidOcc[1] = -1; raidCleared = 0;
-    stakeAddr = Vec2(0, 0); stakeTimer = stakeNeed = stakeWarn = 0.0f;
+    stakeAddr = Vec2(0, 0); stakeTimer = stakeNeed = stakeWarn = 0.0f; stakeSuspicion = 0.0f; stakePeekPed = -1; stakePeekTimer = 0.0f; stakePeeked = false;
     courtCount = courtAt = courtQ = courtRight = courtAnswer = 0; courtMiss = false;
     shiftConvictions = shiftDismissed = 0;
     lifeState = 0; lifeTimer = 20.0f; lifeCar = lifePed = -1; lifeStep = 0;

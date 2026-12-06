@@ -131,6 +131,7 @@ enum MeshId {
     MESH_TUBE_LIGHT,    // one fluorescent tube fixture, 2.4 m along Z (tinted: flickers)
     MESH_CELL_DOOR,     // holding cell door (bars), hinge at the origin, 1.2 m along +X
     MESH_RANK_MARK,     // small glowing star for the rank board (faces +X)
+    MESH_DOOR_GLASS,    // the shop door's glass pane (blended, tinted)
     MESH_FIXED_COUNT
 };
 

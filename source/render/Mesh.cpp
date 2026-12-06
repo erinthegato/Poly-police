@@ -711,7 +711,55 @@ static void storefront(MeshBuilder& b, const Face& f, uint32_t seed, float shopT
     }
 }
 
+// Hudson City Criminal Court: stone portico with columns, wide steps and the name over the doors
+static void buildCourthouseFront(MeshBuilder& b, const World& w) {
+    if (w.courtInterior < 0) return;
+    const Interior& r = w.interiors[w.courtInterior];
+    Vec2 door = r.doorPos(), out = r.inward * -1.0f, side = r.across;
+    float facade = 0.3f;   // the room's front wall is 0.3 m inside the building face
+    Vec2 face = door + out * facade;
+    auto P = [&](float a, float o, float y) { Vec2 q = face + side * a + out * o; return Vec3(q.x, y, q.z); };
+    auto boxAO = [&](float a0, float a1, float o0, float o1, float y0, float y1) {
+        Vec3 p0 = P(a0, o0, y0), p1 = P(a1, o1, y1);
+        b.box(Vec3(minf(p0.x, p1.x), p0.y, minf(p0.z, p1.z)), Vec3(maxf(p0.x, p1.x), p1.y, maxf(p0.z, p1.z)));
+    };
+    // Steps up to a landing
+    b.color(196, 192, 182);
+    for (int k = 0; k < 3; ++k) boxAO(-7.0f, 7.0f, 0.0f, 2.4f - k * 0.6f, 0.15f, 0.15f + (k + 1) * 0.06f);
+    // Columns and the entablature with the name
+    b.color(215, 210, 198);
+    for (int k = 0; k < 6; ++k) {
+        float a = -6.0f + k * 2.4f;
+        if (absf(a) < 1.3f) continue;
+        Vec3 base = P(a, 1.4f, 0.33f);
+        b.cylinder(base, 0.32f, 5.6f, 12);
+        b.box(base + Vec3(-0.42f, -0.05f, -0.42f), base + Vec3(0.42f, 0.25f, 0.42f));
+        b.box(base + Vec3(-0.42f, 5.5f, -0.42f), base + Vec3(0.42f, 5.75f, 0.42f));
+    }
+    boxAO(-6.8f, 6.8f, 0.0f, 1.95f, 6.08f, 7.1f);
+    b.color(180, 175, 164);
+    boxAO(-7.0f, 7.0f, 0.0f, 2.05f, 7.1f, 7.3f);
+    b.color(60, 55, 50);
+    Vec3 along(side.x, 0, side.z);
+    // Lettering on the entablature, facing the street (reads left to right from the sidewalk)
+    Vec3 readDir = Vec3(0, 1, 0).cross(Vec3(out.x, 0, out.z));
+    const char* name = "HUDSON CITY CRIMINAL COURT";
+    float th = 0.42f, tw = signTextWidth(name, th);
+    Vec3 c = P(0.0f, 1.96f, 6.38f);
+    signText(b, c - readDir * (tw * 0.5f), readDir, th, name);
+    (void)along;
+    // Lamps either side of the doors
+    for (int sd = -1; sd <= 1; sd += 2) {
+        Vec3 base = P(sd * 2.2f, 0.4f, 0.33f);
+        b.color(30, 30, 32);
+        b.cylinder(base, 0.05f, 2.6f, 6);
+        b.color(255, 236, 190, MAT_GLOW);
+        b.sphere(base + Vec3(0, 2.8f, 0), 0.22f, 8, 6);
+    }
+}
+
 static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
+    if (w.courtBuilding >= 0 && &bd == &w.buildings[w.courtBuilding]) buildCourthouseFront(b, w);
     const float sidewalkTop = 0.15f;
     Vec3 mn(bd.minX, sidewalkTop, bd.minZ), mx(bd.maxX, bd.height, bd.maxZ);
     float v = hash01(bd.seed) * 0.15f - 0.075f;  // small per-building color variation
@@ -775,11 +823,13 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
         b.box(Vec3(mx.x - 0.6f, 6.0f, mn.z - 0.2f), Vec3(mx.x + 0.2f, tierH, mn.z + 0.6f), false);
         b.box(Vec3(mn.x - 0.2f, 6.0f, mx.z - 0.6f), Vec3(mn.x + 0.6f, tierH, mx.z + 0.2f), false);
         b.box(Vec3(mx.x - 0.6f, 6.0f, mx.z - 0.6f), Vec3(mx.x + 0.2f, tierH, mx.z + 0.2f), false);
-        // Lobby canopy
-        b.colorf(0.15f, 0.15f, 0.16f);
-        faceBox(b, face, width * 0.3f, width * 0.7f, 4.2f, 4.45f, 0.0f, 2.6f);
-        b.colorf(0.85f, 0.85f, 0.80f, MAT_GLOW);
-        faceBox(b, face, width * 0.32f, width * 0.68f, 4.15f, 4.2f, 0.2f, 2.4f, false);
+        // Lobby canopy (the courthouse has its portico instead)
+        if (!(w.courtBuilding >= 0 && &bd == &w.buildings[w.courtBuilding])) {
+            b.colorf(0.15f, 0.15f, 0.16f);
+            faceBox(b, face, width * 0.3f, width * 0.7f, 4.2f, 4.45f, 0.0f, 2.6f);
+            b.colorf(0.85f, 0.85f, 0.80f, MAT_GLOW);
+            faceBox(b, face, width * 0.32f, width * 0.68f, 4.15f, 4.2f, 0.2f, 2.4f, false);
+        }
         b.colorf(0.35f, 0.36f, 0.38f);
         b.box(Vec3(mn.x, tierH, mn.z), Vec3(mx.x, tierH + 0.6f, mx.z));
         b.colorf(0.40f, 0.41f, 0.43f);
@@ -2329,6 +2379,7 @@ void MeshLibrary::build(const World& world) {
     buildEffects(*this);
     buildInterior(&meshes[MESH_INTERIOR]);
     buildShopDoor(&meshes[MESH_DOOR]);
+    buildShopDoorGlass(&meshes[MESH_DOOR_GLASS]);
     buildCellDoor(&meshes[MESH_CELL_DOOR]);
     buildRankMark(&meshes[MESH_RANK_MARK]);
     buildSupportUnits(*this);

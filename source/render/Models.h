@@ -9,6 +9,7 @@ void buildPeople(MeshLibrary& lib);
 void buildPs1Part(MeshBuilder& b, int part);   // PS1-style people (Vita edition)
 void buildRoom(MeshBuilder& b, const World& w, int interiorIndex);
 void buildShopDoor(MeshData* m);
+void buildShopDoorGlass(MeshData* m);
 void buildCellDoor(MeshData* m);
 void buildRankMark(MeshData* m);
 void buildSupportUnits(MeshLibrary& lib);      // police dog parts, the Air 3 helicopter, its searchlight

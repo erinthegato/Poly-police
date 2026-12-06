@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <math.h>
 
-World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1),
+World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1), courtInterior(-1), courtBuilding(-1),
     solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {
@@ -97,8 +97,16 @@ void World::collideUnderground(Vec2& pos, float r) const {
     }
 }
 
+// Keep the courthouse steps clear of street furniture
+bool World::nearCourtFront(const Vec2& p) const {
+    if (courtInterior < 0) return false;
+    const Interior& r = interiors[courtInterior];
+    Vec2 rel = p - r.doorPos();
+    return absf(rel.dot(r.across)) < 9.0f && rel.dot(r.inward) > -8.0f && rel.dot(r.inward) < 1.0f;
+}
+
 void World::addTree(const Vec2& p, float size) {
-    if (treeCount >= MAX_TREES) return;
+    if (treeCount >= MAX_TREES || nearCourtFront(p)) return;
     trees[treeCount].pos = p;
     trees[treeCount].size = size;
     treeCount++;
@@ -274,18 +282,20 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_DINER: W = rng.range(10.0f, 13.0f); D = rng.range(9.5f, 11.5f); H = 3.6f; break;
     case INT_LOBBY: W = rng.range(11.0f, 15.0f); D = rng.range(10.0f, 12.5f); H = 5.2f; break;
     case INT_PIZZA: W = rng.range(7.5f, 9.5f); D = rng.range(8.5f, 10.5f); H = 3.4f; break;
+    case INT_COURT: W = 20.0f; D = 15.0f; H = 5.6f; break;
     default: W = 26.0f; D = 18.0f; H = 4.0f; break;
     }
     W = minf(W, bw - 1.0f);
     D = minf(D, bdepth - wall - 0.6f);
     if (W < 7.0f || D < 7.0f) return false;
+    if (type == INT_COURT && (W < 19.0f || D < 14.0f)) return false;
 
     Interior& r = interiors[interiorCount];
     r.building = bi;
     r.type = type;
     r.width = W; r.depth = D; r.height = H;
     // Lobbies and the precinct sit in the middle of the frontage (under the canopy / at the steps).
-    float offset = (type == INT_LOBBY || type == INT_PRECINCT) ? (bw - W) * 0.5f : rng.range(0.5f, bw - W - 0.5f);
+    float offset = (type == INT_LOBBY || type == INT_PRECINCT || type == INT_COURT) ? (bw - W) * 0.5f : rng.range(0.5f, bw - W - 0.5f);
     int side = streetSide(bd);
     if (side < 0) { r.across = Vec2(1, 0); r.inward = Vec2(0, 1); r.corner = Vec2(bd.minX + offset, bd.minZ + wall); }
     else { r.across = Vec2(-1, 0); r.inward = Vec2(0, -1); r.corner = Vec2(bd.maxX - offset, bd.maxZ - wall); }
@@ -296,13 +306,14 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_DELI: r.doorU = 1.8f; r.doorHalf = 0.7f; break;
     case INT_DINER: r.doorU = W - 2.2f; r.doorHalf = 0.75f; break;
     case INT_PIZZA: r.doorU = 1.6f; r.doorHalf = 0.7f; break;
-    default: r.doorU = W * 0.5f; r.doorHalf = type == INT_PRECINCT ? 1.0f : 0.9f; break;
+    default: r.doorU = W * 0.5f; r.doorHalf = (type == INT_PRECINCT || type == INT_COURT) ? 1.0f : 0.9f; break;
     }
     const char* nm = "Hudson City";
     if (type == INT_DELI) nm = DELI_NAMES[rng.next() % 8];
     else if (type == INT_DINER) nm = DINER_NAMES[rng.next() % 5];
     else if (type == INT_LOBBY) nm = LOBBY_NAMES[rng.next() % 6];
     else if (type == INT_PIZZA) nm = PIZZA_NAMES[rng.next() % 5];
+    else if (type == INT_COURT) nm = "Criminal Court";
     else nm = "27th Precinct";
     strncpy(r.name, nm, sizeof(r.name) - 1);
     r.name[sizeof(r.name) - 1] = 0;
@@ -365,6 +376,29 @@ void World::furnish(Interior& r, Rng& rng) {
         addStaff(r, W * 0.5f, dd + 1.35f, 0, -1, 0);                     // security guard
         break;
     }
+    case INT_COURT: {
+        // The well at the back: judge's bench, witness stand, jury box, counsel tables; the gallery in front
+        float c = W * 0.5f;
+        addProp(r, PROP_JUDGE, true, c - 3.0f, c + 3.0f, D - 2.6f, D - 1.8f, 1.2f);
+        addProp(r, PROP_WITNESS, true, c + 3.4f, c + 5.0f, D - 3.4f, D - 3.25f, 1.1f);   // only its front panel is solid
+        addProp(r, PROP_JURY, true, W - 3.4f, W - 0.3f, D - 8.2f, D - 3.6f, 1.0f);
+        addProp(r, PROP_COUNSEL, true, c - 4.6f, c - 1.4f, D - 6.4f, D - 5.6f, 0.78f);
+        addProp(r, PROP_COUNSEL, true, c + 1.4f, c + 4.6f, D - 6.4f, D - 5.6f, 0.78f);
+        addProp(r, PROP_BAR, true, 0.4f, c - 1.0f, D - 8.2f, D - 8.0f, 0.95f);
+        addProp(r, PROP_BAR, true, c + 1.0f, W - 3.6f, D - 8.2f, D - 8.0f, 0.95f);
+        for (int k = 0; k < 3; ++k) {
+            float d = 1.8f + k * 1.6f;
+            addProp(r, PROP_PEW, true, 0.8f, c - 1.2f, d, d + 0.6f, 0.95f);
+            addProp(r, PROP_PEW, true, c + 1.2f, W - 0.8f, d, d + 0.6f, 0.95f);
+        }
+        addProp(r, PROP_FLAGS, true, c - 4.8f, c - 4.1f, D - 1.4f, D - 0.7f, 2.8f);
+        addProp(r, PROP_BOARD, false, c - 2.0f, c + 2.0f, D - 0.06f, D, 4.3f);   // the city seal over the bench
+        witnessU = c + 4.2f; witnessD = D - 2.6f;
+        addStaff(r, c, D - 1.2f, 0, -1, 0);                   // the judge, standing at the bench
+        addStaff(r, W - 1.2f, D - 1.6f, -1, 0, 0);            // the court officer
+        addStaff(r, c + 3.0f, D - 6.95f, 0, 1, 0);            // the defense attorney
+        break;
+    }
     case INT_PIZZA: {
         addProp(r, PROP_COUNTER, true, W - 3.2f, W - 2.6f, 0.9f, D - 3.2f, 1.1f);   // slice counter with the glass case
         addProp(r, PROP_OVEN, true, W - 1.9f, W - 0.1f, 1.0f, D - 3.6f, 1.6f);
@@ -417,6 +451,9 @@ void World::furnish(Interior& r, Rng& rng) {
         addProp(r, PROP_PARTITION, true, dc + 0.6f, i1 + 0.2f, id0 - 0.2f, id0, r.height);
         addProp(r, PROP_INTERVIEW, true, dc - 0.7f, dc + 0.7f, D - 2.6f, D - 1.8f, 0.76f);
         interviewU = dc; interviewD = D - 3.2f;
+        // Property & evidence: a caged window on the outside of the interview room's right wall
+        addProp(r, PROP_EVIDENCE, true, i1 + 0.2f, i1 + 0.45f, id0 + 0.6f, D - 0.8f, 2.4f);
+        evidenceU = i1 + 1.1f; evidenceD = (id0 + D) * 0.5f - 0.1f;
         // Roll call: chairs in two blocks with an aisle, the podium against the lobby's back wall
         addProp(r, PROP_PODIUM, true, dc - 0.4f, dc + 0.4f, bw1 + 0.95f, bw1 + 1.45f, 1.15f);   // the lieutenant stands behind it
         addProp(r, PROP_MUSTER, true, dc - 3.6f, dc - 0.8f, bw1 + 2.2f, bw1 + 3.6f, 0.9f);
@@ -702,7 +739,7 @@ void World::buildWaterEdges() {
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
-    interiorCount = 0; precinctInterior = -1; solidCount = 0; lot.valid = false;
+    interiorCount = 0; precinctInterior = -1; courtInterior = -1; courtBuilding = -1; solidCount = 0; lot.valid = false;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here (around Times Square / 6th Ave).
@@ -719,6 +756,22 @@ void World::generate(uint32_t seed) {
     for (int i = 0; i < MAX_BUILDINGS; ++i) buildingInterior[i] = -1;
     for (int i = 0; i < buildingCount; ++i)
         if (buildings[i].style == STYLE_PRECINCT && makeInterior(i, INT_PRECINCT, rng)) { precinctInterior = interiorCount - 1; break; }
+    // The courthouse: a wide Manhattan building a few blocks from the precinct
+    if (precinctInterior >= 0) {
+        Vec2 pc = interiors[precinctInterior].doorPos();
+        int best = -1;
+        float bestD = 1e9f;
+        for (int i = 0; i < buildingCount; ++i) {
+            const Building& b = buildings[i];
+            if (b.style != STYLE_OFFICE && b.style != STYLE_CONCRETE) continue;
+            if (b.maxX - b.minX < 23.0f || b.maxZ - b.minZ < 17.5f || buildingInterior[i] >= 0) continue;
+            Vec2 c((b.minX + b.maxX) * 0.5f, (b.minZ + b.maxZ) * 0.5f);
+            float d = (c - pc).len();
+            if (d < 250.0f || c.x > avenueX(RIVER_COL)) continue;
+            if (absf(d - 450.0f) < bestD) { bestD = absf(d - 450.0f); best = i; }
+        }
+        if (best >= 0 && makeInterior(best, INT_COURT, rng)) { courtInterior = interiorCount - 1; courtBuilding = best; }
+    }
     // Visit the blocks in a shuffled order so the rooms spread over the whole map
     static int order[(AVENUES - 1) * (STREETS - 1)];
     int blocks = 0;
@@ -852,6 +905,7 @@ void World::generate(uint32_t seed) {
                 for (int side = -1; side <= 1; side += 2) {
                     if (lampCount >= MAX_LAMPS) break;
                     if (nearStair(Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z), 0.8f)) continue;   // not in a stairway
+                    if (nearCourtFront(Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z))) continue;
                     LampPost& l = lamps[lampCount++];
                     l.pos = Vec2(avenueX(a) + side * (ROAD_HALF + 0.8f), z);
                     l.heading = side > 0 ? -PI * 0.5f : PI * 0.5f;  // arm reaches over the road
@@ -864,6 +918,7 @@ void World::generate(uint32_t seed) {
             for (float x = avenueX(a) + inset + 10.0f; x < avenueX(a + 1) - inset - 2.0f; x += 40.0f)
                 for (int side = -1; side <= 1; side += 2) {
                     if (lampCount >= MAX_LAMPS) break;
+                    if (nearCourtFront(Vec2(x, streetZ(st) + side * (ROAD_HALF + 0.8f)))) continue;
                     LampPost& l = lamps[lampCount++];
                     l.pos = Vec2(x, streetZ(st) + side * (ROAD_HALF + 0.8f));
                     l.heading = side > 0 ? 0.0f : PI;
