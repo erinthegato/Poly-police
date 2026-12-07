@@ -26,7 +26,7 @@ inline bool isBrownstone(const Building& b) {
 struct Tree { Vec2 pos; float size; };
 
 // ---- Enterable ground-floor rooms (a deli, a diner, an office lobby, the precinct lobby)
-enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_PIZZA, INT_COURT, INT_TYPE_COUNT };
+enum InteriorType { INT_DELI = 0, INT_DINER, INT_LOBBY, INT_PRECINCT, INT_PIZZA, INT_COURT, INT_HOSPITAL, INT_TYPE_COUNT };
 
 // Furniture inside a room, in room coordinates: u across the room (0 = left as you walk in),
 // d inward from the facade wall, h = height. Solid pieces also block movement.
@@ -62,6 +62,7 @@ enum PropKind {
     PROP_COUNSEL,       // court: counsel table with chairs
     PROP_BAR,           // court: the wooden rail between the gallery and the well
     PROP_PEW,           // court: gallery pew
+    PROP_BED,           // hospital: a curtained bay with a bed (the bed's head against the back wall)
     PROP_KIND_COUNT
 };
 struct Prop { uint8_t kind; bool solid; float u0, u1, d0, d1, h; };
@@ -248,6 +249,10 @@ public:
     Vec2 hospitalDoor, hospitalOut;   // ER doors on the building face, and the outward direction (toward the street)
     Vec2 hospitalCurb;             // a parking spot at the curb in front (cars face +X)
     bool nearHospitalFront(const Vec2& p) const;
+    // The impound yard in Northport (Hudson Towing): fenced lot, gate on the street, an office trailer
+    struct Yard { float x0, z0, x1, z1, gate0, gate1; Vec2 slot[8]; Vec2 office, clerk; bool valid; } yard;
+    int hospitalInterior;          // the emergency room (-1 = none)
+    float bedU[3], bedD[3];        // where a patient sits on each ER bed
     float witnessU, witnessD;    // court: where the officer stands to testify
     float evidenceU, evidenceD;  // precinct: in front of the property & evidence window
     // Precinct layout (room coordinates of the precinct interior)

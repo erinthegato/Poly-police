@@ -591,6 +591,33 @@ static void torsoDetails(MeshBuilder& b, int part, bool female, int lod, float p
         Vec3 cord[3] = {Vec3(0.13f, 0.49f, chestZ), Vec3(0.17f, 0.35f, -0.10f), Vec3(0.19f, 0.06f, -0.06f)};
         float cr[3] = {0.003f, 0.003f, 0.003f};
         pipe(b, cord, cr, 3, 4, false);
+        // Outer vest carrier over the shirt: black panels front and back, shoulder straps, a white
+        // POLICE placard on the chest and back, the badge pinned on the front, a pouch and a pen pocket
+        {
+            b.color(24, 26, 32);
+            Vec3 V[4] = {Vec3(0, 0.10f, 0.006f), Vec3(0, 0.24f, 0.004f), Vec3(0, 0.38f, -0.008f), Vec3(0, 0.47f, -0.006f)};
+            float va[4] = {0.188f, 0.198f, 0.212f, 0.200f}, vb[4] = {0.128f, 0.136f, 0.148f, 0.140f};
+            b.tube(1, V, va, vb, 4, hi ? 28 : 10, false, false, 0.35f);
+            for (int sd = -1; sd <= 1; sd += 2) {   // straps over the shoulders
+                Vec3 S[3] = {Vec3(sd * 0.115f, 0.47f, -0.135f), Vec3(sd * 0.125f, 0.585f, -0.02f), Vec3(sd * 0.115f, 0.47f, 0.125f)};
+                float sr[3] = {0.022f, 0.022f, 0.022f};
+                pipe(b, S, sr, 3, 5, false);
+            }
+            float vz = -0.157f;   // the carrier's front surface
+            b.color(235, 235, 232);
+            b.box(Vec3(-0.085f, 0.265f, vz - 0.004f), Vec3(0.085f, 0.315f, vz + 0.002f), false);   // POLICE placard
+            b.box(Vec3(-0.11f, 0.30f, 0.142f), Vec3(0.11f, 0.36f, 0.150f), false);                   // and on the back
+            b.color(20, 30, 70);
+            for (int i = 0; i < 6; ++i)   // the lettering, as dark ticks that read at a distance
+                b.box(Vec3(-0.075f + i * 0.027f, 0.276f, vz - 0.006f), Vec3(-0.059f + i * 0.027f, 0.304f, vz - 0.004f), false);
+            for (int i = 0; i < 6; ++i)
+                b.box(Vec3(-0.098f + i * 0.035f, 0.312f, 0.150f), Vec3(-0.078f + i * 0.035f, 0.348f, 0.153f), false);
+            b.color(225, 190, 90, MAT_CHROME);
+            b.roundedBox(Vec3(-0.130f, 0.38f, vz - 0.008f), Vec3(-0.085f, 0.44f, vz + 0.002f), 0.4f, 8);   // badge
+            b.color(32, 34, 40);
+            b.roundedBox(Vec3(0.05f, 0.14f, vz - 0.03f), Vec3(0.13f, 0.22f, vz + 0.004f), 0.6f, 8);         // pouch
+            b.roundedBox(Vec3(-0.13f, 0.14f, vz - 0.022f), Vec3(-0.06f, 0.20f, vz + 0.004f), 0.6f, 8);
+        }
         // Duty belt with holster and gun, magazines, cuff case, radio, flashlight
         b.color(18, 18, 20);
         Vec3 Bc[2] = {Vec3(0, -0.035f, 0), Vec3(0, 0.035f, 0)};

@@ -35,7 +35,7 @@ void Game::respawnAtHospital() {
     Ped& me = peds[playerPed];
     if (me.vehicle >= 0) exitVehicle(playerPed);
     Vec2 out = world.hospitalOut;
-    me.pos = world.hospitalDoor + out * 1.6f;
+    me.pos = world.hospitalDoor - out * 2.0f;   // just inside the ER doors, facing out to the street
     me.state = PED_STANDING;
     me.vel = Vec2(0, 0);
     me.underground = false;
@@ -292,12 +292,54 @@ void Game::updateSidearm(float dt) {
     Ped& me = peds[playerPed];
     bool can = !playerInCar() && menu.id == MENU_NONE && !cadOpen && downTimer <= 0.0f && me.state != PED_KNOCKED &&
                playerInterior < 0 && custodyPed < 0;
+    // D-pad right switches between the pistol and the taser
+    if (can && pressed(&Input::right)) {
+        weapon = 1 - weapon;
+        pistolDraw = minf(pistolDraw, 0.3f);   // swap: back down and up again
+        if (weapon == 1) notice(0, "Taser (%d cartridge%s). Hold L2 to aim, R2 to fire.", taserCartridges, taserCartridges == 1 ? "" : "s");
+        else notice(0, "Sidearm. Hold L2 to aim, Cross to give orders.");
+    }
+    taserWire = maxf(0.0f, taserWire - dt);
     bool want = can && cur.l2 > 0.5f;
-    if (want && !aiming) say("*You draw your sidearm.*");
+    if (want && !aiming) say(weapon ? "*You draw your taser.*" : "*You draw your sidearm.*");
     aiming = want;
     pistolDraw = approach(pistolDraw, aiming ? 1.0f : 0.0f, dt * (aiming ? 4.5f : 3.0f));
     orderCooldown = maxf(0.0f, orderCooldown - dt);
     coverTarget = aiming && pistolDraw > 0.8f ? aimedTarget() : -1;
+    // The taser: R2 fires the probes at whoever is in the sights (7.5 m reach, two cartridges)
+    if (weapon == 1 && aiming && pistolDraw > 0.8f && cur.r2 > 0.5f && prevInput.r2 <= 0.5f && orderCooldown <= 0.0f) {
+        orderCooldown = 1.0f;
+        if (taserCartridges <= 0) { notice(0, "Taser: out of cartridges. Fresh ones are in your locker."); return; }
+        taserCartridges--;
+        events.tasers++;
+        taserWire = 1.2f;
+        int t = coverTarget;
+        float d = t >= 0 ? (peds[t].pos - me.pos).len() : 99.0f;
+        taserAt = t >= 0 ? peds[t].pos : me.pos + headingDir(camYaw) * TASER_RANGE;
+        if (t >= 0 && d <= TASER_RANGE && rng.chance(0.92f - d * 0.04f)) {
+            Ped& s = peds[t];
+            bool justified = s.state == PED_FLEEING || s.brawl || (s.profile.contraband == ITEM_GUN && !s.profile.searched) ||
+                             t == pursuitPed || t == calloutPed || (t == stopPed && s.profile.attitude == ATT_HOSTILE);
+            s.state = PED_TACKLED;
+            s.stateTimer = -3.0f;   // locked up for ~7 s: time to cuff
+            s.vel = Vec2(0, 0);
+            s.brawl = false;
+            events.tackles++;
+            say("*Click-click-click* Suspect: \"Aaagh!\"");
+            if (justified) {
+                s.resisted = true;
+                notice(2, "Taser hit. They're down: cuff them (hold Square).");
+            } else {
+                mistakes++;
+                score = score > 30 ? score - 30 : 0;
+                notice(3, "Unjustified use of force: that person wasn't a threat. -30");
+                addCadLog(2, "Use of force review: taser on a compliant subject");
+            }
+        } else {
+            say(d > TASER_RANGE && t >= 0 ? "*The probes fall short.*" : "*The probes miss.*");
+        }
+        return;
+    }
     if (coverTarget < 0) return;
     Ped& s = peds[coverTarget];
     bool armed = s.profile.contraband == ITEM_GUN && !s.profile.searched;

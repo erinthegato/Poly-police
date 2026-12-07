@@ -104,6 +104,7 @@ void Game::init(uint32_t seed) {
     }
     for (int c = 0; c < World::CELLS; ++c) { jailPed[c] = -1; cellDoor[c] = 1.0f; }
     nightDrunk = -1; drunkTalk = 0.0f;
+    erPatient = -1; erStory = 0; erPatientTimer = 0.0f;
     lockupPed = -1; lockupCell = 0; trailSeq = 0;
     interviewPed = -1; pendingLead = 0;
     briefingStage = 0; briefingTimer = 0.0f; briefingPed = -1;
@@ -148,9 +149,12 @@ void Game::init(uint32_t seed) {
     calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     emsUnit = fireUnit = spareUnit = spareCar = -1;
-    towTruck = towWreck = -1; towStage = 0; towTimer = 0.0f;
+    towTruck = towWreck = -1; towStage = 0; towTimer = 0.0f; towTilt = 0.0f;
+    towedCount = 0; yardClerk = -1;
+    for (int k = 0; k < 8; ++k) yardCar[k] = -1;
     lastInterior = -1; evidenceRemind = 0.0f;
     aiming = false; pistolDraw = 0.0f; coverTarget = -1; orderCooldown = 0.0f;
+    weapon = 0; taserCartridges = TASER_SHOTS; taserWire = 0.0f; taserAt = Vec2(0, 0);
     healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
     partnerPed = -1;
@@ -446,6 +450,7 @@ void Game::step(float dt) {
     managePatrols(dt);
     manageEmergencyUnits(dt);
     manageTow(dt);
+    manageYard(dt);
     updateSidearm(dt);
     updateCombat(dt);
     manageReminders(dt);
@@ -1170,6 +1175,7 @@ void Game::despawnVehicle(int v) {
         if (towWreck >= 0 && vehicles[towWreck].carriedBy == v) { int w = towWreck; towWreck = -1; vehicles[w].carriedBy = -1; despawnVehicle(w); }
         towTruck = -1; towStage = 0;
     }
+    for (int k = 0; k < 8; ++k) if (yardCar[k] == v) yardCar[k] = -1;
     if (v == towWreck) { towWreck = -1; if (towTruck >= 0 && towStage < 3) towStage = 3; }
     // An officer standing outside this car (AI traffic stop) leaves with it.
     for (int i = 0; i < MAX_PEDS; ++i)
@@ -1186,7 +1192,7 @@ bool Game::isInvolved(int v) const {
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
-           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3) || v == spareCar || v == spareUnit || ai[v].order != ORD_NONE || (v == towTruck && towStage < 3) || (v == towWreck && towStage < 3) || vehicles[v].carriedBy >= 0;
+           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3) || v == spareCar || v == spareUnit || ai[v].order != ORD_NONE || (v == towTruck && towStage < 3) || (v == towWreck && towStage < 3) || vehicles[v].carriedBy >= 0 || isYardCar(v);
 }
 
 void Game::manageTraffic(float dt) {

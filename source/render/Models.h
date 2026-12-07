@@ -3,6 +3,7 @@
 #include "Mesh.h"
 
 void buildCarModel(MeshData* m, int model);
+void buildTowBed(MeshData* m);   // the tow truck's tilting flatbed (model space of the truck)
 void buildAlloyWheel(MeshData* m);
 void buildSteelWheel(MeshData* m);
 void buildPeople(MeshLibrary& lib);

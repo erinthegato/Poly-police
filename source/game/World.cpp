@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <math.h>
 
-World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1), courtInterior(-1), courtBuilding(-1), hospitalBuilding(-1),
+World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1), courtInterior(-1), courtBuilding(-1), hospitalBuilding(-1), hospitalInterior(-1),
     solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {
@@ -290,19 +290,21 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_LOBBY: W = rng.range(11.0f, 15.0f); D = rng.range(10.0f, 12.5f); H = 5.2f; break;
     case INT_PIZZA: W = rng.range(7.5f, 9.5f); D = rng.range(8.5f, 10.5f); H = 3.4f; break;
     case INT_COURT: W = 20.0f; D = 15.0f; H = 5.6f; break;
+    case INT_HOSPITAL: W = 18.0f; D = 13.0f; H = 3.6f; break;
     default: W = 26.0f; D = 18.0f; H = 4.0f; break;
     }
     W = minf(W, bw - 1.0f);
     D = minf(D, bdepth - wall - 0.6f);
     if (W < 7.0f || D < 7.0f) return false;
     if (type == INT_COURT && (W < 19.0f || D < 14.0f)) return false;
+    if (type == INT_HOSPITAL && (W < 17.0f || D < 12.0f)) return false;
 
     Interior& r = interiors[interiorCount];
     r.building = bi;
     r.type = type;
     r.width = W; r.depth = D; r.height = H;
     // Lobbies and the precinct sit in the middle of the frontage (under the canopy / at the steps).
-    float offset = (type == INT_LOBBY || type == INT_PRECINCT || type == INT_COURT) ? (bw - W) * 0.5f : rng.range(0.5f, bw - W - 0.5f);
+    float offset = (type == INT_LOBBY || type == INT_PRECINCT || type == INT_COURT || type == INT_HOSPITAL) ? (bw - W) * 0.5f : rng.range(0.5f, bw - W - 0.5f);
     int side = streetSide(bd);
     if (side < 0) { r.across = Vec2(1, 0); r.inward = Vec2(0, 1); r.corner = Vec2(bd.minX + offset, bd.minZ + wall); }
     else { r.across = Vec2(-1, 0); r.inward = Vec2(0, -1); r.corner = Vec2(bd.maxX - offset, bd.maxZ - wall); }
@@ -313,7 +315,7 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     case INT_DELI: r.doorU = 1.8f; r.doorHalf = 0.7f; break;
     case INT_DINER: r.doorU = W - 2.2f; r.doorHalf = 0.75f; break;
     case INT_PIZZA: r.doorU = 1.6f; r.doorHalf = 0.7f; break;
-    default: r.doorU = W * 0.5f; r.doorHalf = (type == INT_PRECINCT || type == INT_COURT) ? 1.0f : 0.9f; break;
+    default: r.doorU = W * 0.5f; r.doorHalf = (type == INT_PRECINCT || type == INT_COURT || type == INT_HOSPITAL) ? 1.0f : 0.9f; break;
     }
     const char* nm = "Hudson City";
     if (type == INT_DELI) nm = DELI_NAMES[rng.next() % 8];
@@ -321,6 +323,7 @@ bool World::makeInterior(int bi, int type, Rng& rng) {
     else if (type == INT_LOBBY) nm = LOBBY_NAMES[rng.next() % 6];
     else if (type == INT_PIZZA) nm = PIZZA_NAMES[rng.next() % 5];
     else if (type == INT_COURT) nm = "Criminal Court";
+    else if (type == INT_HOSPITAL) nm = "Hudson General ER";
     else nm = "27th Precinct";
     strncpy(r.name, nm, sizeof(r.name) - 1);
     r.name[sizeof(r.name) - 1] = 0;
@@ -404,6 +407,25 @@ void World::furnish(Interior& r, Rng& rng) {
         addStaff(r, c, D - 1.2f, 0, -1, 0);                   // the judge, standing at the bench
         addStaff(r, W - 1.2f, D - 1.6f, -1, 0, 0);            // the court officer
         addStaff(r, c + 3.0f, D - 6.95f, 0, 1, 0);            // the defense attorney
+        break;
+    }
+    case INT_HOSPITAL: {
+        // Waiting chairs in front, the nurses' station in the middle, three curtained bays at the back
+        float c = W * 0.5f;
+        addProp(r, PROP_MUSTER, true, 0.8f, 4.6f, 1.6f, 3.2f, 0.9f);
+        addProp(r, PROP_MUSTER, true, W - 4.6f, W - 0.8f, 1.6f, 3.2f, 0.9f);
+        addProp(r, PROP_DESK, true, c - 2.2f, c + 2.2f, 5.0f, 5.8f, 1.1f);
+        addProp(r, PROP_FRIDGE, true, 0.1f, 1.5f, 4.2f, 4.9f, 1.9f);          // vending machines
+        addProp(r, PROP_BOARD, false, W - 0.06f, W, 4.0f, 6.0f, 1.9f);         // the triage board
+        addProp(r, PROP_PLANTER, true, 0.3f, 1.2f, 0.4f, 1.3f, 0.9f);
+        for (int k = 0; k < 3; ++k) {
+            float u0 = 1.0f + k * (W - 2.0f) / 3.0f, u1 = u0 + (W - 2.0f) / 3.0f - 0.4f;
+            addProp(r, PROP_BED, false, u0, u1, D - 3.4f, D - 0.1f, 2.3f);
+            bedU[k] = (u0 + u1) * 0.5f; bedD[k] = D - 2.2f;
+        }
+        addStaff(r, c, 6.45f, 0, -1, 0);           // the triage nurse behind the station
+        addStaff(r, c + 3.5f, D - 4.0f, -1, 0, 0); // the ER doctor, between the bays
+        addStaff(r, 2.0f, 2.0f, 0, -1, 1);         // somebody waiting with an ice pack
         break;
     }
     case INT_PIZZA: {
@@ -515,13 +537,26 @@ void World::buildBlock(Rng& rng, int a, int s, const Vec2& center) {
         spawnHeading = PI * 0.5f;  // facing east
         return;
     }
+    // Northport, one block in from the river: the impound yard takes the west end of the north row
+    bool yardHere = northport && !yard.valid && a == RIVER_COL + 2 && s == NORTH_S0 + 1;
+    if (yardHere) {
+        Yard& y = yard;
+        y.x0 = bx0; y.x1 = bx0 + 46.0f; y.z0 = bz0; y.z1 = midZ - 0.5f;
+        y.gate0 = y.x0 + 8.0f; y.gate1 = y.x0 + 16.0f;
+        for (int k = 0; k < 8; ++k)   // two rows of four, noses toward the middle aisle
+            y.slot[k] = Vec2(y.x0 + 22.0f + (k % 4) * 5.5f, k < 4 ? y.z0 + 6.0f : y.z1 - 5.0f);
+        y.office = Vec2(y.x0 + 4.5f, y.z1 - 4.5f);
+        y.clerk = Vec2(y.x0 + 4.5f, y.z1 - 8.2f);
+        y.valid = true;
+        addSolid(y.x0 + 1.5f, y.z1 - 7.0f, y.x0 + 7.5f, y.z1 - 1.0f);   // the office trailer
+    }
     bool byPark = s >= PARK_S0 - 1 && s <= PARK_S1 && a >= PARK_A0 - 2 && a <= PARK_A1 + 1;
     bool waterfront = a == 0;
     // Two rows of lots (north half and south half), random widths.
     for (int row = 0; row < 2; ++row) {
         float z0 = row == 0 ? bz0 : midZ + 0.5f;
         float z1 = row == 0 ? midZ - 0.5f : bz1;
-        float x = bx0;
+        float x = (yardHere && row == 0) ? yard.x1 + 1.0f : bx0;
         while (x < bx1 - 6.0f) {
             float w = northport ? rng.range(18.0f, 36.0f) : (borough ? rng.range(10.0f, 22.0f) : rng.range(16.0f, 34.0f));
             if (bx1 - (x + w) < (borough ? 9.0f : 14.0f)) w = bx1 - x;   // absorb a too-small leftover
@@ -746,7 +781,7 @@ void World::buildWaterEdges() {
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
-    interiorCount = 0; precinctInterior = -1; courtInterior = -1; courtBuilding = -1; hospitalBuilding = -1; solidCount = 0; lot.valid = false;
+    interiorCount = 0; precinctInterior = -1; courtInterior = -1; courtBuilding = -1; hospitalBuilding = -1; hospitalInterior = -1; yard.valid = false; solidCount = 0; lot.valid = false;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here (around Times Square / 6th Ave).
@@ -789,21 +824,25 @@ void World::generate(uint32_t seed) {
             Vec2 c((b.minX + b.maxX) * 0.5f, (b.minZ + b.maxZ) * 0.5f);
             float d = (c - pc).len();
             if (d < 400.0f || c.x > avenueX(RIVER_COL)) continue;
-            // The face toward the nearer street, if it sits right on the sidewalk
+            // The face the room would open on (the street side), if it sits right on the sidewalk
+            if (b.maxZ - b.minZ < 13.4f) continue;
             int s0 = (int)floorf(c.z / STREET_SPACING);
             if (s0 < 0 || s0 + 1 >= STREETS) continue;
-            float gapN = b.minZ - (streetZ(s0) + ROAD_HALF), gapS = (streetZ(s0 + 1) - ROAD_HALF) - b.maxZ;
-            float gap = minf(gapN, gapS);
+            bool north = streetSide(b) < 0;
+            float gap = north ? b.minZ - (streetZ(s0) + ROAD_HALF) : (streetZ(s0 + 1) - ROAD_HALF) - b.maxZ;
             if (gap > SIDEWALK + 1.0f || gap < 0.0f) continue;
-            Vec2 out = gapN < gapS ? Vec2(0.0f, -1.0f) : Vec2(0.0f, 1.0f);
-            Vec2 door(c.x, gapN < gapS ? b.minZ : b.maxZ);
+            Vec2 out = north ? Vec2(0.0f, -1.0f) : Vec2(0.0f, 1.0f);
+            Vec2 door(c.x, north ? b.minZ : b.maxZ);
             if ((door - interiors[courtInterior >= 0 ? courtInterior : precinctInterior].doorPos()).len() < 60.0f) continue;
             if (absf(d - 700.0f) < bestD) { bestD = absf(d - 700.0f); best = i; bestDoor = door; bestOut = out; }
         }
-        if (best >= 0) {
+        if (best >= 0 && makeInterior(best, INT_HOSPITAL, rng)) {
+            hospitalInterior = interiorCount - 1;
+            const Interior& er = interiors[hospitalInterior];
             hospitalBuilding = best;
-            hospitalDoor = bestDoor;
-            hospitalOut = bestOut;
+            hospitalDoor = er.doorPos() + er.inward * -0.3f;   // on the building face
+            hospitalOut = er.inward * -1.0f;
+            bestDoor = hospitalDoor; bestOut = hospitalOut;
             int s = (int)floorf((bestDoor.z + bestOut.z * 5.0f) / STREET_SPACING + 0.5f);   // the street it faces
             hospitalCurb = Vec2(bestDoor.x + 9.0f, streetZ(s) - bestOut.z * CURB_OFFSET);
         }

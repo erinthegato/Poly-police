@@ -115,6 +115,8 @@ void main
         params.xyz = float3(0.12f, 10.0f, 0.0f);
         if (flash.w > 1.5f) { surface = 4.0f; base *= 1.0f - saturate(flash.w - 2.0f); }
     }
+    // Creases: crumpled panels catch less light, so dents read even on white and yellow paint
+    base *= 1.0f - saturate(crumple) * 0.34f * (0.55f + 0.45f * sin(position.x * 13.0f + position.z * 11.0f));
     oBase = float4(base, alpha);
     oEmissive = float4(emissive, surface);
     oParams = params;

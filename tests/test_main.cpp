@@ -2220,6 +2220,8 @@ static void testDamage() {
     t.repair();
     CHECK(!t.damaged(), "repair makes the car like new");
     // Officer on foot: bullets hit the vest first, the body bar is separate
+    car.vel = Vec2(0, 0); car.yawRate = 0.0f;
+    run(0.2f);
     tap(&Input::triangle);
     run(0.5f);
     CHECK(!G->playerInCar(), "on foot");
@@ -2386,6 +2388,50 @@ static void testDamage() {
                 const Vehicle& wk = G->vehicles[old];
                 printf("  tow truck %s carrying %s, %.1f m apart, wreck %.2f m up\n", tr.plate, wk.plate, (tr.pos - wk.pos).len(), wk.groundY - tr.groundY);
                 CHECK(wk.active && wk.carriedBy == G->towTruck && (tr.pos - wk.pos).len() < 2.0f && wk.groundY > tr.groundY + 1.0f, "the wreck rides on the bed");
+                CHECK(G->towedCount == 1 && !strcmp(G->towed[0].plate, "HCPD-33"), "it's in the impound log");
+            }
+            // The impound yard: the wreck is parked there, the clerk reads the log
+            const World::Yard& Y = G->world.yard;
+            CHECK(Y.valid, "Northport has an impound yard");
+            if (Y.valid) {
+                for (int k = 0; k < 4 && G->playerInCar(); ++k) {
+                    G->vehicles[G->playerCar].vel = Vec2(0, 0);
+                    G->menu.id = MENU_NONE;
+                    tap(&Input::triangle); run(0.3f);
+                }
+                me.pos = Y.clerk + Vec2(0.0f, -1.2f);
+                G->camYaw = dirHeading(Y.clerk - me.pos);
+                run(1.0f);
+                int found = -1;
+                for (int k = 0; k < 8; ++k) if (G->yardCar[k] >= 0 && !strcmp(G->vehicles[G->yardCar[k]].plate, "HCPD-33")) found = G->yardCar[k];
+                CHECK(found >= 0 && G->vehicles[found].disabled(), "the towed wreck waits in the yard");
+                int parked = 0;
+                for (int k = 0; k < 8; ++k) if (G->yardCar[k] >= 0) parked++;
+                printf("  %d cars in the impound yard\n", parked);
+                CHECK(parked >= 6, "the yard is full of impounded cars");
+                CHECK(G->yardClerk >= 0 && strstr(G->prompt, "impound clerk") != 0, "the clerk is at the trailer");
+                tap(&Input::cross);
+                CHECK(strstr(G->subtitle, "HCPD-33") != 0, "the clerk reads you the log");
+            }
+            // Hudson General's ER: walk in, take a statement from the patient
+            int hr = G->world.hospitalInterior;
+            CHECK(hr >= 0 && G->world.interiors[hr].type == INT_HOSPITAL, "the hospital has an ER inside");
+            if (hr >= 0) {
+                const Interior& er = G->world.interiors[hr];
+                me.pos = er.toWorld(er.doorU, 2.0f);
+                run(1.0f);
+                CHECK(G->playerInterior == hr, "inside the ER");
+                CHECK(G->erPatient >= 0, "a patient is on one of the beds");
+                if (G->erPatient >= 0) {
+                    Ped& pt = G->peds[G->erPatient];
+                    me.pos = pt.pos + er.inward * -1.3f;
+                    G->camYaw = dirHeading(pt.pos - me.pos);
+                    run(0.3f);
+                    CHECK(strstr(G->prompt, "statement") != 0, "you can take a statement");
+                    int sc = G->score;
+                    tap(&Input::cross);
+                    CHECK(G->score > sc && strstr(G->subtitle, "Patient") != 0, "the patient tells you what happened");
+                }
             }
         }
     }
@@ -2433,6 +2479,37 @@ static void testSidearm() {
     held.l2 = 0.0f;
     run(0.8f);
     CHECK(!G->aiming && G->pistolDraw < 0.1f, "released L2: holstered");
+    // The taser: switch with D-pad right, R2 fires at a runner in reach
+    int r = G->spawnPed(me.pos + headingDir(G->camYaw - 0.6f) * 5.0f, 0.0f, 0.0f);
+    if (r >= 0) {
+        // A cornered man squaring up (he won't swing during the test)
+        G->peds[r].state = PED_FLEEING; G->peds[r].stamina = 0.0f; G->peds[r].profile.attitude = ATT_HOSTILE;
+        G->peds[r].brawl = true; G->peds[r].punchTimer = 100.0f;
+        G->peds[r].vel = Vec2(0, 0);
+        tap(&Input::right);
+        CHECK(G->weapon == 1, "D-pad right switches to the taser");
+        G->camYaw = dirHeading(G->peds[r].pos - me.pos);
+        held.l2 = 1.0f;
+        run(0.7f);
+        G->camYaw = dirHeading(G->peds[r].pos - me.pos);
+        run(1.0f / 60.0f);
+        int before = G->taserCartridges;
+        int mis = G->mistakes;
+        bool down = false;
+        for (int k = 0; k < 2 && !down; ++k) {
+            G->camYaw = dirHeading(G->peds[r].pos - me.pos);
+            held.r2 = 1.0f; run(1.0f / 60.0f); held.r2 = 0.0f; run(1.1f);
+            down = G->peds[r].state == PED_TACKLED;
+        }
+        CHECK(G->taserCartridges < before, "a cartridge is used");
+        CHECK(down, "the taser drops the brawler");
+        CHECK(G->mistakes == mis, "tasing a man who squares up is justified");
+        held.l2 = 0.0f;
+        run(0.5f);
+        G->peds[r].active = false;
+        tap(&Input::right);
+        CHECK(G->weapon == 0, "and back to the pistol");
+    }
     // An ordinary passer-by: no orders, just a reminder
     int c = G->spawnPed(me.pos + headingDir(G->camYaw + 1.2f) * 6.0f, 0.0f, 0.0f);
     if (c >= 0) {

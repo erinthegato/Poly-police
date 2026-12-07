@@ -38,6 +38,14 @@ inline Vec3 dentVertex(const DrawItem& it, const Vec3& p) {
                     it.dent[0] * fz * fz * 0.38f - it.dent[1] * rz * rz * 0.32f);
 }
 
+// The same crease darkening as the shader (softrender)
+inline float dentShade(const DrawItem& it, const Vec3& p) {
+    float fz = clampf((-p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f), rz = clampf((p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f);
+    float lx = clampf((-p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f), rx = clampf((p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f);
+    float crumple = clampf(it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx, 0.0f, 1.0f);
+    return 1.0f - crumple * 0.34f * (0.55f + 0.45f * sinf(p.x * 13.0f + p.z * 11.0f));
+}
+
 struct HudVertex { float x, y, u, v; uint8_t r, g, b, a; };
 
 // A group of 2D quads drawn with one transform: either the flat overlay, or one

@@ -233,8 +233,11 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         Vec3 right = fwd.cross(Vec3(0, 1, 0)).normalized();
         Vec3 up = right.cross(fwd);
         float k = g.pistolDraw * g.pistolDraw * (3.0f - 2.0f * g.pistolDraw);
-        float bob = sinf(g.headBob) * 0.006f;
-        Vec3 off = right * lerpf(0.18f, 0.075f, k) + up * (lerpf(-0.55f, -0.16f, k) + bob) + fwd * lerpf(0.3f, 0.46f, k);
+        // Walking: a figure-eight sway with the steps; standing: a slow breath
+        float walk = clampf(g.peds[g.playerPed].vel.len() / 2.0f, 0.0f, 1.0f);
+        float bob = sinf(g.headBob) * 0.007f * walk + sinf(g.clock * 1.7f) * 0.0025f;
+        float sway = sinf(g.headBob * 0.5f) * 0.009f * walk + sinf(g.clock * 0.9f) * 0.0015f;
+        Vec3 off = right * (lerpf(0.18f, 0.075f, k) + sway) + up * (lerpf(-0.55f, -0.16f, k) + bob) + fwd * lerpf(0.3f, 0.46f, k);
         Vec3 o = g.camPos + off;
         Vec3 zAxis = fwd * -1.0f;
         // Tilt the muzzle up a little while it comes up
@@ -245,7 +248,24 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         M.at(0, 0) = right.x; M.at(0, 1) = Y.x; M.at(0, 2) = Z.x; M.at(0, 3) = o.x;
         M.at(1, 0) = right.y; M.at(1, 1) = Y.y; M.at(1, 2) = Z.y; M.at(1, 3) = o.y;
         M.at(2, 0) = right.z; M.at(2, 1) = Y.z; M.at(2, 2) = Z.z; M.at(2, 3) = o.z;
-        DrawItem* gun = add(MESH_SIDEARM, PASS_OPAQUE, M);
+        DrawItem* gun = add(g.weapon == 1 ? MESH_TASER : MESH_SIDEARM, PASS_OPAQUE, M);
+        // Taser probes: two wires from the muzzle to where they landed
+        if (g.weapon == 1 && g.taserWire > 0.0f) {
+            Vec3 muzzle = M.transformPoint(Vec3(0.0f, 0.015f, -0.2f));
+            for (int k = 0; k < 2; ++k) {
+                Vec3 hit(g.taserAt.x + (k ? 0.08f : -0.06f), k ? 1.05f : 1.3f, g.taserAt.z);
+                Vec3 d = hit - muzzle;
+                float len = d.len();
+                if (len < 0.1f) continue;
+                Vec3 Zw = d * (-1.0f / len), Xw = Zw.cross(Vec3(0, 1, 0)).normalized(), Yw = Zw.cross(Xw);
+                Mat4 W;
+                W.at(0, 0) = Xw.x * 0.004f; W.at(0, 1) = Yw.x * 0.004f; W.at(0, 2) = Zw.x * len; W.at(0, 3) = muzzle.x;
+                W.at(1, 0) = Xw.y * 0.004f; W.at(1, 1) = Yw.y * 0.004f; W.at(1, 2) = Zw.y * len; W.at(1, 3) = muzzle.y;
+                W.at(2, 0) = Xw.z * 0.004f; W.at(2, 1) = Yw.z * 0.004f; W.at(2, 2) = Zw.z * len; W.at(2, 3) = muzzle.z;
+                DrawItem* wi = add(MESH_WIRE, PASS_BLEND, W);
+                if (wi) { wi->tint[0] = wi->tint[1] = wi->tint[2] = 0.9f; wi->tint[3] = minf(1.0f, g.taserWire * 2.0f) * 0.8f; }
+            }
+        }
         if (gun) {
             const Ped& me = g.peds[g.playerPed];
             gun->flash[0] = me.skin[0] / 255.0f; gun->flash[1] = me.skin[1] / 255.0f; gun->flash[2] = me.skin[2] / 255.0f;
@@ -301,6 +321,15 @@ void Scene::addVehicles(const Game& g) {
         if (heads) it->flash[2] = heads == 2 ? 0.0f : it->flash[2] * 0.5f;
         if (tails) it->flash[3] = tails == 2 ? 0.02f : it->flash[3] * 0.5f;
         if (car.health <= 0.0f) { it->flash[2] = 0.0f; it->flash[3] = 0.02f; }
+        if (car.model == MODEL_TOW) {
+            // The flatbed: slides back and tips into a ramp (hinged at its back edge) while it loads
+            float tilt = (v == g.towTruck) ? g.towTilt : 0.0f;
+            float e = tilt * tilt * (3.0f - 2.0f * tilt);
+            Vec3 hinge(0.0f, 0.95f, 3.7f);
+            Mat4 bm = body * Mat4::translation(Vec3(0.0f, -0.55f * e, 1.4f * e)) * Mat4::translation(hinge) * Mat4::rotationX(0.17f * e) * Mat4::translation(hinge * -1.0f);
+            DrawItem* bed = add(MESH_TOW_BED, PASS_OPAQUE, bm);
+            if (bed) { memcpy(bed->tint, it->tint, sizeof(float) * 4); memcpy(bed->flash, it->flash, sizeof(float) * 4); }
+        }
 
         const CarShape& cs = carShape(car.model);
         for (int w = 0; w < 4; ++w) {
@@ -1257,6 +1286,13 @@ void Scene::drawGps(const Game& g, float w, float h) {
     // Precinct
     Vec2 pc = wd.precinctDropoff();
     rect(GX(pc.x) - 5, GY(pc.z) - 5, 10, 10, RGBA(40, 90, 220));
+    // The impound yard: a yellow square with a T
+    if (wd.yard.valid) {
+        float ex = GX((wd.yard.gate0 + wd.yard.gate1) * 0.5f), ey = GY(wd.yard.z0 + 4.0f);
+        rect(ex - 6, ey - 6, 12, 12, RGBA(30, 30, 32));
+        rect(ex - 5, ey - 5, 10, 10, RGBA(232, 178, 28));
+        text(ex - textWidth("T", 0.3f) * 0.5f, ey - 6.5f, "T", 0.3f, RGBA(20, 20, 22));
+    }
     // Hudson General: a white square with a red H
     if (wd.hospitalBuilding >= 0) {
         Vec2 hd = wd.hospitalDoor;
@@ -1448,6 +1484,13 @@ void Scene::drawOverlay(const Game& g) {
         if (g.pistolDraw > 0.8f) {
             // Sights up: a small open reticle, red over a person you're covering
             uint32_t c = g.coverTarget >= 0 ? RGBA(255, 70, 60, 220) : RGBA(255, 255, 255, 170);
+            if (g.weapon == 1) {   // taser: yellow, red only when the target is within reach
+                bool inReach = g.coverTarget >= 0 && (g.peds[g.coverTarget].pos - g.peds[g.playerPed].pos).len() <= Game::TASER_RANGE;
+                c = inReach ? RGBA(255, 70, 60, 230) : RGBA(250, 210, 40, 200);
+                char tb[16];
+                snprintf(tb, sizeof(tb), "%d", g.taserCartridges);
+                text(HUD_W * 0.5f + 16, HUD_H * 0.5f + 8, tb, 0.4f, RGBA(250, 210, 40, 220));
+            }
             float cx = HUD_W * 0.5f, cy = HUD_H * 0.5f;
             rect(cx - 12, cy - 1, 7, 2, c); rect(cx + 5, cy - 1, 7, 2, c);
             rect(cx - 1, cy - 12, 2, 7, c); rect(cx - 1, cy + 5, 2, 7, c);

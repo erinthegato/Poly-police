@@ -271,10 +271,11 @@ struct GameEvents {
     int gunshots;        // shots fired this frame
     Vec2 gunshotPos;
     int officerHits;     // the officer was hurt this frame
+    int tasers;          // a taser fired this frame
     int voiceLines[4];   // voiced lines this frame (Voices.h) and where they were spoken
     Vec2 voicePos[4];
     int voiceCount;
-    void clear() { voiceCount = 0; gunshots = officerHits = 0; gunshotPos = Vec2(0, 0); radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
+    void clear() { voiceCount = 0; gunshots = officerHits = tasers = 0; gunshotPos = Vec2(0, 0); radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
 
 // ---------------------------------------------------------------- weather
@@ -374,6 +375,12 @@ public:
     float pistolDraw;     // 0 holstered .. 1 up and aimed (animation)
     int coverTarget;      // the person in your sights (-1)
     float orderCooldown;
+    int weapon;           // 0 the pistol, 1 the taser (D-pad right on foot switches)
+    int taserCartridges;  // shots left (2; the locker refills them)
+    float taserWire;      // > 0: the probes' wires are out (seconds left to show them)
+    Vec2 taserAt;         // where the probes landed
+    static const int TASER_SHOTS = 2;
+    static constexpr float TASER_RANGE = 7.5f;
     int aimedTarget() const;   // a suspect near the middle of the view within 20 m, or -1
     void updateSidearm(float dt);
     // Dispatch reminds you about seized evidence you walked out of the precinct with
@@ -391,10 +398,20 @@ public:
     // ---- Tow trucks: a flatbed comes for a wreck, loads it and drives it away
     int towTruck, towWreck, towStage;   // stage 0 none, 1 en route, 2 loading, 3 leaving
     float towTimer;
+    float towTilt;                      // 0 flat .. 1 the flatbed is a ramp (rendering)
     Vec2 towFrom; float towFromHeading;
     bool requestTow(int wreck);         // false: nothing free / already busy
     int towableNear(const Vec2& p) const;   // a wreck within 45 m worth towing, or -1
     void manageTow(float dt);
+    // The impound yard keeps the last cars that were towed; they're parked there when you visit
+    struct Towed { int model; uint8_t color[3]; char plate[8]; float dent[4]; bool wreck; };
+    static const int TOWED_LOG = 4;
+    Towed towed[TOWED_LOG];
+    int towedCount;
+    int yardCar[8];
+    int yardClerk;
+    void manageYard(float dt);
+    bool isYardCar(int v) const { for (int k = 0; k < 8; ++k) if (yardCar[k] == v) return true; return false; }
     int spareUnit;               // a spare cruiser on its way after yours was wrecked (-1: none)
     int spareCar;                // the spare, parked and waiting for you (-1: none)
     // ---- Partner officer: rides along, covers stops, chases runners, talks
@@ -450,6 +467,10 @@ public:
     float doorOpen[World::MAX_INTERIORS];   // 0 closed .. 1 swung open
     int staffPed[World::MAX_INTERIORS][3];  // people spawned in each room (-1 = none)
     int jailPed[World::CELLS];              // prisoner in each holding cell (-1 = empty)
+    int erPatient;                          // a hurt person on a bed in Hudson General's ER (-1)
+    int erStory;
+    float erPatientTimer;
+    void manageHospital(float dt);
     int nightDrunk;                         // late at night a drunk sleeps it off in cell B (-1 = none)
     float drunkTalk;                        // cooldown between his mumbles
     float cellDoor[World::CELLS];           // 0 shut .. 1 swung open

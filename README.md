@@ -84,7 +84,7 @@ if you don't have it, extract it once with ShaRKF00D.
 |---|---|---|
 | Left stick | Steer | Move |
 | Right stick | Look around the cabin | Look |
-| R2 / L2 | Gas / brake (hold L2 when stopped = reverse) | R2 sprint, L2 draw and aim your sidearm |
+| R2 / L2 | Gas / brake (hold L2 when stopped = reverse) | R2 sprint (taser: fire), L2 draw and aim; D-pad ► pistol / taser |
 | Square | Handbrake | Tackle a fleeing suspect · hold to handcuff |
 | Circle | Emergency lights | Back (menus) |
 | L3 | Siren: off → wail → yelp | |
@@ -158,21 +158,32 @@ More of the station house:
   drives a fresh cruiser to you, parks it and walks off. Get in and it's your car.
 - **Tow trucks**: a yellow Hudson Towing flatbed comes for your old wreck after a spare, or for
   any car that can't drive when you pick **Request a tow truck** on the radio. It pulls up, winches
-  the wreck onto its bed and drives off with it.
+  the wreck onto its bed (the flatbed tips into a ramp) and drives off with it. Towed cars end up
+  at the **Hudson Towing impound yard** in Northport (yellow **T** on the GPS): a fenced lot full of
+  impounded cars, with your wrecks in the first row; the clerk at the trailer reads you the log.
 - **Your sidearm**: on foot, hold **L2** to draw and aim (you walk slowly, no sprinting). Put
   the sights on an armed suspect and press **Cross** to order "Police! Drop the weapon!", or on a
   runner "Show me your hands!". They may comply (hands up, the gun on the ground counts as
   evidence), keep running, or fire and bolt; it works better from behind cover. Pointing it at a
   bystander just gets you a "holster it". Release L2 to holster.
+- **Taser**: **D-pad right** on foot switches between the pistol and the taser. Aim with L2 and
+  fire with **R2**: it reaches 7.5 m and drops a runner, a gunman or someone who squares up long
+  enough to cuff them. Two cartridges; fresh ones are in your locker. Tasing someone who wasn't a
+  threat is an unjustified use of force (-30).
 - **Officer health**: on foot you have two bars at the lower right, **HP** (green) and the
   **VEST** (blue); they fade away when you're unhurt with a full vest. Armed suspects shoot back while they run (and a cornered gunman may fire and
   bolt); the vest stops most chest hits until it's spent. Cornered hostile suspects may throw
   punches (tackle them, Square), cars knock you down, and hard crashes hurt from the driver's
   seat. A car between you and the shooter is cover. HP creeps back to half on its own; the rest
   needs the first aid kit in your locker.
-- **Officer down**: at zero HP dispatch calls a 10-13, you lose 50 points and wake up outside
-  **Hudson General Hospital** (the red **H** on the GPS) with your cruiser at the curb, sore and
+- **Officer down**: at zero HP dispatch calls a 10-13, you lose 50 points and wake up in
+  **Hudson General Hospital**'s ER (the red **H** on the GPS) with your cruiser at the curb, sore and
   without a vest.
+- **Hudson General's ER** is a real room: waiting chairs, the triage nurse at her station, the ER
+  doctor, and three curtained bays. A hurt person sits on one of the beds (a shooting, a mugging, a
+  crash): take their statement (Cross, +10). Some of them know who did it, which opens a case.
+- Officers on duty (your partner, the precinct staff, patrol units) wear outer vest carriers with
+  a POLICE placard.
 
 ## How a traffic stop works
 
@@ -284,9 +295,7 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 ### Voiced radio (optional)
 
 Dispatch, Air 3, K-9, your partners, suspects, the desk sergeant, Lt. Moran and the judge
-speak their lines. The lines that are recorded ship in `pkgfiles/USRDIR/voices.bin`; the new
-desk sergeant, lieutenant, judge and second dispatcher lines (`desk.mp3`, `lieutenant.mp3`,
-`judge.mp3`, `dispatch2.mp3`) show as subtitles until their takes are added. `make_voices.py` evens out the loudness of every line so shouts don't drown the radio. The game looks for
+speak their lines. All 74 lines are recorded and ship in `pkgfiles/USRDIR/voices.bin`. `make_voices.py` evens out the loudness of every line so shouts don't drown the radio. The game looks for
 `voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
@@ -368,3 +377,5 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Car damage (dents, tires, lights, glass, fire), officer health with a separate vest bar, spare cars
 - [x] Sergeant orders (backup, hand off calls, perimeters), the precinct at night
 - [x] Tow trucks, the sidearm (cover and order), Hudson General Hospital
+- [x] Taser, the ER inside the hospital, the impound yard, vests on officers; desk sergeant, Lt. Moran,
+      judge and second dispatcher voiced

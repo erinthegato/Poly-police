@@ -762,6 +762,57 @@ static void bench(RoomBuilder& R, const Prop& p) {
     }
 }
 
+// ER bay: a hospital bed (head to the back wall) with rails, a monitor on a pole, and a curtain on a
+// ceiling track down both sides (pleated: alternating light and shade), pulled back at the front.
+static void erBay(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    float cu = (p.u0 + p.u1) * 0.5f;
+    float bu0 = cu - 0.5f, bu1 = cu + 0.5f, bd0 = p.d1 - 2.25f, bd1 = p.d1 - 0.15f;
+    b.color(185, 188, 194, MAT_CHROME);   // frame and legs on casters
+    R.box(bu0, bu1, bd0, bd1, 0.42f, 0.5f);
+    for (int k = 0; k < 4; ++k) {
+        float u = (k & 1) ? bu1 - 0.05f : bu0, d = (k & 2) ? bd1 - 0.05f : bd0;
+        R.box(u, u + 0.05f, d, d + 0.05f, 0.05f, 0.42f);
+    }
+    b.color(235, 236, 238, MAT_INDOOR);   // mattress and sheet
+    R.box(bu0 + 0.03f, bu1 - 0.03f, bd0 + 0.03f, bd1 - 0.03f, 0.5f, 0.64f);
+    b.color(150, 185, 215, MAT_INDOOR);   // blanket over the lower half
+    R.box(bu0 + 0.02f, bu1 - 0.02f, bd0 + 0.02f, bd0 + 1.15f, 0.64f, 0.67f);
+    b.color(250, 250, 250, MAT_INDOOR);   // pillow
+    R.box(cu - 0.32f, cu + 0.32f, bd1 - 0.5f, bd1 - 0.12f, 0.64f, 0.74f);
+    b.color(170, 172, 178, MAT_CHROME);   // side rails and the raised head
+    for (int sd = 0; sd < 2; ++sd) {
+        float u = sd ? bu1 - 0.02f : bu0 - 0.01f;
+        R.box(u, u + 0.03f, bd0 + 0.5f, bd1 - 0.5f, 0.7f, 0.74f);
+    }
+    R.box(bu0, bu1, bd1 - 0.06f, bd1, 0.5f, 1.05f);
+    // Monitor on a pole by the head, glowing green trace
+    float mu = bu1 + 0.35f;
+    b.color(60, 62, 66, MAT_CHROME);
+    R.box(mu - 0.02f, mu + 0.02f, bd1 - 0.3f, bd1 - 0.26f, 0.0f, 1.65f);
+    b.color(28, 28, 30, MAT_INDOOR);
+    R.box(mu - 0.18f, mu + 0.18f, bd1 - 0.34f, bd1 - 0.2f, 1.45f, 1.75f);
+    b.color(80, 230, 120, MAT_GLOW);
+    R.box(mu - 0.15f, mu + 0.15f, bd1 - 0.345f, bd1 - 0.34f, 1.52f, 1.68f, false);
+    // Curtain track and the pleated curtains down both sides (open at the front)
+    float top = p.h, cz0 = p.d0 + 0.6f;
+    b.color(200, 202, 206, MAT_CHROME);
+    R.box(p.u0, p.u0 + 0.04f, cz0, p.d1, top - 0.04f, top);
+    R.box(p.u1 - 0.04f, p.u1, cz0, p.d1, top - 0.04f, top);
+    R.box(p.u0, p.u1, cz0, cz0 + 0.04f, top - 0.04f, top);
+    for (int sd = 0; sd < 2; ++sd) {
+        float u = sd ? p.u1 - 0.03f : p.u0 + 0.01f;
+        int k = 0;
+        for (float d = cz0; d < p.d1 - 0.05f; d += 0.18f, ++k) {
+            if (k % 2) b.color(150, 200, 185, MAT_INDOOR); else b.color(175, 220, 205, MAT_INDOOR);
+            R.box(u + (k % 2 ? 0.0f : 0.02f), u + (k % 2 ? 0.02f : 0.04f), d, minf(d + 0.18f, p.d1), 0.35f, top - 0.06f);
+        }
+    }
+    // The front curtain bunched up against one side
+    b.color(160, 210, 195, MAT_INDOOR);
+    R.box(p.u0 + 0.02f, p.u0 + 0.35f, cz0 + 0.02f, cz0 + 0.12f, 0.35f, top - 0.06f);
+}
+
 static void planter(RoomBuilder& R, const Prop& p) {
     MeshBuilder& b = R.b;
     b.color(60, 58, 56, MAT_INDOOR);
@@ -835,6 +886,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     // Floor, ceiling, walls
     if (r.type == INT_DELI || r.type == INT_DINER || r.type == INT_PIZZA) b.color(235, 232, 225, MAT_INDOOR_TILE);
     else if (precinct || r.type == INT_COURT) b.color(150, 110, 75, MAT_INDOOR_WOOD);
+    else if (r.type == INT_HOSPITAL) b.color(214, 216, 210, MAT_INDOOR);   // speckled vinyl
     else b.color(205, 200, 190, MAT_INDOOR);   // polished stone
     R.panel(R.P(0, 0, 0), R.P(W, 0, 0), R.P(W, D, 0), R.P(0, D, 0), R.P(W * 0.5f, D * 0.5f, 1.0f));
     b.color(225, 225, 220, MAT_INDOOR);
@@ -845,6 +897,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
     if (lobby) { wr = 185; wg = 175; wb = 160; }
     if (precinct) { wr = 190; wg = 196; wb = 184; }
     if (r.type == INT_COURT) { wr = 214; wg = 206; wb = 186; }
+    if (r.type == INT_HOSPITAL) { wr = 205; wg = 222; wb = 214; }   // pale institutional green
     b.color(wr, wg, wb, MAT_INDOOR);
     R.wallU(0.0f, 0.0f, D, 0.0f, H);
     R.wallU(W, 0.0f, D, 0.0f, H);
@@ -915,6 +968,16 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             R.wallU(0.006f, 0.0f, D, 1.3f + k * 0.08f, 1.38f + k * 0.08f);
         }
     }
+    if (r.type == INT_HOSPITAL) {
+        // Corner guards, a blue stripe at hand height, EMERGENCY over the bays and a red line on the floor
+        b.color(60, 110, 170, MAT_INDOOR);
+        R.wallU(0.006f, 0.0f, D, 0.95f, 1.05f);
+        R.wallU(W - 0.006f, 0.0f, D, 0.95f, 1.05f);
+        b.color(200, 30, 36, MAT_INDOOR);
+        R.box(W * 0.5f - 0.06f, W * 0.5f + 0.06f, 0.4f, D - 3.6f, 0.0f, 0.004f, true);
+        b.color(30, 70, 140, MAT_INDOOR);
+        R.text(W * 0.5f, D - 0.01f, 2.75f, r.inward * -1.0f, 0.22f, "EMERGENCY - TREATMENT", true);
+    }
     if (r.type == INT_DINER) {
         b.color(190, 192, 198, MAT_CHROME);   // chrome trim band around the room
         R.box(0.0f, 0.035f, 0.0f, D, 1.05f, 1.1f, true);
@@ -962,6 +1025,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_COUNSEL: counselTable(R, p); break;
             case PROP_BAR: barRail(R, p); break;
             case PROP_PEW: pew(R, p); break;
+            case PROP_BED: erBay(R, p); break;
             default: break;
         }
     }

@@ -472,11 +472,20 @@ static void buildEffects(MeshLibrary& lib) {
         b.sphere(Vec3(0, 0, 0), 1.0f, 10, 6, 1.0f);
         b.finish();
     }
-    {   // First-person sidearm: a two-handed grip on a black polymer pistol, uniform sleeves
-        MeshBuilder b(&lib.edit(MESH_SIDEARM));
-        // Pistol: slide, frame, grip, trigger guard, sights
+    for (int taser = 0; taser < 2; ++taser) {   // First person: a two-handed grip on the pistol / the taser, uniform sleeves
+        MeshBuilder b(&lib.edit(taser ? MESH_TASER : MESH_SIDEARM));
+        // Pistol: slide, frame, grip, trigger guard, sights. Taser: a bright yellow body with a black
+        // cartridge on the front and a yellow-and-black grip.
+        if (taser) {
+            b.color(245, 200, 20);
+            b.box(Vec3(-0.016f, -0.004f, -0.15f), Vec3(0.016f, 0.036f, 0.0f));
+            b.color(20, 20, 22);
+            b.box(Vec3(-0.018f, -0.01f, -0.20f), Vec3(0.018f, 0.04f, -0.15f));
+            b.color(60, 200, 80, MAT_GLOW);   // the "ready" LED
+            b.box(Vec3(-0.004f, 0.036f, -0.02f), Vec3(0.004f, 0.039f, -0.012f), false);
+        }
         b.color(22, 22, 24, MAT_CHROME);
-        b.box(Vec3(-0.0135f, 0.0f, -0.19f), Vec3(0.0135f, 0.032f, 0.0f));
+        if (!taser) b.box(Vec3(-0.0135f, 0.0f, -0.19f), Vec3(0.0135f, 0.032f, 0.0f));
         b.color(14, 14, 15);
         for (float z = -0.03f; z < 0.0f; z += 0.008f) b.box(Vec3(-0.0137f, 0.006f, z), Vec3(0.0137f, 0.028f, z + 0.003f), false);   // serrations
         b.box(Vec3(-0.012f, -0.018f, -0.17f), Vec3(0.012f, 0.0f, 0.0f));
@@ -486,12 +495,24 @@ static void buildEffects(MeshLibrary& lib) {
         b.box(Vec3(-0.003f, 0.032f, -0.185f), Vec3(0.003f, 0.039f, -0.178f));
         b.box(Vec3(-0.009f, 0.032f, -0.012f), Vec3(-0.004f, 0.039f, -0.004f));
         b.box(Vec3(0.004f, 0.032f, -0.012f), Vec3(0.009f, 0.039f, -0.004f));
-        // Hands: the right wraps the grip, the left cups it from below and the side (skin = per-item color)
+        // Hands (skin = per-item color): the right palm wraps the grip with three fingers around the
+        // front strap and the index finger straight along the frame; the left cups it, thumb forward
         b.color(255, 255, 255, MAT_SKIN);
-        b.roundedBox(Vec3(-0.002f, -0.11f, -0.035f), Vec3(0.036f, -0.012f, 0.03f), 0.7f, 8);
-        b.roundedBox(Vec3(-0.012f, -0.03f, -0.075f), Vec3(0.03f, -0.012f, -0.04f), 0.6f, 6);   // trigger finger along the frame
-        b.roundedBox(Vec3(-0.044f, -0.115f, -0.045f), Vec3(-0.008f, -0.03f, 0.025f), 0.7f, 8);
-        b.roundedBox(Vec3(-0.035f, -0.02f, -0.02f), Vec3(-0.012f, 0.005f, 0.01f), 0.6f, 6);   // left thumb
+        int h0 = b.mark();
+        b.sphere(Vec3(0.022f, -0.068f, -0.002f), 0.03f, 10, 8, 1.6f);                       // right palm
+        for (int f = 0; f < 3; ++f) {
+            float y = -0.042f - f * 0.024f;
+            b.beam(Vec3(0.03f, y, -0.03f), Vec3(-0.014f, y - 0.003f, -0.04f), 0.019f);      // fingers across the front strap
+        }
+        b.beam(Vec3(0.022f, -0.022f, -0.02f), Vec3(0.017f, -0.024f, -0.08f), 0.016f);        // index finger along the frame
+        b.beam(Vec3(0.012f, -0.02f, 0.012f), Vec3(-0.004f, 0.006f, -0.03f), 0.018f);        // thumb over the top
+        b.sphere(Vec3(-0.028f, -0.075f, -0.012f), 0.03f, 10, 8, 1.4f);                      // left palm
+        for (int f = 0; f < 3; ++f) {
+            float y = -0.052f - f * 0.022f;
+            b.beam(Vec3(-0.04f, y, -0.035f), Vec3(0.022f, y + 0.002f, -0.045f), 0.018f);    // fingers over the right hand
+        }
+        b.beam(Vec3(-0.03f, -0.04f, 0.0f), Vec3(-0.018f, -0.012f, -0.055f), 0.018f);        // left thumb forward
+        b.smoothFrom(h0, 70.0f);
         // Forearms in navy uniform sleeves, back toward the elbows
         b.color(28, 32, 56);
         b.beam(Vec3(0.03f, -0.08f, 0.06f), Vec3(0.13f, -0.26f, 0.38f), 0.06f);
@@ -499,6 +520,12 @@ static void buildEffects(MeshLibrary& lib) {
         b.color(20, 22, 40);
         b.beam(Vec3(0.025f, -0.075f, 0.05f), Vec3(0.034f, -0.088f, 0.075f), 0.066f);   // cuffs
         b.beam(Vec3(-0.03f, -0.085f, 0.045f), Vec3(-0.042f, -0.098f, 0.07f), 0.066f);
+        b.finish();
+    }
+    {
+        MeshBuilder b(&lib.edit(MESH_WIRE));
+        b.color(225, 225, 230, MAT_GLOW);
+        b.box(Vec3(-0.5f, -0.5f, -1.0f), Vec3(0.5f, 0.5f, 0.0f), true, true);
         b.finish();
     }
     {   // Cracked windshield: a spider web from an impact point low on the passenger side
@@ -2163,6 +2190,107 @@ static void buildPrecinctLot(MeshBuilder& b, const World& w) {
            Vec3(c.x + 2.6f, y + 0.004f, c.z + 2.85f), Vec3(c.x - 2.6f, y + 0.004f, c.z + 2.85f));
 }
 
+// Chain-link fence along a run of sides (posts every 2.5 m, rails, wires)
+static void chainFence(MeshBuilder& b, const Vec2* a, const Vec2* c, int n, float y, float H) {
+    for (int k = 0; k < n; ++k) {
+        Vec2 dir = (c[k] - a[k]).normalized();
+        float len = (c[k] - a[k]).len();
+        b.color(120, 124, 126, MAT_CHROME);
+        int posts = (int)(len / 2.5f) + 1;
+        for (int i = 0; i <= posts; ++i) {
+            Vec2 p = a[k] + dir * minf(len, i * 2.5f);
+            b.cylinder(Vec3(p.x, y, p.z), 0.04f, H, 6);
+        }
+        b.beam(Vec3(a[k].x, y + H - 0.05f, a[k].z), Vec3(c[k].x, y + H - 0.05f, c[k].z), 0.045f);
+        b.beam(Vec3(a[k].x, y + 0.08f, a[k].z), Vec3(c[k].x, y + 0.08f, c[k].z), 0.03f);
+        b.color(105, 110, 112);
+        for (float t = 0.12f; t < len; t += 0.16f) {
+            Vec2 p = a[k] + dir * t;
+            b.beam(Vec3(p.x, y + 0.08f, p.z), Vec3(p.x, y + H - 0.05f, p.z), 0.008f);
+        }
+        for (float h = 0.4f; h < H - 0.1f; h += 0.35f) b.beam(Vec3(a[k].x, y + h, a[k].z), Vec3(c[k].x, y + h, c[k].z), 0.008f);
+        // Razor wire coil on top
+        b.color(150, 152, 156, MAT_CHROME);
+        for (float t = 0.0f; t < len; t += 0.3f) {
+            Vec2 p = a[k] + dir * t;
+            b.beam(Vec3(p.x, y + H + 0.05f, p.z), Vec3(p.x + dir.x * 0.3f, y + H + 0.25f, p.z + dir.z * 0.3f), 0.01f);
+        }
+    }
+}
+
+// Hudson Towing's impound yard in Northport: asphalt, a fence with razor wire, the gate on the street,
+// an office trailer with a lit window, floodlights, parking stripes, and the yard's sign.
+static void buildTowYard(MeshBuilder& b, const World& w) {
+    const World::Yard& Y = w.yard;
+    const float y = 0.155f, H = 2.6f;
+    b.color(62, 62, 66, MAT_ASPHALT);
+    b.quad(Vec3(Y.x0, y, Y.z1), Vec3(Y.x1, y, Y.z1), Vec3(Y.x1, y, Y.z0), Vec3(Y.x0, y, Y.z0));
+    b.color(220, 216, 200);
+    for (int r = 0; r < 2; ++r)
+        for (int k = 0; k <= 4; ++k) {
+            float x = Y.slot[0].x - 2.75f + k * 5.5f;
+            float z0 = r == 0 ? Y.z0 + 3.0f : Y.z1 - 8.0f, z1 = z0 + 5.0f;
+            b.quad(Vec3(x - 0.06f, y + 0.004f, z1), Vec3(x + 0.06f, y + 0.004f, z1), Vec3(x + 0.06f, y + 0.004f, z0), Vec3(x - 0.06f, y + 0.004f, z0));
+        }
+    // Driveway across the sidewalk with a ramped apron at the curb
+    {
+        float edge = Y.z0 - World::SIDEWALK;
+        float a0 = Y.gate0 - 0.6f, a1 = Y.gate1 + 0.6f;
+        b.color(168, 166, 160, MAT_SIDEWALK);
+        b.quad(Vec3(a0, 0.157f, Y.z0), Vec3(a1, 0.157f, Y.z0), Vec3(a1, 0.157f, edge), Vec3(a0, 0.157f, edge));
+        b.quad(Vec3(a0, 0.157f, edge), Vec3(a1, 0.157f, edge), Vec3(a1, 0.006f, edge - 0.9f), Vec3(a0, 0.006f, edge - 0.9f));
+    }
+    Vec2 A[5] = {Vec2(Y.x0, Y.z0), Vec2(Y.gate1, Y.z0), Vec2(Y.x1, Y.z0), Vec2(Y.x1, Y.z1), Vec2(Y.x0, Y.z1)};
+    Vec2 C[5] = {Vec2(Y.gate0, Y.z0), Vec2(Y.x1, Y.z0), Vec2(Y.x1, Y.z1), Vec2(Y.x0, Y.z1), Vec2(Y.x0, Y.z0)};
+    chainFence(b, A, C, 5, y, H);
+    // The gate rolled open along the inside of the fence
+    b.color(110, 114, 116, MAT_CHROME);
+    b.box(Vec3(Y.gate1 + 0.2f, y, Y.z0 + 0.15f), Vec3(Y.gate1 + 8.0f, y + 0.08f, Y.z0 + 0.25f));
+    for (float x = Y.gate1 + 0.3f; x < Y.gate1 + 8.0f; x += 0.5f) b.box(Vec3(x, y, Y.z0 + 0.16f), Vec3(x + 0.04f, y + H, Y.z0 + 0.24f));
+    // Sign over the gate on two posts, facing the street
+    b.color(60, 62, 66, MAT_CHROME);
+    b.cylinder(Vec3(Y.gate0 - 0.3f, y, Y.z0 - 0.1f), 0.08f, 4.4f, 8);
+    b.cylinder(Vec3(Y.gate1 + 0.3f, y, Y.z0 - 0.1f), 0.08f, 4.4f, 8);
+    b.color(232, 178, 28);
+    b.box(Vec3(Y.gate0 - 0.6f, y + 3.4f, Y.z0 - 0.16f), Vec3(Y.gate1 + 0.6f, y + 4.5f, Y.z0 - 0.04f));
+    b.color(20, 20, 22);
+    {
+        const char* t1 = "HUDSON TOWING";
+        float tw = signTextWidth(t1, 0.38f);
+        signText(b, Vec3((Y.gate0 + Y.gate1) * 0.5f + tw * 0.5f, y + 4.0f, Y.z0 - 0.17f), Vec3(-1, 0, 0), 0.38f, t1);
+        const char* t2 = "HCPD IMPOUND - NO ENTRY";
+        tw = signTextWidth(t2, 0.22f);
+        signText(b, Vec3((Y.gate0 + Y.gate1) * 0.5f + tw * 0.5f, y + 3.55f, Y.z0 - 0.17f), Vec3(-1, 0, 0), 0.22f, t2);
+    }
+    // Office trailer on blocks: siding, a door with steps, a lit window, a window AC unit
+    {
+        float x0 = Y.x0 + 1.5f, x1 = Y.x0 + 7.5f, z0 = Y.z1 - 7.0f, z1 = Y.z1 - 1.0f, yb = y + 0.45f, yt = y + 3.0f;
+        b.color(70, 70, 72);
+        for (int k = 0; k < 4; ++k) b.box(Vec3(k & 1 ? x1 - 0.5f : x0, y, k & 2 ? z1 - 0.5f : z0), Vec3(k & 1 ? x1 : x0 + 0.5f, yb, k & 2 ? z1 : z0 + 0.5f));
+        b.color(215, 212, 200);
+        b.box(Vec3(x0, yb, z0), Vec3(x1, yt, z1), true, true);
+        b.color(150, 148, 140);
+        for (float yy = yb + 0.2f; yy < yt; yy += 0.25f) b.box(Vec3(x0 - 0.01f, yy, z0 - 0.01f), Vec3(x1 + 0.01f, yy + 0.02f, z0), false);   // siding lines
+        b.color(120, 60, 40);
+        b.box(Vec3(Y.office.x - 0.45f, yb, z0 - 0.02f), Vec3(Y.office.x + 0.45f, yb + 2.05f, z0), false);   // door
+        b.color(110, 112, 116, MAT_CHROME);
+        for (int k = 0; k < 3; ++k) b.box(Vec3(Y.office.x - 0.6f, y + k * 0.15f, z0 - 1.0f + k * 0.3f), Vec3(Y.office.x + 0.6f, y + (k + 1) * 0.15f, z0));
+        b.color(255, 232, 180, MAT_GLOW);
+        b.box(Vec3(x0 + 0.6f, yb + 1.0f, z0 - 0.02f), Vec3(x0 + 2.0f, yb + 1.9f, z0), false);
+        b.color(200, 200, 196);
+        b.box(Vec3(x1 - 1.6f, yb + 1.3f, z0 - 0.4f), Vec3(x1 - 0.8f, yb + 1.8f, z0));
+    }
+    // Floodlights on poles at the corners
+    for (int k = 0; k < 2; ++k) {
+        Vec3 base(k ? Y.x1 - 0.5f : Y.x0 + 0.5f, y, (Y.z0 + Y.z1) * 0.5f);
+        b.color(90, 92, 96, MAT_CHROME);
+        b.cylinder(base, 0.08f, 7.5f, 6);
+        b.box(base + Vec3(-0.35f, 7.3f, -0.35f), base + Vec3(0.35f, 7.6f, 0.35f));
+        b.color(255, 240, 200, MAT_GLOW);
+        b.quad(base + Vec3(-0.3f, 7.29f, 0.3f), base + Vec3(0.3f, 7.29f, 0.3f), base + Vec3(0.3f, 7.29f, -0.3f), base + Vec3(-0.3f, 7.29f, -0.3f));
+    }
+}
+
 static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
     int c = s * World::AVENUES + a;
     buildChunkGround(b, world, a, s);
@@ -2170,6 +2298,8 @@ static void buildChunkDetail(MeshBuilder& b, const World& world, int a, int s) {
         if (chunkIndexFor(world, Vec2(world.stations[st].x, world.stations[st].z0 + 4.0f)) == c) buildStation(b, world, st);
     if (world.lot.valid && inChunk(world, Vec2((world.lot.x0 + world.lot.x1) * 0.5f, (world.lot.z0 + world.lot.z1) * 0.5f), c))
         buildPrecinctLot(b, world);
+    if (world.yard.valid && inChunk(world, Vec2((world.yard.x0 + world.yard.x1) * 0.5f, (world.yard.z0 + world.yard.z1) * 0.5f), c))
+        buildTowYard(b, world);
     buildParkPiece(b, world, a, s, false);
     buildWaterfront(b, world, a, s, false);
     buildBridge(b, world, a, s, false, 1);
@@ -2509,6 +2639,7 @@ void MeshLibrary::alloc(int id, int maxVerts, int maxIndices) {
 void MeshLibrary::build(const World& world) {
     for (int id = 0; id < MESH_FIXED_COUNT; ++id) alloc(id, 8000, 12000);
     for (int model = 0; model < MODEL_COUNT; ++model) buildCarModel(&meshes[MESH_CAR_POLICE + model], model);
+    buildTowBed(&meshes[MESH_TOW_BED]);
     buildAlloyWheel(&meshes[MESH_WHEEL]);
     buildSteelWheel(&meshes[MESH_WHEEL_STEEL]);
     buildPeople(*this);

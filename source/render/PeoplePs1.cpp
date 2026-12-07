@@ -161,6 +161,15 @@ void torso(MeshBuilder& b, int part) {
         block(b, Vec3(waist - 0.01f, -0.08f, -0.04f), Vec3(waist + 0.05f, 0.04f, 0.06f));      // holster
         b.color(200, 200, 205);
         decal(b, 0.05f, 0.11f, 0.42f, 0.435f, fz);              // name plate
+        // Outer vest carrier: black front and back panels, POLICE placard, the badge on the front
+        b.color(24, 26, 32);
+        block(b, Vec3(-0.17f, 0.10f, fz - 0.03f), Vec3(0.17f, 0.47f, fz + 0.01f));
+        block(b, Vec3(-0.17f, 0.10f, 0.10f + pad), Vec3(0.17f, 0.47f, 0.14f + pad));
+        for (int sd = -1; sd <= 1; sd += 2) block(b, Vec3(sd * 0.12f - 0.025f, 0.46f, fz - 0.02f), Vec3(sd * 0.12f + 0.025f, 0.58f, 0.13f + pad));
+        b.color(235, 235, 232);
+        decal(b, -0.09f, 0.09f, 0.26f, 0.31f, fz - 0.032f);     // POLICE placard
+        b.color(225, 190, 90);
+        decal(b, -0.13f, -0.085f, 0.38f, 0.44f, fz - 0.033f);   // badge
     } else if (part == PP_TORSO_SUIT) {
         b.color(235, 235, 235);
         faceTri(b, Vec3(-0.05f, 0.60f, fz + 0.004f), Vec3(0.05f, 0.60f, fz + 0.004f), Vec3(0, 0.40f, fz - 0.002f), Vec3(0, 0.5f, 0));

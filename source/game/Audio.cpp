@@ -341,6 +341,7 @@ void AudioMixer::update(const Game& g) {
         if (rec && bank->has(SND_RADIO)) play(SND_RADIO, 0.55f);
         else { chirpTime = 0.0f; radioHiss = 0.6f; }
     }
+    if (g.events.tasers > 0) clickEnv = 1.0f;   // the taser's rapid clicking (the synthesized ratchet)
     if (g.events.cuffs > 0) {
         if (rec && bank->has(SND_CUFFS)) play(SND_CUFFS, 0.8f);
         else clickEnv = 1.0f;

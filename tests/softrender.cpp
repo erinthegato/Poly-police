@@ -280,6 +280,10 @@ static void drawItem(const Scene& sc, const MeshLibrary& lib, const DrawItem& it
             v[k].n = it.model.transformDir(Vec3(s.nx, s.ny, s.nz));
             v[k].u = s.u; v[k].v = s.v;
             v[k].r = s.r / 255.0f; v[k].g = s.g / 255.0f; v[k].b = s.b / 255.0f; v[k].a = s.a / 255.0f;
+            if (it.dent[0] + it.dent[1] + it.dent[2] + it.dent[3] > 0.0f) {
+                float k2 = dentShade(it, Vec3(s.x, s.y, s.z));
+                v[k].r *= k2; v[k].g *= k2; v[k].b *= k2;
+            }
         }
         clipAndRaster(sc, &it, v, blend, dw, false);
     }
@@ -482,8 +486,8 @@ int main(int argc, char** argv) {
 
     // Rooms: walk in through the door of each kind
     {
-        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct", "24_pizzeria", "56_courtroom"};
-        bool done[INT_TYPE_COUNT] = {false, false, false, false, false, false};
+        const char* names[INT_TYPE_COUNT] = {"9_deli", "10_diner", "11_lobby", "12_precinct", "24_pizzeria", "56_courtroom", "70_hospital_er"};
+        bool done[INT_TYPE_COUNT] = {false, false, false, false, false, false, false};
         for (int i = 0; i < w.interiorCount; ++i) {
             const Interior& r = w.interiors[i];
             if (done[r.type]) continue;
@@ -883,6 +887,57 @@ int main(int argc, char** argv) {
         shot(dir, "69_sidearm_cover");
         game.pistolDraw = 0.0f; game.aiming = false; game.coverTarget = -1;
         if (gp >= 0) game.peds[gp].active = false;
+    }
+    // The flatbed tipped into a ramp mid-load, and the taser drawn
+    {
+        Vec2 row = w.nodePos(Node{3, 3}) + Vec2(25.0f, World::CURB_OFFSET);
+        clearArea(row, 60.0f);
+        int t = placeCar(MODEL_TOW, row, PI * 0.5f, 232, 178, 28);
+        int wk = placeCar(MODEL_COMPACT, row, PI * 0.5f, 120, 20, 24);
+        if (t >= 0 && wk >= 0) {
+            Vehicle& tr = game.vehicles[t];
+            Vehicle& wr = game.vehicles[wk];
+            tr.lightsOn = true;
+            game.towTruck = t; game.towTilt = 1.0f;
+            wr.pos = tr.pos - tr.forward() * 4.6f;
+            wr.groundY = tr.groundY + 0.35f; wr.bodyPitch = -0.17f;
+            wr.carriedBy = t;
+            wr.dent[Vehicle::DENT_FRONT] = 0.6f; wr.health = 0.0f;
+        }
+        look(Vec3(row.x + 2.0f, 1.8f, row.z - 9.0f), Vec3(row.x - 3.0f, 0.9f, row.z));
+        shot(dir, "71_tow_ramp");
+        game.towTruck = -1; game.towTilt = 0.0f;
+        if (t >= 0) game.vehicles[t].active = false;
+        if (wk >= 0) { game.vehicles[wk].carriedBy = -1; game.vehicles[wk].active = false; }
+        Ped& me = game.peds[game.playerPed];
+        Vec2 at = row + Vec2(0.0f, 8.0f);
+        me.pos = at + Vec2(-6.0f, 0.0f);
+        Look guy = {false, false, OUTFIT_JACKET, HAIR_SHORT, SHOES_SNEAKER, {90, 40, 30}, {40, 40, 50}, 2, {30, 22, 18}};
+        int gp = placePed(at, -PI * 0.5f, PED_STANDING, guy);
+        game.weapon = 1; game.pistolDraw = 1.0f; game.aiming = true; game.coverTarget = gp; game.taserWire = 0.8f; game.taserAt = at;
+        look(Vec3(me.pos.x, 1.66f, me.pos.z), Vec3(at.x, 1.2f, at.z));
+        shot(dir, "72_taser");
+        game.weapon = 0; game.pistolDraw = 0.0f; game.aiming = false; game.coverTarget = -1; game.taserWire = 0.0f;
+        if (gp >= 0) game.peds[gp].active = false;
+        // Two officers in their vests
+        Look cop = {true, false, OUTFIT_COP, HAIR_SHORT, SHOES_BOOT, {28, 36, 64}, {22, 26, 44}, 1, {30, 22, 18}};
+        Look cop2 = {true, true, OUTFIT_COP, HAIR_BUN, SHOES_BOOT, {28, 36, 64}, {22, 26, 44}, 0, {90, 60, 30}};
+        int c1 = placePed(at + Vec2(0.0f, -0.6f), -PI * 0.5f, PED_STANDING, cop);
+        int c2 = placePed(at + Vec2(0.3f, 0.6f), -PI * 0.6f, PED_STANDING, cop2);
+        look(Vec3(at.x - 3.2f, 1.6f, at.z - 0.2f), Vec3(at.x, 1.1f, at.z));
+        shot(dir, "73_officer_vests");
+        if (c1 >= 0) game.peds[c1].active = false;
+        if (c2 >= 0) game.peds[c2].active = false;
+    }
+    // The impound yard in Northport
+    if (w.yard.valid) {
+        const World::Yard& Y = w.yard;
+        Ped& me = game.peds[game.playerPed];
+        me.pos = Vec2((Y.gate0 + Y.gate1) * 0.5f, Y.z0 - 6.0f);
+        Input none;
+        for (int f = 0; f < 30; ++f) game.update(none, 1.0f / 60.0f);
+        look(Vec3(Y.x0 - 3.0f, 2.2f, Y.z0 - 10.0f), Vec3((Y.x0 + Y.x1) * 0.5f, 1.0f, (Y.z0 + Y.z1) * 0.5f));
+        shot(dir, "74_tow_yard");
     }
     // Hudson General's emergency entrance, from across the street
     if (w.hospitalBuilding >= 0) {

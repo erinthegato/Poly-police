@@ -37,6 +37,14 @@ void Game::manageInteriors(float dt) {
                             if (p.hairStyle == HAIR_CAP) p.hairStyle = HAIR_SHORT;
                         }
                     }
+                    else if (room.type == INT_HOSPITAL && k < 2) {   // nurse in blue scrubs, the doctor in green
+                        p.outfit = p.female ? OUTFIT_F_TOP : OUTFIT_TEE;
+                        if (k == 0) { p.shirt[0] = 70; p.shirt[1] = 120; p.shirt[2] = 190; }
+                        else { p.shirt[0] = 90; p.shirt[1] = 150; p.shirt[2] = 130; }
+                        p.pants[0] = p.shirt[0]; p.pants[1] = p.shirt[1]; p.pants[2] = p.shirt[2];
+                        p.shoes = SHOES_SNEAKER;
+                        if (p.hairStyle == HAIR_CAP) p.hairStyle = HAIR_SHORT;
+                    }
                     else if (k == 0 && room.type == INT_LOBBY) {   // security guard: dark uniform
                         p.outfit = p.female ? OUTFIT_F_COAT : OUTFIT_JACKET;
                         p.shirt[0] = 30; p.shirt[1] = 32; p.shirt[2] = 40;
@@ -134,11 +142,12 @@ void Game::manageInteriors(float dt) {
                     if (pressed(&Input::cross)) { inputEaten = true; openInterview(who); }
                 } else snprintf(prompt, sizeof(prompt), "Nobody in the cells to interview");
             } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f &&
-                       (officerHp < OFFICER_MAX - 0.5f || vestHp < VEST_MAX - 0.5f)) {
-                snprintf(prompt, sizeof(prompt), "Cross: First aid and a fresh vest");
+                       (officerHp < OFFICER_MAX - 0.5f || vestHp < VEST_MAX - 0.5f || taserCartridges < TASER_SHOTS)) {
+                snprintf(prompt, sizeof(prompt), officerHp < OFFICER_MAX - 0.5f || vestHp < VEST_MAX - 0.5f ? "Cross: First aid and a fresh vest" : "Cross: Fresh taser cartridges");
                 if (pressed(&Input::cross)) {
                     inputEaten = true;
                     healOfficer();
+                    taserCartridges = TASER_SHOTS;
                     notice(2, "Patched up, and a fresh vest strapped on. Back to full strength.");
                     if (strstr(objective, "fresh vest")) objective[0] = 0;
                 }
@@ -214,6 +223,8 @@ void Game::managePrecinct(float dt) {
             if ((me - door).len() < 2.2f && (p.pos - door).len() < 3.0f) lodgePrisoner(lockupPed, true);
         }
     }
+
+    manageHospital(dt);
 
     // Late at night a drunk sleeps it off in cell B; he's gone in the morning
     float near = (playerPos() - room.doorPos()).len();
@@ -323,6 +334,18 @@ void Game::staffTalk(int pi) {
         else say("%s", v < 2 ? "Defense attorney: \"I hope your paperwork's in order, officer.\""
                              : "Defense attorney: \"Did you voucher the evidence? We'll see.\"");
         break;
+    case INT_HOSPITAL:
+        if (k == 0) {
+            static const char* L[4] = {"Nurse: \"Officer. If you're here for a statement, bay two's awake.\"",
+                                       "Nurse: \"Full moon tonight. We're slammed.\"",
+                                       "Nurse: \"You brought us a customer? Take a number.\"",
+                                       "Nurse: \"Coffee's in the break room. Don't tell anyone I said so.\""};
+            say("%s", L[v]);
+        } else if (k == 1) {
+            say("%s", v < 2 ? "Dr. Okoye: \"Five minutes with the patient, officer. He's had a rough night.\""
+                            : "Dr. Okoye: \"Second gunshot this week from the same corner. You might look into that.\"");
+        } else say("%s", v < 2 ? "Patient: \"Three hours I've been waiting. Three hours!\"" : "Patient: \"Slipped on the ice. Don't laugh.\"");
+        break;
     case INT_LOBBY:
         say("%s", v < 2 ? "Guard: \"Help you, officer? Building's quiet tonight.\""
                         : "Guard: \"Elevators are key-card only after nine.\"");
@@ -380,4 +403,59 @@ Vec2 Game::followVia(const Vec2& from, const Vec2& goal) const {
         if ((c - from).len() > 0.3f && !world.walkBlocked(from, c, 0.3f)) return c;
     }
     return goal;
+}
+
+// ================================================================== Hudson General ER
+// A hurt person sits on the edge of a bed in one of the bays: the victim of a shooting or a
+// beating, or the driver from a crash. Talk to them (Cross); some of them know who did it, and
+// that's a lead (a case with a search warrant), the same as a good interview at the precinct.
+void Game::manageHospital(float dt) {
+    (void)dt;
+    int hr = world.hospitalInterior;
+    if (hr < 0) return;
+    const Interior& room = world.interiors[hr];
+    float d = (playerPos() - room.doorPos()).len();
+    if (erPatient >= 0 && (!peds[erPatient].active || peds[erPatient].state != PED_STAFF)) erPatient = -1;
+    if (erPatient < 0 && d < 60.0f && erPatientTimer <= 0.0f) {
+        int bay = (int)(rng.next() % 3);
+        Vec2 at = room.toWorld(world.bedU[bay] - 0.1f, world.bedD[bay]);
+        int p = spawnPed(at, 0.0f, 0.3f);
+        if (p >= 0) {
+            Ped& s = peds[p];
+            s.state = PED_STAFF;
+            s.pose = 1;   // sitting on the edge of the bed
+            s.interior = hr;
+            s.target = at;
+            s.homeHeading = s.heading = dirHeading(room.inward * -1.0f);
+            s.interview = (uint8_t)(rng.chance(0.4f) ? 4 | 8 : 4);   // bit 2: decided, bit 3: knows something
+            s.waved = false;
+            erPatient = p;
+            erStory = (int)(rng.next() % 3);
+        }
+    }
+    if (erPatient >= 0 && d > 110.0f) { peds[erPatient].active = false; erPatient = -1; }
+    if (erPatientTimer > 0.0f) erPatientTimer -= dt;
+    if (erPatient < 0 || playerInCar() || playerInterior != hr || menu.id != MENU_NONE || prompt[0]) return;
+    Ped& s = peds[erPatient];
+    if ((peds[playerPed].pos - s.pos).len() > 2.2f) return;
+    if (s.waved) { snprintf(prompt, sizeof(prompt), "The patient has said all they're going to say."); return; }
+    snprintf(prompt, sizeof(prompt), "Cross: Take a statement from the patient");
+    if (!pressed(&Input::cross)) return;
+    inputEaten = true;
+    s.waved = true;   // (one statement per patient)
+    static const char* WHAT[3] = {"Patient (gunshot wound): \"Guy on the corner just started shooting. I was walking home.\"",
+                                  "Patient (beaten): \"Three of them jumped me outside a bar. Took my wallet.\"",
+                                  "Patient (crash): \"Some idiot ran the light and T-boned me. Didn't even stop.\""};
+    say("%s", WHAT[erStory]);
+    score += 10;
+    if (s.interview & 8) {
+        static const char* TIP[3] = {"the shooter works out of a building on the east side",
+                                     "one of them bragged about a stash spot",
+                                     "the driver's car is parked at his place, front end smashed"};
+        char tip[96];
+        snprintf(tip, sizeof(tip), "ER patient: %s", TIP[erStory]);
+        notice(2, "The patient knows more. +10, and a lead: %s.", TIP[erStory]);
+        giveLead(erStory == 1 ? CALLOUT_STOLEN : (erStory == 0 ? CALLOUT_WANTED : CALLOUT_WAREHOUSE), tip);
+    } else notice(1, "Statement taken (+10). They didn't see much.");
+    erPatientTimer = 240.0f;   // a new patient comes in a few minutes later
 }
