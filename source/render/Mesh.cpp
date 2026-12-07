@@ -452,6 +452,55 @@ static void buildEffects(MeshLibrary& lib) {
         }
         b.finish();
     }
+    {   // Flame tongue: a twisted double cone, unlit, colored by the tint (blended)
+        MeshBuilder b(&lib.edit(MESH_FLAME));
+        b.color(255, 255, 255, MAT_GLOW);
+        const int N = 6;
+        for (int k = 0; k < N; ++k) {
+            float a0 = TWO_PI * k / N, a1 = TWO_PI * (k + 1) / N;
+            Vec3 p0(cosf(a0) * 0.35f, 0.25f, sinf(a0) * 0.35f), p1(cosf(a1) * 0.35f, 0.25f, sinf(a1) * 0.35f);
+            Vec3 top(0.08f, 1.0f, 0.05f), bot(0.0f, 0.0f, 0.0f);
+            b.tri(top, p1, p0); b.tri(top, p0, p1);
+            b.tri(bot, p0, p1); b.tri(bot, p1, p0);
+        }
+        b.finish();
+    }
+    {
+        MeshBuilder b(&lib.edit(MESH_GLOW_BALL));
+        b.color(255, 255, 255, MAT_GLOW);
+        b.sphere(Vec3(0, 0, 0), 1.0f, 10, 6, 1.0f);
+        b.finish();
+    }
+    {   // Cracked windshield: a spider web from an impact point low on the passenger side
+        using namespace cabin;
+        MeshBuilder b(&lib.edit(MESH_WINDSHIELD_CRACK));
+        b.color(235, 240, 245, MAT_GLOW);
+        Vec3 n = windshieldNormal();
+        Rng rng(4242);
+        const float cu = 0.38f, cv = 0.32f;
+        auto line = [&](float u0, float v0, float u1, float v1, float w) {
+            Vec3 a = windshieldPoint(u0, v0) + n * 0.006f, c = windshieldPoint(u1, v1) + n * 0.006f;
+            Vec3 d = (c - a).normalized(), side = d.cross(n).normalized() * w;
+            b.quad(a - side, c - side, c + side, a + side);
+            b.quad(a + side, c + side, c - side, a - side);
+        };
+        for (int k = 0; k < 11; ++k) {   // radial cracks, kinked once or twice
+            float ang = TWO_PI * k / 11.0f + rng.range(-0.15f, 0.15f);
+            float len = rng.range(0.35f, 0.8f), u = cu, v = cv;
+            for (int seg = 0; seg < 3; ++seg) {
+                float l = len / 3.0f, a = ang + rng.range(-0.3f, 0.3f);
+                float u2 = clampf(u + cosf(a) * l * 0.55f, -0.97f, 0.97f), v2 = clampf(v + sinf(a) * l, 0.02f, 0.98f);
+                line(u, v, u2, v2, 0.0016f);
+                u = u2; v = v2;
+            }
+        }
+        for (int ring = 1; ring <= 2; ++ring)   // concentric breaks around the impact
+            for (int k = 0; k < 11; ++k) {
+                float a0 = TWO_PI * k / 11.0f, a1 = TWO_PI * (k + 1) / 11.0f, r = 0.06f * ring + rng.range(-0.01f, 0.01f);
+                line(cu + cosf(a0) * r * 0.55f, cv + sinf(a0) * r, cu + cosf(a1) * r * 0.55f, cv + sinf(a1) * r, 0.0012f);
+            }
+        b.finish();
+    }
     {
         MeshBuilder b(&lib.edit(MESH_SMOKE));
         b.color(255, 255, 255, MAT_PAINT);   // color comes from the tint (dark smoke, white steam)

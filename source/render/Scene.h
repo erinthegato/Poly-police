@@ -22,7 +22,19 @@ struct DrawItem {
     Mat4 model;
     float tint[4];    // paint / clothing color, alpha for blended items
     float flash[4];   // x red bar, y blue bar, z headlights/lamps, w brake lights (people: skin color)
+    float dent[4];    // cars: crumple of the front, rear, left, right (0..1)
+    float dentBox[4]; // cars: half length, half width (large for everything else)
 };
+
+// The same bend the world vertex shader applies (used by the CPU preview renderer)
+inline Vec3 dentVertex(const DrawItem& it, const Vec3& p) {
+    float fz = clampf((-p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f), rz = clampf((p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f);
+    float lx = clampf((-p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f), rx = clampf((p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f);
+    float crumple = it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx;
+    return p + Vec3(it.dent[2] * lx * lx * 0.2f - it.dent[3] * rx * rx * 0.2f,
+                    -crumple * 0.05f * (1.0f + sinf(p.x * 9.0f + p.z * 7.0f)),
+                    it.dent[0] * fz * fz * 0.38f - it.dent[1] * rz * rz * 0.32f);
+}
 
 struct HudVertex { float x, y, u, v; uint8_t r, g, b, a; };
 
@@ -107,6 +119,7 @@ private:
 
     // In-car screens
     void drawCad(const Game& g, float w, float h);
+    float precinctDim(const Game& g) const { (void)g; return 1.0f - 0.42f * clampf((light.night - 0.2f) / 0.6f, 0.0f, 1.0f); }
     void drawCluster(const Game& g, float w, float h);
     void drawRadar(const Game& g, float w, float h);
     void drawGps(const Game& g, float w, float h);

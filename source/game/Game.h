@@ -99,6 +99,10 @@ struct Ped {
     bool isDog;           // a police dog (drawn as a dog, not a person)
     bool underground;     // down in a subway station (its own floor, walls and collisions)
     float crouch;         // 0 standing .. 1 crouched behind cover
+    // Fighting back
+    float shotTimer;      // an armed suspect: time until the next shot
+    bool brawl;           // a cornered suspect who fights instead of giving up (swings at the officer)
+    float punchTimer;
     // Rooms
     int interior;         // the room this person belongs to (staff / regulars), or -1
     uint8_t pose;         // 0 standing, 1 seated
@@ -176,7 +180,10 @@ struct AiDriver {
     int lotStep, lotCount;
     bool lotExit;
     Node exitFrom, exitTo;
+    int order;             // a sergeant's radio order this unit is on (SgtOrder), 0 = none
+    float orderTimer;
 };
+enum SgtOrder { ORD_NONE = 0, ORD_BACKUP, ORD_CALL, ORD_PERIMETER };
 
 // ---------------------------------------------------------------- UI
 enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT };
@@ -190,7 +197,7 @@ enum MenuAction {
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
-    ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
+    ACT_SPARE_CAR, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -261,10 +268,13 @@ struct GameEvents {
     int honks;           // AI drivers honking
     float honkDistance;  // distance of the closest honk
     int promotions;      // made rank (a fanfare)
+    int gunshots;        // shots fired this frame
+    Vec2 gunshotPos;
+    int officerHits;     // the officer was hurt this frame
     int voiceLines[4];   // voiced lines this frame (Voices.h) and where they were spoken
     Vec2 voicePos[4];
     int voiceCount;
-    void clear() { voiceCount = 0; radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
+    void clear() { voiceCount = 0; gunshots = officerHits = 0; gunshotPos = Vec2(0, 0); radioChirps = doorSlams = cuffs = tackles = honks = bumps = promotions = 0; crash = bumpStrength = 0.0f; honkDistance = 1e9f; crashPos = Vec2(0, 0); }
 };
 
 // ---------------------------------------------------------------- weather
@@ -340,6 +350,38 @@ public:
     int calloutRoom;             // burglary: the shop being broken into
     int calloutExtra[3];         // bystanders, the second wreck, ...
     int emsUnit, fireUnit;       // ambulance / fire engine sent to the call
+    // ---- Officer health: the body and the vest have separate bars
+    enum HurtKind { HURT_BULLET = 0, HURT_BLUNT, HURT_CAR, HURT_CRASH };
+    static constexpr float OFFICER_MAX = 100.0f, VEST_MAX = 100.0f;
+    float officerHp;      // 0..100: at 0 the officer is down
+    float vestHp;         // 0..100: soaks up shots to the chest; 0 = the vest is spent
+    float hurtTimer;      // seconds since the last hit (health creeps back after a while)
+    float hitFlash;       // red edge on the screen after a hit
+    float downTimer;      // > 0: officer down, waiting to wake up at the precinct
+    float lastCarHealth;  // to feel hard crashes from inside the car
+    int timesDown;
+    bool deskSawHurt;     // the desk sergeant already sent you to the first aid kit
+    void hurtOfficer(float amount, int kind, const Vec2& from);
+    void updateCombat(float dt);
+    void updateBrawler(int pedIdx, float dt);
+    bool hasCover(const Vec2& shooter, const Vec2& target) const;
+    void suspectShoots(int pedIdx);
+    void officerDown();
+    void respawnAtPrecinct();
+    // Dispatch reminds you about seized evidence you walked out of the precinct with
+    int lastInterior;
+    float evidenceRemind;      // > 0: counting down to the reminder
+    void manageReminders(float dt);
+    // ---- Sergeant mode: at Sergeant rank you can give patrol units orders over the radio
+    int freePatrolUnit(const Vec2& near) const;
+    int unitOnOrder(int order) const;
+    void orderUnit(int v, int order, const Vec2& where);
+    void updateOrder(int v, float dt);
+    void releaseUnit(int v);
+    bool perimeterHolds(const Vec2& p) const;   // a perimeter car is close enough to keep the suspect in
+    void healOfficer() { officerHp = OFFICER_MAX; vestHp = VEST_MAX; hurtTimer = 100.0f; deskSawHurt = false; }
+    int spareUnit;               // a spare cruiser on its way after yours was wrecked (-1: none)
+    int spareCar;                // the spare, parked and waiting for you (-1: none)
     // ---- Partner officer: rides along, covers stops, chases runners, talks
     bool partnerOn;              // pause menu option (saved)
     int partnerPed;              // -1 when riding alone
@@ -393,6 +435,8 @@ public:
     float doorOpen[World::MAX_INTERIORS];   // 0 closed .. 1 swung open
     int staffPed[World::MAX_INTERIORS][3];  // people spawned in each room (-1 = none)
     int jailPed[World::CELLS];              // prisoner in each holding cell (-1 = empty)
+    int nightDrunk;                         // late at night a drunk sleeps it off in cell B (-1 = none)
+    float drunkTalk;                        // cooldown between his mumbles
     float cellDoor[World::CELLS];           // 0 shut .. 1 swung open
     int lockupPed;                          // booked prisoner the officer is walking to a cell (-1 = none)
     int lockupCell;

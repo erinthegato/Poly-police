@@ -108,6 +108,9 @@ enum MeshId {
     MESH_BEAM,          // waypoint light beam
     MESH_ARROW,         // marker arrow over a suspect
     MESH_SMOKE,         // puff for wrecked cars
+    MESH_FLAME,         // flame tongue for burning wrecks (blended, tinted)
+    MESH_GLOW_BALL,     // soft unlit sphere: a pool of lamp light (blended, tinted)
+    MESH_WINDSHIELD_CRACK,  // spider-web crack on the inside of the windshield (blended)
     MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
     MESH_RAIN,          // rain streaks in a 24 x 12 x 24 m box (drawn around the camera)
     MESH_WIPER,         // wiper arm + blade, pivot at the origin, lying along +X

@@ -81,7 +81,7 @@ AudioMixer::AudioMixer()
       phoneVol(0), phoneTarget(0), phonePan(0), phoneT(0),
       ambienceVol(0.5f), inCar(false), enginePhase(0), engineSub(0), engineLP(0), sirenPhase(0), sirenSweep(0),
       otherPhase(0), otherSweep(0.3f), hornPhase1(0), hornPhase2(0), noiseLP1(0), noiseLP2(0), skidBP1(0), skidBP2(0),
-      noise(22222u), crashEnv(0), crashLP(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
+      noise(22222u), crashEnv(0), crashLP(0), gunEnv(0), gunTail(0), gunLP(0), gunPan(0), gunEcho(-1), gunEchoVol(0), thumpEnv(0), thumpPhase(0), chirpTime(-1), clickEnv(0), stepEnv(0),
       stepPhase(0), lastBob(0), radioHiss(0), aiHornEnv(0), aiHornPhase1(0), aiHornPhase2(0), aiHornPitch(1),
       bank(0), sirenSample(SND_SIREN_WAIL), indoor(0), lastArrests(0), duck(1.0f) {
     musicVolume = 0.55f;
@@ -317,6 +317,17 @@ void AudioMixer::update(const Game& g) {
             if (rec && bank->has(SND_CRASH)) play(SND_CRASH, 0.35f * fall + k * 0.65f, (0.92f + rnd() * 0.08f) * (1.0f - 0.12f * (1.0f - fall)), pan);
             else crashEnv = maxf(crashEnv, k);
         }
+    }
+    if (g.events.gunshots > 0) {
+        // A sharp crack and a low boom, then the slap back off the buildings
+        Vec2 to = g.events.gunshotPos - listener;
+        float dist = to.len();
+        float vol = clampf(1.0f - dist / 400.0f, 0.15f, 1.0f) * (inCar ? 0.6f : 1.0f);
+        gunEnv = vol;
+        gunTail = vol * 0.8f;
+        gunPan = dist > 2.0f ? clampf(to.normalized().dot(headingDir(g.camYaw).right()), -1.0f, 1.0f) * 0.7f : 0.0f;
+        gunEcho = 0.09f + dist / 340.0f * 0.3f;
+        gunEchoVol = vol * 0.35f;
     }
     if (g.events.doorSlams > 0) {
         if (rec && bank->has(SND_DOOR)) play(SND_DOOR, inCar ? 0.6f : 0.8f, 0.95f + rnd() * 0.05f);
@@ -591,6 +602,18 @@ void AudioMixer::render(float* out, int frames) {
             L += c; R += c;
             crashEnv *= 0.99985f;
             if (crashEnv < 0.3f) crashEnv *= 0.9995f;
+        }
+        // ---- Gunshot
+        if (gunEcho >= 0.0f) {
+            gunEcho -= dt;
+            if (gunEcho < 0.0f) { gunEnv = maxf(gunEnv, gunEchoVol); gunTail = maxf(gunTail, gunEchoVol * 0.7f); }
+        }
+        if (gunEnv > 0.001f || gunTail > 0.001f) {
+            gunLP += (n - gunLP) * 0.08f;
+            float c = n * gunEnv * 0.9f + gunLP * gunTail * 2.2f;
+            L += c * (1.0f - gunPan); R += c * (1.0f + gunPan);
+            gunEnv *= 0.9975f;
+            gunTail *= 0.99965f;
         }
         // ---- Door slam / tackle thump
         if (thumpEnv > 0.001f) {

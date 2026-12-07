@@ -32,7 +32,7 @@ DrawItem* Scene::add(int mesh, int pass, const Mat4& m) {
     it->mesh = mesh;
     it->pass = pass;
     it->model = m;
-    for (int i = 0; i < 4; ++i) { it->tint[i] = 1.0f; it->flash[i] = 0.0f; }
+    for (int i = 0; i < 4; ++i) { it->tint[i] = 1.0f; it->flash[i] = 0.0f; it->dent[i] = 0.0f; it->dentBox[i] = 1000.0f; }
     return it;
 }
 
@@ -164,9 +164,16 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         if (m.indexCount == 0) continue;
         float dist = (m.center - eye).len() - m.radius;
         if (dist > 260.0f || !visible(m.center, m.radius)) continue;
-        add(MeshLibrary::MESH_ROOM0 + i, PASS_OPAQUE, Mat4());
+        DrawItem* roomIt = add(MeshLibrary::MESH_ROOM0 + i, PASS_OPAQUE, Mat4());
+        if (roomIt && i == g.world.precinctInterior) {
+            // The night shift: the overheads go down to half, a warmer cast
+            float dim = precinctDim(g);
+            roomIt->tint[0] = dim; roomIt->tint[1] = dim * 0.97f; roomIt->tint[2] = dim * 0.9f;
+        }
         if (dist > 120.0f) continue;
-        float ang = g.doorOpen[i] * 1.45f;
+        // When the officer walks through, the leaf swings on back toward the wall so it stays out of view
+        float near = clampf(1.0f - ((g.playerPos() - r.doorPos()).len() - 1.5f) / 2.5f, 0.0f, 1.0f);
+        float ang = g.doorOpen[i] * (1.45f + 0.75f * near);
         bool pair = r.doorHalf > 0.8f;
         for (int leaf = 0; leaf < (pair ? 2 : 1); ++leaf) {
             float width = pair ? r.doorHalf : r.doorHalf * 2.0f;
@@ -187,6 +194,13 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
                 Vec2 hinge = r.toWorld(h.barsU, h.d0);
                 Vec2 dir = r.inward * cosf(a) - r.across * sinf(a);
                 add(MESH_CELL_DOOR, PASS_OPAQUE, Mat4::translation(Vec3(hinge.x, 0.16f, hinge.z)) * Mat4::rotationY(atan2f(dir.z, dir.x)));
+            }
+            // At night the desk lamp is on: a warm pool on the blotter
+            if (light.night > 0.3f) {
+                Vec2 lamp = r.toWorld(g.world.deskU + 0.8f, 6.83f);   // the banker's lamp on the raised desk (Rooms.cpp)
+                float k = clampf((light.night - 0.3f) / 0.4f, 0.0f, 1.0f);
+                DrawItem* pool = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(Vec3(lamp.x, 0.16f + 1.45f, lamp.z)) * Mat4::scale(Vec3(0.55f, 0.22f, 0.55f)));
+                if (pool) { pool->tint[0] = 1.0f; pool->tint[1] = 0.78f; pool->tint[2] = 0.45f; pool->tint[3] = 0.2f * k; }
             }
             // The star goes at the far end of the officer's row (the board reads toward +along)
             float y = 2.3f - 0.45f - g.rank * 0.24f;
@@ -235,8 +249,13 @@ void Scene::addVehicles(const Game& g) {
         DrawItem* it = add(MESH_CAR_POLICE + car.model, PASS_OPAQUE, body);
         if (!it) return;
         setColor(it->tint, car.color);
-        float dmg = 1.0f - (100.0f - car.health) * 0.004f;
+        float dmg = 1.0f - (100.0f - car.health) * 0.0025f;
+        if (car.fireTimer > 0.0f || (car.health <= 0.0f && car.dent[0] > 0.9f)) dmg = 0.25f;   // burnt
         for (int k = 0; k < 3; ++k) it->tint[k] *= dmg;
+        // Crash damage: the vertex shader pushes the panels in where the car was hit
+        for (int k = 0; k < 4; ++k) it->dent[k] = car.dent[k];
+        it->dentBox[0] = car.spec().length * 0.5f;
+        it->dentBox[1] = car.spec().width * 0.5f;
         bool occupied = car.driver >= 0;
         float night = light.night;
         if (car.lightsOn) {
@@ -251,6 +270,12 @@ void Scene::addVehicles(const Game& g) {
         }
         bool braking = car.controls.brake > 0.1f || car.controls.handbrake;
         it->flash[3] = (braking && occupied) ? 1.6f : (occupied ? 0.3f + night * 0.5f : 0.1f);
+        // Smashed lights: one gone halves the glow, both gone kills it (the lenses are one material per car)
+        int heads = ((car.brokenLights & 1) ? 1 : 0) + ((car.brokenLights & 2) ? 1 : 0);
+        int tails = ((car.brokenLights & 4) ? 1 : 0) + ((car.brokenLights & 8) ? 1 : 0);
+        if (heads) it->flash[2] = heads == 2 ? 0.0f : it->flash[2] * 0.5f;
+        if (tails) it->flash[3] = tails == 2 ? 0.02f : it->flash[3] * 0.5f;
+        if (car.health <= 0.0f) { it->flash[2] = 0.0f; it->flash[3] = 0.02f; }
 
         const CarShape& cs = carShape(car.model);
         for (int w = 0; w < 4; ++w) {
@@ -261,13 +286,41 @@ void Scene::addVehicles(const Game& g) {
             if (front) wm = wm * Mat4::rotationY(car.steerAngle);
             if (side < 0) wm = wm * Mat4::rotationY(PI);
             wm = wm * Mat4::rotationX(side < 0 ? car.wheelSpin : -car.wheelSpin);
-            wm = wm * Mat4::scale(Vec3(cs.wheelWidth, cs.wheelRadius, cs.wheelRadius));
+            // A flat tire sits on its rim: lower and squashed at the bottom
+            int bit = (front ? 1 : 4) << (side > 0 ? 1 : 0);
+            bool flat = (car.flatTires & bit) != 0;
+            if (flat) wm = Mat4::translation(Vec3(0, -cs.wheelRadius * 0.18f, 0)) * wm;
+            wm = wm * Mat4::scale(Vec3(cs.wheelWidth, cs.wheelRadius * (flat ? 0.86f : 1.0f), cs.wheelRadius));
             bool steel = isPoliceModel(car.model) || car.model == MODEL_TAXI || isHeavyModel(car.model);
             add(steel ? MESH_WHEEL_STEEL : MESH_WHEEL, PASS_OPAQUE, wm);
         }
         DrawItem* sh = add(MESH_SHADOW_BLOB, PASS_BLEND,
                            base * Mat4::translation(Vec3(0, 0.03f, 0)) * Mat4::scale(Vec3(car.spec().width * 0.75f, 1, car.spec().length * 0.62f)));
         if (sh) sh->tint[3] = 0.6f;
+        if (car.fireTimer > 0.0f) {
+            // Burning: flames licking out of the engine bay and the cabin, a warm glow, thick black smoke
+            float L = car.spec().length, Wd = car.spec().width;
+            for (int p = 0; p < 9; ++p) {
+                float ph = fmodf(g.clock * (2.0f + (p % 3) * 0.35f) + p * 0.37f, 1.0f);
+                float x = ((p % 3) - 1.0f) * Wd * 0.26f + sinf(g.clock * 3.0f + p) * 0.05f;
+                float z = -L * (0.36f - (p / 3) * 0.14f);              // three rows: hood, windshield, roof
+                float y = (p < 3 ? 0.85f : 1.05f + (p / 3) * 0.15f) + ph * 0.7f;
+                Vec3 fp = base.transformPoint(Vec3(x, y, z));
+                float sz = (0.45f + 0.3f * sinf(g.clock * 11.0f + p * 1.7f)) * (1.0f - ph * 0.55f) * (p < 3 ? 1.15f : 0.85f);
+                DrawItem* f = add(MESH_FLAME, PASS_BLEND, Mat4::translation(fp) * Mat4::rotationY(p * 1.3f + g.clock) * Mat4::scale(Vec3(sz, sz * 1.8f, sz)));
+                if (f) { f->tint[0] = 1.0f; f->tint[1] = 0.38f + 0.35f * (1.0f - ph); f->tint[2] = 0.06f + 0.1f * (1.0f - ph); f->tint[3] = 0.85f * (1.0f - ph); }
+            }
+            float flick = 0.8f + 0.2f * sinf(g.clock * 17.0f) * sinf(g.clock * 5.3f);
+            DrawItem* gl = add(MESH_GLOW_BALL, PASS_BLEND, base * Mat4::translation(Vec3(0, 1.0f, -L * 0.2f)) * Mat4::scale(Vec3(Wd * 1.1f, 1.2f, L * 0.55f)));
+            if (gl) { gl->tint[0] = 1.0f; gl->tint[1] = 0.5f; gl->tint[2] = 0.15f; gl->tint[3] = 0.1f * flick; }
+            for (int p = 0; p < 5; ++p) {   // the column of black smoke
+                float ph = fmodf(g.clock * 0.45f + p / 5.0f, 1.0f);
+                Vec3 sp = base.transformPoint(Vec3(sinf(p * 2.1f) * 0.3f, 1.6f + ph * 6.0f, -L * 0.2f + ph * 1.5f));
+                float sz = 0.7f + ph * 2.2f;
+                DrawItem* sm = add(MESH_SMOKE, PASS_BLEND, Mat4::translation(sp) * Mat4::scale(Vec3(sz, sz * 0.8f, sz)));
+                if (sm) { sm->tint[0] = sm->tint[1] = sm->tint[2] = 0.08f; sm->tint[3] = 0.55f * (1.0f - ph) * minf(1.0f, ph * 5.0f); }
+            }
+        }
         if (car.health < 25.0f) {
             for (int p = 0; p < 3; ++p) {
                 float ph = fmodf(g.clock * 0.7f + p / 3.0f, 1.0f);
@@ -525,7 +578,11 @@ void Scene::addPeds(const Game& g) {
         Mat4 legScale = fem ? Mat4::scale(Vec3(0.95f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         Mat4 torsoScale = (fem && outfit == OUTFIT_COP) ? Mat4::scale(Vec3(0.9f, 1.0f, 0.95f)) : Mat4::scale(Vec3(1, 1, 1));
         // Inside a room, people are lit by its ceiling lights instead of the sun (flash.w = 2 tells the shader)
-        skin[3] = (g.world.interiorAt(p.pos) >= 0 || p.underground) ? 2.0f : 1.0f;
+        {
+            int room = g.world.interiorAt(p.pos);
+            skin[3] = (room >= 0 || p.underground) ? 2.0f : 1.0f;
+            if (room >= 0 && room == g.world.precinctInterior) skin[3] = 2.0f + (1.0f - precinctDim(g));   // dimmed with the room
+        }
         DrawItem* it;
 #define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), pass, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
         PART(torsoPart, torso * torsoScale, shirt);
@@ -669,6 +726,10 @@ void Scene::addInterior(const Game& g) {
                 DrawItem* d = add(MESH_DROPS0 + k, PASS_INTERIOR_BLEND, carBody);
                 if (d) d->tint[3] = wgl * 0.75f;
             }
+        }
+        if (g.vehicles[g.playerCar].windshieldCracked) {
+            DrawItem* c = add(MESH_WINDSHIELD_CRACK, PASS_INTERIOR_BLEND, carBody);
+            if (c) { c->tint[0] = c->tint[1] = c->tint[2] = 0.9f; c->tint[3] = 0.55f; }
         }
         Vec3 across, up;
         cabin::wiperBasis(&across, &up);
@@ -1074,6 +1135,19 @@ void Scene::drawCluster(const Game& g, float w, float h) {
         rect(w - 70, 72, 54, 22, c);
         text(w - 66, 72, "ENG", 0.45f, RGBA(20, 20, 20));
     }
+    if (car.flatTires) {   // tire pressure light (amber), blinking while moving
+        bool on = car.speed() < 1.0f || fmodf(g.clock * 2.0f, 1.0f) < 0.6f;
+        rect(w - 128, 72, 54, 22, on ? RGBA(235, 165, 40) : RGBA(60, 44, 16));
+        text(w - 122, 72, "TIRE", 0.45f, RGBA(20, 20, 20));
+    }
+    if (car.brokenLights & 3) {   // a headlight is out
+        rect(w - 128, 46, 54, 22, RGBA(235, 165, 40));
+        text(w - 122, 46, "LAMP", 0.45f, RGBA(20, 20, 20));
+    }
+    if (car.fireTimer > 0.0f) {
+        rect(w - 128, 97, 112, 21, fmodf(g.clock * 4.0f, 1.0f) < 0.5f ? RGBA(235, 60, 50) : RGBA(90, 20, 16));
+        text(w - 120, 97, "FIRE - GET OUT", 0.4f, RGBA(255, 255, 255));
+    }
     if (car.controls.handbrake) {
         rect(w - 70, 46, 54, 22, RGBA(220, 40, 40));
         text(w - 63, 46, "(P)", 0.45f, RGBA(255, 255, 255));
@@ -1158,6 +1232,14 @@ void Scene::drawGps(const Game& g, float w, float h) {
     // Precinct
     Vec2 pc = wd.precinctDropoff();
     rect(GX(pc.x) - 5, GY(pc.z) - 5, 10, 10, RGBA(40, 90, 220));
+    // Criminal Court: a stone-grey square with a C, always on the map
+    if (wd.courtInterior >= 0) {
+        Vec2 cd = wd.interiors[wd.courtInterior].doorPos();
+        float ex = GX(cd.x), ey = GY(cd.z);
+        rect(ex - 6, ey - 6, 12, 12, RGBA(30, 30, 34));
+        rect(ex - 5, ey - 5, 10, 10, RGBA(190, 185, 170));
+        text(ex - textWidth("C", 0.3f) * 0.5f, ey - 6.5f, "C", 0.3f, RGBA(30, 30, 34));
+    }
     clearClip();
     // Waypoint: shown on the map, or as an edge marker pointing toward it
     if (g.hasWaypoint) {
@@ -1255,6 +1337,39 @@ void Scene::drawOverlay(const Game& g) {
     ortho.at(0, 0) = 2.0f / HUD_W; ortho.at(0, 3) = -1.0f;
     ortho.at(1, 1) = -2.0f / HUD_H; ortho.at(1, 3) = 1.0f;
     beginCanvas(ortho, false, false);
+
+    // Hurt: a red edge that fades; officer down: the screen goes dark
+    if (g.hitFlash > 0.01f) {
+        int a = (int)(g.hitFlash * 150.0f);
+        for (int k = 0; k < 6; ++k) {
+            int ak = a * (6 - k) / 6;
+            float e = 14.0f * k;
+            rect(e, e, HUD_W - 2 * e, 14, RGBA(150, 0, 0, ak));
+            rect(e, HUD_H - e - 14, HUD_W - 2 * e, 14, RGBA(150, 0, 0, ak));
+            rect(e, e + 14, 14, HUD_H - 2 * e - 28, RGBA(150, 0, 0, ak));
+            rect(HUD_W - e - 14, e + 14, 14, HUD_H - 2 * e - 28, RGBA(150, 0, 0, ak));
+        }
+    }
+    if (g.downTimer > 0.0f) {
+        int a = (int)(clampf((5.0f - g.downTimer) / 2.5f, 0.0f, 1.0f) * 235.0f);
+        rect(0, 0, HUD_W, HUD_H, RGBA(25, 0, 0, a));
+        const char* t = "OFFICER DOWN";
+        textShadow((HUD_W - textWidth(t, 1.1f)) * 0.5f, 320, t, 1.1f, RGBA(235, 70, 60, a));
+    }
+    // On foot: health (green, red when low) and the vest (blue) on separate bars, lower right
+    if (!g.playerInCar() && g.downTimer <= 0.0f) {
+        float bx = HUD_W - 248, by = 660, bw = 200;
+        float hp = clampf(g.officerHp / Game::OFFICER_MAX, 0.0f, 1.0f);
+        float vest = clampf(g.vestHp / Game::VEST_MAX, 0.0f, 1.0f);
+        bool low = hp < 0.3f;
+        bool blink = low && fmodf(g.clock * 2.5f, 1.0f) < 0.5f;
+        rect(bx - 2, by - 2, bw + 4, 12, RGBA(0, 0, 0, 150));
+        rect(bx, by, bw * hp, 8, blink ? RGBA(255, 90, 70, 230) : low ? RGBA(200, 45, 35, 230) : RGBA(90, 190, 95, 220));
+        rect(bx - 2, by + 14, bw + 4, 10, RGBA(0, 0, 0, 150));
+        if (vest > 0.0f) rect(bx, by + 16, bw * vest, 6, RGBA(90, 150, 230, 220));
+        text(bx - 38, by - 5, "HP", 0.4f, RGBA(220, 230, 220, 200));
+        text(bx - 46, by + 10, "VEST", 0.36f, vest > 0.0f ? RGBA(170, 200, 240, 200) : RGBA(200, 110, 100, 200));
+    }
 
     // Radio traffic and feedback: plain subtitles at the lower left, no boxes.
     float y = 520;

@@ -38,6 +38,8 @@ void Haptics::update(const Game& g, float dt) {
     if (ev.radioChirps > 0) { smallPattern = 2; patternGap = 0.0f; }     // the radio on your vest buzzes twice
     if (ev.cuffs > 0) buzz(0.12f);                                       // cuffs ratchet
     if (ev.tackles > 0) kick(0.85f);
+    if (ev.officerHits > 0) { kick(0.9f); buzz(0.15f); }
+    if (ev.gunshots > 0) buzz(0.05f);
     if (ev.doorSlams > 0) kick(0.35f);
     if (me.state == PED_KNOCKED && lastPlayerState != PED_KNOCKED) { kick(1.0f); buzz(0.25f); }
     lastPlayerState = me.state;

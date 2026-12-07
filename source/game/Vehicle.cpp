@@ -38,7 +38,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     groundY = slopePitch = 0;
     wipers = false;
     wiperPhase = 0.0f;
-    health = 100.0f;
+    repair();
     rpm = 0; skid = 0;
     color[0] = color[1] = color[2] = 200;
     strcpy(plate, "-------");
@@ -51,6 +51,38 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     passenger = -1;
     controls = VehicleControls();
     lastImpact = 0;
+}
+
+void Vehicle::repair() {
+    health = 100.0f;
+    for (int k = 0; k < 4; ++k) dent[k] = 0.0f;
+    flatTires = brokenLights = 0;
+    windshieldCracked = false;
+    fireTimer = 0.0f;
+}
+
+void Vehicle::takeDamage(const Vec2& contact, float impact, uint32_t rnd) {
+    if (impact < 3.0f) return;
+    const VehicleSpec& s = spec();
+    Vec2 d = contact - pos;
+    float along = d.dot(forward()), side = d.dot(right());
+    float hl = s.length * 0.5f, hw = s.width * 0.5f;
+    float ra = absf(along) / hl, rs = absf(side) / hw;
+    int zone = ra * 1.15f >= rs ? (along > 0.0f ? DENT_FRONT : DENT_REAR) : (side < 0.0f ? DENT_LEFT : DENT_RIGHT);
+    float amount = (impact - 3.0f) * 0.035f;
+    dent[zone] = minf(1.0f, dent[zone] + amount);
+    float r1 = (rnd & 0xffff) / 65535.0f, r2 = ((rnd >> 16) & 0xffff) / 65535.0f;
+    // Lights on the side that took it
+    if (zone == DENT_FRONT && dent[DENT_FRONT] > 0.35f) brokenLights |= side < -hw * 0.25f ? 1 : (side > hw * 0.25f ? 2 : (r1 < 0.5f ? 1 : 2));
+    if (zone == DENT_FRONT && dent[DENT_FRONT] > 0.7f) brokenLights |= 3;
+    if (zone == DENT_REAR && dent[DENT_REAR] > 0.35f) brokenLights |= side < -hw * 0.25f ? 4 : (side > hw * 0.25f ? 8 : (r1 < 0.5f ? 4 : 8));
+    if (zone == DENT_REAR && dent[DENT_REAR] > 0.7f) brokenLights |= 12;
+    // The windshield goes in a big frontal hit
+    if (zone == DENT_FRONT && (dent[DENT_FRONT] > 0.55f || impact > 15.0f)) windshieldCracked = true;
+    // A corner hit can take out the tire there
+    if (ra > 0.45f && rs > 0.55f && impact > 9.0f && r2 < 0.35f) flatTires |= (along > 0.0f ? 1 : 4) << (side > 0.0f ? 1 : 0);
+    // A hard enough hit on a car already finished sets it on fire
+    if (health <= 0.0f && impact > 12.0f && fireTimer <= 0.0f && r1 > 0.4f) fireTimer = 25.0f;
 }
 
 Vec2 Vehicle::driverDoorPos() const {
@@ -87,8 +119,11 @@ void Vehicle::update(float dt, const World& world) {
     const VehicleSpec& s = spec();
     lastImpact = maxf(0.0f, lastImpact - dt * 4.0f);
 
-    // Damage reduces engine power; a wrecked car can't drive.
+    // Damage reduces engine power (a crushed front takes the radiator with it); a wrecked or burning car can't drive.
     float power = health > 25.0f ? 1.0f : (health > 0.0f ? 0.45f : 0.0f);
+    power *= 1.0f - dent[DENT_FRONT] * 0.35f;
+    if (flatTires) power *= 0.7f;
+    if (fireTimer > 0.0f) { fireTimer = maxf(0.0f, fireTimer - dt); health = 0.0f; power = 0.0f; }
     float throttle = clampf(controls.throttle, 0, 1) * power;
     float brake = clampf(controls.brake, 0, 1);
 
@@ -108,6 +143,10 @@ void Vehicle::update(float dt, const World& world) {
     float spd = vel.len();
     float steerLimit = s.steerMax / (1.0f + spd * 0.045f);
     float targetSteer = clampf(controls.steer, -1, 1) * steerLimit;
+    if (flatTires) {   // a flat drags the car toward its side
+        float pull = ((flatTires & 5) ? -1.0f : 0.0f) + ((flatTires & 10) ? 1.0f : 0.0f);
+        targetSteer += pull * 0.05f * clampf(spd / 10.0f, 0.0f, 1.0f);
+    }
     steerAngle = approach(steerAngle, targetSteer, dt * 2.6f);
 
     // ---- GTA IV-style handling: heavy body, weight transfer, soft suspension, tires that let go.
@@ -138,7 +177,10 @@ void Vehicle::update(float dt, const World& world) {
         float slipF = atan2f(vLat + yawRate * a, absLong) - steerAngle * signf(vLong);
         float slipR = atan2f(vLat - yawRate * b, absLong);
         float rearMu = controls.handbrake ? mu * 0.45f : mu;
-        float fLatF = -loadF * mu * sinf(1.35f * atanf(9.0f * slipF));
+        float frontMu = mu;
+        if (flatTires & 3) frontMu *= 0.6f;
+        if (flatTires & 12) rearMu *= 0.6f;
+        float fLatF = -loadF * frontMu * sinf(1.35f * atanf(9.0f * slipF));
         float fLatR = -loadR * rearMu * sinf(1.35f * atanf(10.0f * slipR));
 
         // Longitudinal forces.
@@ -241,6 +283,7 @@ void Vehicle::update(float dt, const World& world) {
                 if (impact > 4.0f) {
                     health = maxf(0.0f, health - (impact - 4.0f) * 1.6f);
                     lastImpact = maxf(lastImpact, impact);
+                    takeDamage(circles[i] - n * r, impact, (uint32_t)(pos.x * 7919.0f) ^ (uint32_t)(pos.z * 104729.0f) ^ (uint32_t)(impact * 977.0f));
                 }
             }
             collisionCircles(circles, &r);
@@ -292,6 +335,9 @@ float collideVehicles(Vehicle& A, Vehicle& B) {
                 float dmg = (impact - 3.0f) * 1.3f;
                 A.health = maxf(0.0f, A.health - dmg * wa * 2.0f);
                 B.health = maxf(0.0f, B.health - dmg * wb * 2.0f);
+                uint32_t rnd = (uint32_t)(contact.x * 7919.0f) ^ (uint32_t)(contact.z * 104729.0f) ^ (uint32_t)(impact * 977.0f);
+                A.takeDamage(contact, impact * wa * 2.0f, rnd);
+                B.takeDamage(contact, impact * wb * 2.0f, rnd * 2654435761u);
             }
             A.bounceVel += impact * 0.04f; B.bounceVel += impact * 0.04f;
             A.rollVel += crA * impact * 0.015f; B.rollVel -= crB * impact * 0.015f;

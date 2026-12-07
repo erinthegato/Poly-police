@@ -66,6 +66,13 @@ struct Vehicle {
     float bounce, bounceVel;    // vertical body motion
     float groundY, slopePitch;  // height of the road under the car and its uphill tilt (bridge ramps)
     float health;      // 0..100, at 0 the car is disabled
+    // Crash damage by zone (0..1): front, rear, left, right. The vertex shader pushes the body in.
+    enum { DENT_FRONT = 0, DENT_REAR, DENT_LEFT, DENT_RIGHT };
+    float dent[4];
+    uint8_t flatTires;      // bits: 1 front-left, 2 front-right, 4 rear-left, 8 rear-right
+    uint8_t brokenLights;   // bits: 1 left headlight, 2 right headlight, 4 left taillight, 8 right taillight
+    bool windshieldCracked;
+    float fireTimer;        // > 0: the wreck is burning
     float rpm;         // 0..1 engine sound
     float skid;        // 0..1 tire screech amount
     uint8_t color[3];
@@ -94,6 +101,11 @@ struct Vehicle {
     float forwardSpeed() const { return vel.dot(forward()); }
     float speed() const { return vel.len(); }
     bool disabled() const { return health <= 0.0f; }
+    // A hit at a world point: dents that side, can break lights, the windshield or a tire
+    void takeDamage(const Vec2& contact, float impact, uint32_t rnd);
+    void repair();
+    bool damaged() const { return health < 99.0f || flatTires || brokenLights || windshieldCracked || dent[0] + dent[1] + dent[2] + dent[3] > 0.05f; }
+    float engineCondition() const { return fireTimer > 0.0f ? 0.0f : clampf(health / 100.0f, 0.0f, 1.0f) * (1.0f - dent[DENT_FRONT] * 0.35f); }
     // Door positions for getting in and out.
     Vec2 driverDoorPos() const;
     Vec2 rearDoorPos() const;

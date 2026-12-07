@@ -133,6 +133,15 @@ void Game::manageInteriors(float dt) {
                     snprintf(prompt, sizeof(prompt), "Cross: Bring a prisoner in for an interview");
                     if (pressed(&Input::cross)) { inputEaten = true; openInterview(who); }
                 } else snprintf(prompt, sizeof(prompt), "Nobody in the cells to interview");
+            } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f &&
+                       (officerHp < OFFICER_MAX - 0.5f || vestHp < VEST_MAX - 0.5f)) {
+                snprintf(prompt, sizeof(prompt), "Cross: First aid and a fresh vest");
+                if (pressed(&Input::cross)) {
+                    inputEaten = true;
+                    healOfficer();
+                    notice(2, "Patched up, and a fresh vest strapped on. Back to full strength.");
+                    if (strstr(objective, "fresh vest")) objective[0] = 0;
+                }
             } else if ((me - precinctPoint(world.lockerU, world.lockerD)).len() < 1.8f) {
                 snprintf(prompt, sizeof(prompt), "Cross: Your locker (end of tour report)");
                 if (pressed(&Input::cross)) {
@@ -197,11 +206,54 @@ void Game::managePrecinct(float dt) {
         if (!p.active || p.state != PED_PRISONER) lockupPed = -1;
         else if (playerInterior != pr) {
             say("Desk Sgt.: \"Don't worry about it, I'll have somebody put 'em inside.\"");
+            voiceRadio(VO_DESK_LODGE);   // over the radio: you've already left
             lodgePrisoner(lockupPed, false);
         } else {
             const HoldingCell& c = world.cells[lockupCell];
             Vec2 door = precinctPoint(c.barsU - 0.9f, (c.d0 + c.d1) * 0.5f);
             if ((me - door).len() < 2.2f && (p.pos - door).len() < 3.0f) lodgePrisoner(lockupPed, true);
+        }
+    }
+
+    // Late at night a drunk sleeps it off in cell B; he's gone in the morning
+    float near = (playerPos() - room.doorPos()).len();
+    if (nightDrunk >= 0 && (!peds[nightDrunk].active || jailPed[1] != nightDrunk)) nightDrunk = -1;
+    if (nightDrunk < 0 && lateNight() && near < 100.0f && jailPed[1] < 0 && lockupPed < 0) {
+        const HoldingCell& c = world.cells[1];
+        int d = spawnPed(precinctPoint(c.benchU - 0.25f, c.benchD), 0.0f, 0.0f);
+        if (d >= 0) {
+            Ped& p = peds[d];
+            p.profile.bac = 0.19f;
+            p.interview = 2;   // nothing to ask him: he doesn't know what day it is
+            p.state = PED_STAFF;
+            p.pose = 1;
+            p.target = p.pos;
+            p.homeHeading = p.heading = dirHeading(room.across * -1.0f);
+            p.shirt[0] = 120; p.shirt[1] = 104; p.shirt[2] = 84;   // a rumpled tan jacket
+            p.outfit = p.female ? OUTFIT_F_COAT : OUTFIT_JACKET;
+            jailPed[1] = d;
+            nightDrunk = d;
+            cellDoor[1] = 0.0f;
+        }
+    }
+    if (nightDrunk >= 0 && !lateNight() && near > 60.0f) {   // sobered up and released
+        peds[nightDrunk].active = false;
+        jailPed[1] = -1;
+        nightDrunk = -1;
+    }
+    if (nightDrunk >= 0 && onFoot && playerInterior == pr && !prompt[0]) {
+        const HoldingCell& c = world.cells[1];
+        drunkTalk -= dt;
+        if ((me - precinctPoint(c.barsU - 0.9f, (c.d0 + c.d1) * 0.5f)).len() < 2.4f) {
+            snprintf(prompt, sizeof(prompt), "Cross: Talk to the man in cell B");
+            if (pressed(&Input::cross) && drunkTalk <= 0.0f) {
+                inputEaten = true;
+                drunkTalk = 1.5f;
+                static const char* L[5] = {"*snores*", "\"Officer... is it Tuesday? Tell my wife it's Tuesday.\"",
+                                           "\"I want my phone call. To my bartender.\"", "\"I wasn't driving. The car was driving. I was supervising.\"",
+                                           "\"Can somebody turn down the floor? It's spinning.\""};
+                say("Man in cell B: %s", L[rng.next() % 5]);
+            }
         }
     }
 
@@ -262,8 +314,11 @@ void Game::staffTalk(int pi) {
         } else say("Customer: \"Best slice in Brookfield, I swear.\"");
         break;
     case INT_COURT:
-        if (k == 0) say("%s", courtCount > 0 ? "Judge: \"Officer, you're up. Take the stand when you're ready.\""
-                                             : "Judge: \"Nothing of yours on my docket tonight, officer.\"");
+        if (k == 0) {
+            say("%s", courtCount > 0 ? "Judge: \"Officer, you're up. Take the stand when you're ready.\""
+                                     : "Judge: \"Nothing of yours on my docket tonight, officer.\"");
+            voice(courtCount > 0 ? VO_JUDGE_YOUREUP : VO_JUDGE_EMPTY, p.pos);
+        }
         else if (k == 1) say("Court officer: \"Witness stand's to the right of the bench.\"");
         else say("%s", v < 2 ? "Defense attorney: \"I hope your paperwork's in order, officer.\""
                              : "Defense attorney: \"Did you voucher the evidence? We'll see.\"");
@@ -284,8 +339,8 @@ void Game::staffTalk(int pi) {
                 if (rank >= 3 && v < 2) say("Desk Sgt.: \"Evening, %s. Anything you need, just say the word.\"", rankName(rank));
                 else if (rank == 2 && v < 2) say("Desk Sgt.: \"Sarge. Your squad's been asking for you.\"");
                 else if (arrests >= 10 && v == 2) say("Desk Sgt.: \"%d collars and counting. People are noticing, %s.\"", arrests, rankShort(rank));
-                else if (briefingStage < 4 && v == 3) say("Desk Sgt.: \"Roll call's in the back. The lieutenant's got a BOLO for you.\"");
-                else say("%s", L[v]);
+                else if (briefingStage < 4 && v == 3) { say("Desk Sgt.: \"Roll call's in the back. The lieutenant's got a BOLO for you.\""); voice(VO_DESK_ROLLCALL, p.pos); }
+                else { say("%s", L[v]); if (v == 1) voice(VO_DESK_COFFEE, p.pos); }
             }
         } else say("Officer: \"Hey. You working the Midtown sector tonight?\"");
         break;

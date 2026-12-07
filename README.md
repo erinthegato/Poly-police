@@ -132,7 +132,8 @@ More of the station house:
   your sector and a **BOLO** (car, colour, plate, why). The car shows up in traffic a while later;
   the radar flags its plate, and stopping it pays +50. The BOLO also sits on the CAD's Call tab,
   and the CAD's **Shift** tab keeps the running numbers for the tour.
-- **Your locker** gives the **end-of-tour report**: arrests, citations, warnings, court results,
+- **Your locker** also has the **first aid kit and fresh vests**: walk up hurt or with a used
+  vest and Cross patches you up to full. Otherwise it gives the **end-of-tour report**: arrests, citations, warnings, court results,
   BOLO stops, leads, cases, points and the lieutenant's verdict. File it (save) or sign off and
   start the next tour.
 - **The station is busy**: officers walk out to the lot and drive cruisers out through the gate
@@ -141,6 +142,28 @@ More of the station house:
   bays (the gate has a proper curb cut). Get in one to sign it out as your patrol car (the utility needs Senior Officer). Park in
   the **paint bay** and press Cross on foot to cycle through the paint schemes you've unlocked.
 - Prisoners and your partner follow your footsteps around desks, counters and walls.
+- **At night** the station's overheads go down, the desk lamp glows, and now and then a drunk
+  sleeps it off in cell B (talk to him through the bars). Walk out with evidence you haven't
+  vouchered and dispatch reminds you over the radio. Criminal Court has its own grey **C** on the GPS.
+
+## Damage and health
+
+- **Cars dent where they're hit**: a nose-first crash caves in the front, a side hit pushes in the
+  doors. Hard hits break headlights and taillights, crack the windshield (you see the spider web
+  from the driver's seat) and blow tires on corner hits. A crumpled front loses power, a flat
+  pulls the car to one side and slows it, and a wreck hit again can catch fire (get out). The
+  gauge cluster shows TIRE, LAMP, ENG and FIRE warnings.
+- **Repairs**: park in the lot's paint bay and press Cross on foot (dents, tires, glass, lights).
+  Out on the street with a wrecked car, pick **Request a spare car** on the radio: an officer
+  drives a fresh cruiser to you, parks it and walks off. Get in and it's your car.
+- **Officer health**: on foot you have two bars at the lower right, **HP** (green) and the
+  **VEST** (blue). Armed suspects shoot back while they run (and a cornered gunman may fire and
+  bolt); the vest stops most chest hits until it's spent. Cornered hostile suspects may throw
+  punches (tackle them, Square), cars knock you down, and hard crashes hurt from the driver's
+  seat. A car between you and the shooter is cover. HP creeps back to half on its own; the rest
+  needs the first aid kit in your locker.
+- **Officer down**: at zero HP dispatch calls a 10-13, you lose 50 points and wake up at the
+  precinct, sore and without a vest.
 
 ## How a traffic stop works
 
@@ -211,6 +234,11 @@ Points and arrests carry over between shifts. Make rank: **Police Officer**, **S
 utility and Highway navy paint, then Ghost grey, Midnight black and Heritage cream. The CAD shows
 your rank and what the next one takes.
 
+**Sergeant mode**: from Sergeant up, an extra unit patrols your district and the radio has orders
+for them: **back me up** (the nearest free unit drives to you and stays a while), **take this
+call** (hand an offered call to a unit, +5) and, in a pursuit, **set a perimeter** (units park on
+the corners ahead of the suspect; a runner near a perimeter car can't slip away).
+
 ## The in-car screens
 
 The UI lives inside the car:
@@ -246,9 +274,10 @@ highlighted. Convert `assets/music/xmb_theme.mp3` with Sony's `at3tool` or the o
 
 ### Voiced radio (optional)
 
-Dispatch, Air 3, K-9, your partner and male suspects can speak their lines. All 46 lines
-are recorded and ship in `pkgfiles/USRDIR/voices.bin` (dispatch, Air 3, K-9, both partners, male and
-female suspects). `make_voices.py` evens out the loudness of every line so shouts don't drown the radio. The game looks for
+Dispatch, Air 3, K-9, your partners, suspects, the desk sergeant, Lt. Moran and the judge
+speak their lines. The lines that are recorded ship in `pkgfiles/USRDIR/voices.bin`; the new
+desk sergeant, lieutenant, judge and second dispatcher lines (`desk.mp3`, `lieutenant.mp3`,
+`judge.mp3`, `dispatch2.mp3`) show as subtitles until their takes are added. `make_voices.py` evens out the loudness of every line so shouts don't drown the radio. The game looks for
 `voices.bin` (16 kHz IMA ADPCM, about 1 MB); without it every line still shows as a subtitle.
 
 1. Record each voice as one take with the lines from `source/game/Voices.h` in order and a
@@ -327,3 +356,5 @@ tools/make_font.py  regenerates the HUD font atlas
       officers coming and going, the desk phone)
 - [x] Search-warrant raids, stakeouts, court day; fully voiced radio and partners
 - [x] Criminal Court courtroom, evidence vouchering, female suspect voice, stakeout suspicion
+- [x] Car damage (dents, tires, lights, glass, fire), officer health with a separate vest bar, spare cars
+- [x] Sergeant orders (backup, hand off calls, perimeters), the precinct at night

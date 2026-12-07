@@ -159,7 +159,9 @@ void Game::updateK9(float dt) {
     Ped& dog = peds[k9Dog];
     Ped& h = peds[k9Handler];
     bool chase = pursuit && pursuitPed >= 0 && peds[pursuitPed].state == PED_FLEEING;
-    Vec2 scene = chase ? peds[pursuitPed].pos : (k9Target >= 0 && vehicles[k9Target].active ? vehicles[k9Target].pos : playerPos());
+    // (k9Target is a car while sniffing, but the runner's ped index during a chase or a guard)
+    bool carTarget = k9State != K9_CHASE && k9State != K9_GUARD && k9Target >= 0 && k9Target < MAX_VEHICLES;
+    Vec2 scene = chase ? peds[pursuitPed].pos : (carTarget && vehicles[k9Target].active ? vehicles[k9Target].pos : playerPos());
 
     if (k9State == K9_ENROUTE) {
         ai[k9Car].respondPos = scene;

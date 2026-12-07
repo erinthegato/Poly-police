@@ -53,7 +53,7 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
                     p.vel = vehicles[v].vel * 0.75f + n * (1.5f + closing * 0.2f);
                     p.fallDir = p.vel.normalized();
                     if (closing * 0.5f > events.crash) { events.crash = closing * 0.5f; events.crashPos = p.pos; }
-                    if (p.isPlayer) say("*You're hit by a car!*");
+                    if (p.isPlayer) { say("*You're hit by a car!*"); hurtOfficer(closing * 3.2f, HURT_CAR, vehicles[v].pos); }
                 }
             }
         }
@@ -145,6 +145,7 @@ void Game::updatePeds(float dt) {
         }
 
         case PED_FLEEING: {
+            if (p.brawl) { updateBrawler(i, dt); break; }
             // Run away from the officer. Try 8 directions and pick the most open one.
             Vec2 away = (p.pos - player.pos).normalized();
             Vec2 best = away;

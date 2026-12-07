@@ -2184,8 +2184,302 @@ static void testBridgeTraffic() {
     CHECK(worstBoro < 45, "no gridlock in the boroughs");
 }
 
+// ---- Car damage (dents, tires, lights, repair, spare car) and officer health (body + vest)
+static void testDamage() {
+    printf("[car damage & officer health]\n");
+    startFresh(7);
+    tap(&Input::triangle);
+    CHECK(G->playerInCar(), "in the cruiser");
+    Vehicle& car = G->vehicles[G->playerCar];
+    CHECK(!car.damaged() && G->officerHp == Game::OFFICER_MAX && G->vestHp == Game::VEST_MAX, "starts undamaged, full health and vest");
+    // Nose first into a building
+    car.pos = Vec2(G->world.avenueX(1) + 40.0f, G->world.streetZ(3));
+    car.heading = 0.0f;
+    car.vel = car.forward() * 22.0f;
+    car.yawRate = 0;
+    run(0.1f);
+    G->lastCarHealth = car.health;
+    held.r2 = 1.0f; run(2.0f); held.r2 = 0;
+    printf("  dents F%.2f R%.2f L%.2f R%.2f  lights %d  glass %d  health %.0f  officer %.0f\n", car.dent[0], car.dent[1], car.dent[2], car.dent[3],
+           car.brokenLights, car.windshieldCracked, car.health, G->officerHp);
+    CHECK(car.dent[Vehicle::DENT_FRONT] > 0.2f && car.dent[Vehicle::DENT_FRONT] > car.dent[Vehicle::DENT_REAR], "a head-on hit dents the front");
+    CHECK(car.brokenLights & 3, "the headlights broke");
+    CHECK(car.engineCondition() < 0.95f, "the engine is hurt");
+    CHECK(G->officerHp < Game::OFFICER_MAX, "a hard crash hurts the driver");
+    CHECK(G->vestHp == Game::VEST_MAX, "the vest doesn't matter in a crash");
+    // A corner hit flattens a tire; flats slow the car and pull it
+    Vehicle t;
+    t.reset(MODEL_SEDAN, Vec2(0, 0), 0.0f);
+    bool flat = false;
+    for (int k = 0; k < 30 && !flat; ++k) {
+        t.repair();
+        t.takeDamage(t.pos + t.forward() * (t.spec().length * 0.5f) + t.right() * (t.spec().width * 0.5f), 14.0f, 1000u + k * 7919u);
+        flat = t.flatTires != 0;
+    }
+    CHECK(flat, "hard corner hits can blow a tire");
+    t.repair();
+    CHECK(!t.damaged(), "repair makes the car like new");
+    // Officer on foot: bullets hit the vest first, the body bar is separate
+    tap(&Input::triangle);
+    run(0.5f);
+    CHECK(!G->playerInCar(), "on foot");
+    G->healOfficer();
+    for (int k = 0; k < 4; ++k) G->hurtOfficer(22.0f, Game::HURT_BULLET, G->playerPos() + Vec2(10, 0));
+    printf("  after 4 shots: health %.0f, vest %.0f\n", G->officerHp, G->vestHp);
+    CHECK(G->vestHp < Game::VEST_MAX, "the vest stopped rounds");
+    CHECK(G->officerHp > 30.0f, "the vest kept the officer up");
+    CHECK(G->hitFlash > 0.0f, "the screen flashes red");
+    G->healOfficer();
+    G->vestHp = 0.0f;
+    for (int k = 0; k < 4; ++k) G->hurtOfficer(22.0f, Game::HURT_BULLET, G->playerPos());
+    CHECK(G->officerHp < 20.0f && G->downTimer <= 0.0f, "without a vest four rounds nearly kill");
+    // Slow regen only goes to half
+    run(30.0f);
+    CHECK(G->officerHp > 20.0f && G->officerHp <= 50.01f, "health creeps back to half on its own");
+
+    // A cornered hostile suspect fights
+    G->healOfficer();
+    Ped& me = G->peds[G->playerPed];
+    int b = G->spawnPed(me.pos + headingDir(G->camYaw) * 3.0f, 0.0f, 0.5f);
+    CHECK(b >= 0, "spawned a brawler");
+    if (b >= 0) {
+        Ped& s = G->peds[b];
+        s.profile.attitude = ATT_HOSTILE;
+        s.state = PED_FLEEING; s.brawl = true; s.punchTimer = 0.3f; s.stamina = 0.0f;
+        G->startPursuit(-1, b);
+        if (G->partnerPed >= 0) G->peds[G->partnerPed].pos = me.pos + Vec2(0.0f, 70.0f);   // the partner is out of reach
+        float before = G->officerHp;
+        run(4.0f);
+        CHECK(G->officerHp < before, "punches hurt");
+        CHECK(G->vestHp > Game::VEST_MAX - 15.0f, "punches barely touch the vest");
+        G->camYaw = dirHeading(s.pos - me.pos);
+        if ((s.pos - me.pos).len() < 1.9f) tap(&Input::square);
+        CHECK(s.state == PED_TACKLED && !s.brawl, "a tackle ends the fight");
+        G->endPursuit(true);
+        s.active = false;
+    }
+
+    // An armed suspect on the run shoots back; a car between you is cover
+    G->healOfficer();
+    G->vestHp = Game::VEST_MAX;
+    int gnm = G->spawnPed(me.pos + Vec2(14.0f, 0.0f), 0.0f, 1.0f);
+    int shots = 0;
+    if (gnm >= 0) {
+        Ped& s = G->peds[gnm];
+        s.profile.attitude = ATT_HOSTILE; s.profile.contraband = ITEM_GUN; s.profile.searched = false;
+        s.state = PED_FLEEING; s.stamina = 1.0f;
+        G->startPursuit(-1, gnm);
+        for (int f = 0; f < 60 * 25; ++f) {
+            // keep him in range: he runs, we follow at 14 m
+            me.pos = s.pos - (s.pos - me.pos).normalized() * 14.0f;
+            G->update(held, 1.0f / 60.0f);
+            shots += G->events.gunshots;
+        }
+        printf("  %d shots in 25 s, health %.0f, vest %.0f\n", shots, G->officerHp, G->vestHp);
+        CHECK(shots >= 3, "the gunman fires while fleeing");
+        CHECK(G->officerHp < Game::OFFICER_MAX || G->vestHp < Game::VEST_MAX || G->downTimer > 0.0f, "some rounds hit");
+        // Cover check
+        Vec2 shooter = me.pos + Vec2(20.0f, 0.0f);
+        for (int v = 0; v < Game::MAX_VEHICLES; ++v)   // nothing else around to hide behind
+            if (v != G->playerCar && G->vehicles[v].active && (G->vehicles[v].pos - me.pos).len() < 30.0f) G->despawnVehicle(v);
+        Vehicle& c = G->vehicles[G->playerCar];
+        Vec2 keep = c.pos;
+        c.pos = me.pos + Vec2(2.2f, 0.0f);
+        CHECK(G->hasCover(shooter, me.pos), "a car between you and the shooter is cover");
+        c.pos = me.pos + Vec2(0.0f, 6.0f);
+        CHECK(!G->hasCover(shooter, me.pos), "in the open there is no cover");
+        c.pos = keep;
+        G->endPursuit(false);
+        s.active = false;
+    }
+
+    // Hit by a car on foot
+    G->healOfficer();
+    G->downTimer = 0.0f;
+    run(0.2f);
+    {
+        int v = -1;
+        for (int i = 0; i < Game::MAX_VEHICLES; ++i) if (!G->vehicles[i].active) { v = i; break; }
+        Vehicle& hit = G->vehicles[v];
+        hit.reset(MODEL_SEDAN, me.pos + Vec2(-4.0f, 0.0f), dirHeading(Vec2(1, 0)));
+        hit.vel = hit.forward() * 11.0f;
+        G->ai[v].mode = DRIVE_NONE;
+        float before = G->officerHp;
+        run(1.0f);
+        CHECK(G->officerHp < before - 10.0f, "being hit by a car hurts");
+        hit.active = false;
+    }
+
+    // Officer down: dispatch calls it, you wake up at the precinct without a vest
+    run(3.0f);
+    G->hurtOfficer(500.0f, Game::HURT_CAR, me.pos);
+    CHECK(G->downTimer > 0.0f && G->timesDown == 1, "officer down");
+    bool radio = false;
+    for (int k = 0; k < G->events.voiceCount; ++k) if (G->events.voiceLines[k] == VO_DSP_OFFICERDOWN) radio = true;
+    CHECK(radio, "dispatch calls the 10-13");
+    run(6.0f);
+    CHECK(G->downTimer <= 0.0f && G->officerHp > 40.0f && G->vestHp == 0.0f, "back on your feet, but no vest");
+    CHECK(G->playerInCar() && (G->vehicles[G->playerCar].pos - G->world.playerSpawn()).len() < 3.0f, "woke up at the precinct");
+    // The locker: first aid and a fresh vest
+    if (G->world.precinctInterior >= 0) {
+        const World& w = G->world;
+        const Interior& pr = w.interiors[w.precinctInterior];
+        tap(&Input::triangle);
+        run(0.3f);
+        me.pos = pr.toWorld(w.lockerU + 0.3f, w.lockerD);
+        G->camYaw = dirHeading(pr.across * -1.0f);
+        run(0.3f);
+        CHECK(G->deskSawHurt, "the desk sergeant notices you're hurt");
+        CHECK(strstr(G->prompt, "fresh vest") != 0, "the locker offers first aid");
+        tap(&Input::cross);
+        CHECK(G->officerHp == Game::OFFICER_MAX && G->vestHp == Game::VEST_MAX, "healed with a fresh vest");
+        CHECK(G->menu.id == MENU_NONE, "first aid doesn't open the report");
+    }
+
+    // Repair at the paint bay, and a spare car when yours is wrecked
+    const World::Lot& L = G->world.lot;
+    if (L.valid) {
+        Vehicle& mine = G->vehicles[G->playerCar];
+        mine.pos = L.paint; mine.vel = Vec2(0, 0);
+        mine.takeDamage(mine.pos + mine.forward() * 2.5f, 16.0f, 5u);
+        CHECK(mine.damaged(), "car is damaged");
+        me.pos = L.paint + Vec2(2.5f, 0.0f);
+        run(0.3f);
+        CHECK(strstr(G->prompt, "Repair") != 0, "the paint bay offers a repair");
+        tap(&Input::cross);
+        CHECK(!mine.damaged(), "repaired at the paint bay");
+    }
+    {
+        Vehicle& mine = G->vehicles[G->playerCar];
+        mine.pos = Vec2(G->world.avenueX(2) + 30.0f, G->world.streetZ(2) + World::LANE_OFFSET);
+        mine.heading = dirHeading(Vec2(1, 0));
+        mine.vel = Vec2(0, 0);
+        me.pos = mine.driverDoorPos() + mine.right() * -1.5f;
+        mine.health = 0.0f;
+        run(0.5f);
+        tap(&Input::select);
+        bool offered = false;
+        for (int k = 0; k < G->menu.count; ++k) if (G->menu.items[k].action == ACT_SPARE_CAR && G->menu.items[k].enabled) offered = true;
+        CHECK(offered, "the radio offers a spare car");
+        selectAction(ACT_SPARE_CAR);
+        CHECK(G->spareUnit >= 0, "a spare cruiser is on the way");
+        int old = G->playerCar;
+        for (int k = 0; k < 120 && G->spareCar < 0; ++k) run(1.0f);
+        CHECK(G->spareCar >= 0, "the spare arrived");
+        if (G->spareCar >= 0) {
+            int sp = G->spareCar;
+            CHECK(G->vehicles[sp].driver < 0 && (G->vehicles[sp].pos - me.pos).len() < 40.0f, "parked close by, the officer got out");
+            me.pos = G->vehicles[sp].driverDoorPos();
+            run(0.1f);
+            tap(&Input::triangle);
+            CHECK(G->playerCar == sp && G->playerInCar() && !strcmp(G->vehicles[sp].plate, "HCPD-27"), "the spare is your car now");
+            CHECK(strcmp(G->vehicles[old].plate, "HCPD-27") != 0, "the wreck is left for the tow");
+        }
+    }
+}
+
+// ---- Sergeant orders, the precinct at night, the evidence reminder
+static bool radioHas(int action) {
+    tap(&Input::select);
+    bool has = false;
+    for (int k = 0; k < G->menu.count; ++k) if (G->menu.items[k].action == action && G->menu.items[k].enabled) has = true;
+    return has;
+}
+static void closeMenu() { G->menu.id = MENU_NONE; run(0.1f); }
+
+static void testSergeantAndNight() {
+    printf("[sergeant mode & precinct at night]\n");
+    startFresh(11);
+    G->rank = 0;
+    run(2.0f);
+    CHECK(!radioHas(ACT_SGT_BACKUP), "an officer can't give orders");
+    closeMenu();
+    G->rank = 2;
+    run(8.0f);   // the sergeant's extra unit comes on the street
+    int units = 0;
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->ai[v].role == ROLE_PATROL) units++;
+    printf("  %d patrol units\n", units);
+    CHECK(units == Game::PATROL_UNITS + 1, "a sergeant has one more unit on patrol");
+    CHECK(radioHas(ACT_SGT_BACKUP), "Sergeant: the radio has 'back me up'");
+    selectAction(ACT_SGT_BACKUP);
+    int b = G->unitOnOrder(ORD_BACKUP);
+    CHECK(b >= 0 && G->ai[b].mode == DRIVE_RESPOND && G->vehicles[b].lightsOn, "a unit is on its way, lights on");
+    bool said = false;
+    for (int k = 0; k < G->events.voiceCount; ++k) if (G->events.voiceLines[k] == VO_DSP_UNITOK) said = true;
+    (void)said;
+    for (int k = 0; k < 150 && b >= 0 && G->ai[b].mode != DRIVE_STOPPED; ++k) run(1.0f);
+    if (b >= 0) {
+        printf("  backup %s %.0f m away, mode %d\n", G->vehicles[b].plate, (G->vehicles[b].pos - G->playerPos()).len(), G->ai[b].mode);
+        CHECK(G->ai[b].mode == DRIVE_STOPPED && (G->vehicles[b].pos - G->playerPos()).len() < 35.0f, "backup parked next to you");
+    }
+    // Hand an offered call to a unit
+    G->offerCallout(CALLOUT_DUI);
+    CHECK(G->calloutState == CO_OFFERED, "a call is offered");
+    CHECK(radioHas(ACT_SGT_CALL), "the radio can give the call to a unit");
+    int before = G->score;
+    selectAction(ACT_SGT_CALL);
+    CHECK(G->calloutState == CO_IDLE && G->unitOnOrder(ORD_CALL) >= 0 && G->score > before, "a unit took the call");
+    // A perimeter in a foot chase
+    Ped& me = G->peds[G->playerPed];
+    if (G->playerInCar()) { tap(&Input::triangle); run(0.5f); }
+    int r = G->spawnPed(me.pos + Vec2(6.0f, 0.0f), 0.0f, 0.5f);
+    if (r >= 0) {
+        G->peds[r].state = PED_FLEEING; G->peds[r].stamina = 1.0f; G->peds[r].profile.attitude = ATT_NERVOUS;
+        G->startPursuit(-1, r);
+        run(1.0f);
+        if (G->unitOnOrder(ORD_BACKUP) >= 0) G->releaseUnit(G->unitOnOrder(ORD_BACKUP));
+        if (G->unitOnOrder(ORD_CALL) >= 0) G->releaseUnit(G->unitOnOrder(ORD_CALL));
+        run(0.5f);
+        CHECK(radioHas(ACT_SGT_PERIMETER), "in a chase the radio can set a perimeter");
+        selectAction(ACT_SGT_PERIMETER);
+        CHECK(G->unitOnOrder(ORD_PERIMETER) >= 0, "units head for the perimeter");
+        G->endPursuit(false);
+        run(1.0f);
+        CHECK(G->unitOnOrder(ORD_PERIMETER) < 0, "perimeter units go back on patrol when it's over");
+        G->peds[r].active = false;
+    }
+
+    // Night: the precinct dims, a drunk sleeps it off in cell B
+    G->startShift(23 * 60);
+    const World& w = G->world;
+    if (w.precinctInterior >= 0) {
+        const Interior& pr = w.interiors[w.precinctInterior];
+        if (G->playerInCar()) { tap(&Input::triangle); run(0.5f); }
+        me.pos = pr.toWorld(w.deskU, w.deskD);
+        run(1.0f);
+        CHECK(G->lateNight(), "it's late");
+        CHECK(G->nightDrunk >= 0 && G->jailPed[1] == G->nightDrunk, "a drunk is in cell B");
+        const HoldingCell& c = w.cells[1];
+        me.pos = pr.toWorld(c.barsU - 0.9f, (c.d0 + c.d1) * 0.5f);
+        run(0.2f);
+        CHECK(strstr(G->prompt, "cell B") != 0, "you can talk to him through the bars");
+        tap(&Input::cross);
+        CHECK(strstr(G->subtitle, "cell B") != 0, "he mumbles something");
+        // He isn't interviewable
+        me.pos = pr.toWorld(w.interviewU, w.interviewD);
+        run(0.2f);
+        CHECK(strstr(G->prompt, "Nobody") != 0, "the drunk is not an interview");
+
+        // Leaving with seized evidence: dispatch reminds you
+        G->courtCount = 1;
+        strcpy(G->court[0].name, "Test Case");
+        G->court[0].needsEvidence = true; G->court[0].evidenceIn = false;
+        me.pos = pr.toWorld(w.deskU, w.deskD);
+        run(0.5f);
+        me.pos = pr.doorPos() - pr.inward * 3.0f;
+        bool reminded = false;
+        for (int f = 0; f < 60 * 8; ++f) {
+            G->update(held, 1.0f / 60.0f);
+            for (int k = 0; k < G->events.voiceCount; ++k) if (G->events.voiceLines[k] == VO_DSP_EVIDENCE) reminded = true;
+        }
+        CHECK(reminded, "dispatch reminds you to voucher the evidence");
+        G->courtCount = 0;
+    }
+}
+
 int main(int argc, char** argv) {
     // "pc_tests interiors" runs just one group while working on it
+    if (argc > 1 && !strcmp(argv[1], "damage")) { testDamage(); testSergeantAndNight(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); testPrecinctExtras(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     testStartAndDrive();
     testHandlingAndCrash();
@@ -2222,6 +2516,8 @@ int main(int argc, char** argv) {
     testSubway();
     testVoices();
     testBridgeTraffic();
+    testDamage();
+    testSergeantAndNight();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

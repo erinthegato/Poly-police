@@ -30,6 +30,8 @@ void Game::initAiOnLane(int v, const Node& from, const Node& to) {
     d.racer = false;
     d.stuckCount = 0;
     d.sceneTimer = 0.0f;
+    d.order = ORD_NONE;
+    d.orderTimer = 0.0f;
 }
 
 Node Game::pickNextNode(int v, const Node& from, const Node& to) {

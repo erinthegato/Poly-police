@@ -10,7 +10,8 @@
 #include <stdint.h>
 #include <string.h>
 
-enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, SPK_SUSPECT, SPK_SUSPECT_F, SPK_COUNT };
+enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, SPK_SUSPECT, SPK_SUSPECT_F,
+                    SPK_DISPATCH2, SPK_DESK, SPK_LT, SPK_JUDGE, SPK_COUNT };
 
 // VO(id, speaker, text). Keep each speaker's lines together and in recording order.
 #define VOICE_LINES \
@@ -59,7 +60,35 @@ enum VoiceSpeaker { SPK_DISPATCH = 0, SPK_AIR, SPK_K9, SPK_KOWALSKI, SPK_REYES, 
     VO(SF_GETAWAY,     SPK_SUSPECT_F, "Get away from me!") \
     VO(SF_GIVEUP,      SPK_SUSPECT_F, "Don't shoot! I give up!") \
     VO(SF_NOTHING,     SPK_SUSPECT_F, "I didn't do nothing!") \
-    VO(SF_GETTINGOUT,  SPK_SUSPECT_F, "Okay, okay. I'm getting out.")
+    VO(SF_GETTINGOUT,  SPK_SUSPECT_F, "Okay, okay. I'm getting out.") \
+    VO(DSP_UNDERFIRE,  SPK_DISPATCH2, "All units, twenty-seven reports shots fired at officers. All units respond!") \
+    VO(DSP_OFFICERDOWN, SPK_DISPATCH2, "Ten-thirteen! Officer down! All units, twenty-seven needs help!") \
+    VO(DSP_EVIDENCE,   SPK_DISPATCH2, "Twenty-seven, reminder: you've got evidence that still needs vouchering.") \
+    VO(DSP_UNITOK,     SPK_DISPATCH2, "Copy, sergeant. Unit's on the way.") \
+    VO(DESK_BLOTTER,   SPK_DESK,     "Alright, they're on the blotter. Put 'em in the cells, back on the right.") \
+    VO(DESK_GUN,       SPK_DESK,     "A gun collar. The lab's gonna want that weapon tonight.") \
+    VO(DESK_WARRANT,   SPK_DESK,     "Felony warrant, huh? Detectives have been looking for this one.") \
+    VO(DESK_DUI,       SPK_DESK,     "DUI. They can sleep it off in here.") \
+    VO(DESK_DRUGS,     SPK_DESK,     "Narcotics. I'll call the lab for the evidence.") \
+    VO(DESK_STOLEN,    SPK_DESK,     "Stolen property. Somebody's gonna be glad to get that back.") \
+    VO(DESK_FOUGHT,    SPK_DESK,     "Fought you, did they? Write it all up.") \
+    VO(DESK_LODGE,     SPK_DESK,     "Don't worry about it, I'll have somebody put 'em inside.") \
+    VO(DESK_PHONE1,    SPK_DESK,     "Twenty-seventh, Sergeant Ruiz. No ma'am, that's a three-one-one call.") \
+    VO(DESK_PHONE2,    SPK_DESK,     "Twenty-seven. Uh-huh. I'll send a car when one frees up.") \
+    VO(DESK_ROLLCALL,  SPK_DESK,     "Roll call's in the back. The lieutenant's got a BOLO for you.") \
+    VO(DESK_COFFEE,    SPK_DESK,     "Coffee machine's broken again. Don't ask.") \
+    VO(DESK_HURT,      SPK_DESK,     "You look like hell. First aid kit's in the locker room.") \
+    VO(LT_LISTEN,      SPK_LT,       "Alright, listen up.") \
+    VO(LT_BOLO,        SPK_LT,       "Here's your BOLO for tonight. Driver's a felon. Eyes open.") \
+    VO(LT_DISMISS,     SPK_LT,       "That's it. Be safe out there. Dismissed.") \
+    VO(LT_OUTSTANDING, SPK_LT,       "Outstanding tour. That goes in your file.") \
+    VO(LT_SOLID,       SPK_LT,       "Solid work out there. Keep it up.") \
+    VO(LT_BAD,         SPK_LT,       "Too many bad collars. Slow down and get it right.") \
+    VO(JUDGE_GUILTY,   SPK_JUDGE,    "Guilty. The court thanks you for your testimony.") \
+    VO(JUDGE_MISMATCH, SPK_JUDGE,    "Your testimony doesn't match the record. Case dismissed.") \
+    VO(JUDGE_NOEVID,   SPK_JUDGE,    "Without the evidence, I have no choice. Case dismissed.") \
+    VO(JUDGE_YOUREUP,  SPK_JUDGE,    "Officer, you're up. Take the stand when you're ready.") \
+    VO(JUDGE_EMPTY,    SPK_JUDGE,    "Nothing of yours on my docket tonight, officer.")
 
 enum VoiceLine {
 #define VO(id, spk, text) VO_##id,
@@ -85,7 +114,7 @@ inline const char* voiceName(int line) {
     return line >= 0 && line < VO_COUNT ? N[line] : "";
 }
 // Radio voices are heard through the car / shoulder radio; the rest out loud where the person is.
-inline bool voiceOnRadio(int line) { int s = voiceSpeaker(line); return s == SPK_DISPATCH || s == SPK_AIR || line == VO_K9_ENROUTE || line == VO_K9_ALERT; }
+inline bool voiceOnRadio(int line) { int s = voiceSpeaker(line); return s == SPK_DISPATCH || s == SPK_DISPATCH2 || s == SPK_AIR || line == VO_K9_ENROUTE || line == VO_K9_ALERT; }
 
 // The bank in memory: clips are looked up by line name, so a bank built from an older list still works.
 struct VoiceBank {

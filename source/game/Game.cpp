@@ -103,6 +103,7 @@ void Game::init(uint32_t seed) {
         for (int k = 0; k < 3; ++k) staffPed[i][k] = -1;
     }
     for (int c = 0; c < World::CELLS; ++c) { jailPed[c] = -1; cellDoor[c] = 1.0f; }
+    nightDrunk = -1; drunkTalk = 0.0f;
     lockupPed = -1; lockupCell = 0; trailSeq = 0;
     interviewPed = -1; pendingLead = 0;
     briefingStage = 0; briefingTimer = 0.0f; briefingPed = -1;
@@ -146,7 +147,9 @@ void Game::init(uint32_t seed) {
     calloutVehicle = calloutPed = -1; calloutSpotted = false;
     calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
-    emsUnit = fireUnit = -1;
+    emsUnit = fireUnit = spareUnit = spareCar = -1;
+    lastInterior = -1; evidenceRemind = 0.0f;
+    healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
     partnerPed = -1;
     partnerTimer = 0.0f;
@@ -439,6 +442,8 @@ void Game::step(float dt) {
     }
     managePatrols(dt);
     manageEmergencyUnits(dt);
+    updateCombat(dt);
+    manageReminders(dt);
     updatePartner(dt);
     radioChatter(dt);
     updateCamera(dt);
@@ -581,6 +586,17 @@ void Game::tryEnterOrExit() {
             if (lotCar[1] == best) lotCar[1] = -1;
             saveRequested = true;
             notice(2, "Signed out a %s from the lot.", carChoice ? "police utility" : "cruiser");
+        }
+        if (best == spareCar) {
+            // The wreck stays for the tow truck; the spare is your patrol car now
+            if (playerCar != best && vehicles[playerCar].active) strcpy(vehicles[playerCar].plate, "HCPD-33");
+            strcpy(vehicles[best].plate, "HCPD-27");
+            uint8_t c[3];
+            liveryColor(livery, c);
+            vehicles[best].color[0] = c[0]; vehicles[best].color[1] = c[1]; vehicles[best].color[2] = c[2];
+            spareCar = -1;
+            hasWaypoint = false;
+            notice(2, "You're back in service with the spare cruiser.");
         }
         enterVehicleAsDriver(playerPed, best);
         playerCar = best;
@@ -912,6 +928,7 @@ void Game::updatePartner(float dt) {
         p.walkSpeed = 6.3f;   // nearly as fast as the player's sprint
         if ((s.pos - p.pos).len() < 1.4f) {
             s.state = PED_TACKLED;
+            s.brawl = false;
             s.stateTimer = 0.0f;
             s.vel = Vec2(0, 0);
             events.tackles++;
@@ -981,6 +998,37 @@ void Game::manageEmergencyUnits(float dt) {
         Vehicle& car = vehicles[v];
         AiDriver& d = ai[v];
         if (!car.active || d.role != ROLE_EMS) continue;
+        if (v == spareUnit) {   // the spare cruiser: pull up next to the officer, hand it over
+            if (d.mode == DRIVE_RESPOND) {
+                d.respondPos = playerPos();
+                if ((car.pos - playerPos()).len() < 30.0f) { d.mode = DRIVE_STOPPED; d.sceneTimer = 0.0f; }   // pull over and brake
+            }
+            if (d.mode == DRIVE_STOPPED) d.sceneTimer += dt;
+            if (d.mode == DRIVE_STOPPED && (car.speed() < 0.4f || d.sceneTimer > 6.0f)) {
+                d.mode = DRIVE_PARKED;
+                d.role = ROLE_CIVILIAN;
+                car.siren = SIREN_OFF;
+                car.lightsOn = false;
+                car.controls = VehicleControls();
+                car.controls.handbrake = true;
+                if (car.driver >= 0) {
+                    Ped& o = peds[car.driver];
+                    o.vehicle = -1;
+                    o.pos = car.driverDoorPos();
+                    o.heading = car.heading - PI * 0.5f;
+                    o.state = PED_STANDING;
+                    o.target = o.pos;
+                    car.driver = -1;
+                    events.doorSlams++;
+                }
+                spareUnit = -1;
+                spareCar = v;
+                notice(1, "Officer: \"Here's your spare, twenty-seven. Keys are in it.\"");
+                hasWaypoint = true;
+                waypoint = car.pos;
+            }
+            continue;
+        }
         if (d.mode == DRIVE_RESPOND && (car.pos - d.respondPos).len() < 24.0f) {
             d.mode = DRIVE_STOPPED;     // on scene: lights stay on, siren off
             car.siren = SIREN_OFF;
@@ -1109,6 +1157,8 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
 
 void Game::despawnVehicle(int v) {
     Vehicle& car = vehicles[v];
+    if (v == spareUnit) spareUnit = -1;
+    if (v == spareCar) spareCar = -1;
     // An officer standing outside this car (AI traffic stop) leaves with it.
     for (int i = 0; i < MAX_PEDS; ++i)
         if (peds[i].active && !peds[i].isPlayer && peds[i].vehicle < 0 && peds[i].homeCar == v && peds[i].isCop) peds[i].active = false;
@@ -1124,7 +1174,7 @@ bool Game::isInvolved(int v) const {
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
-           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3);
+           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3) || v == spareCar || v == spareUnit || ai[v].order != ORD_NONE;
 }
 
 void Game::manageTraffic(float dt) {

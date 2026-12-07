@@ -11,7 +11,7 @@ struct GpuMesh { GLuint vbo, ibo; GLsizei indexCount; };
 GpuMesh gpu[MeshLibrary::MESH_COUNT];
 
 GLuint worldProg, hudProg, fontTex;
-GLint uMvp, uModel, uTint, uFlash;
+GLint uMvp, uModel, uTint, uFlash, uDent, uDentBox;
 GLint uSunDir, uSunColor, uSky, uHorizon, uGround, uFogColor, uFogParams, uEye, uWeather;
 GLint uHudMvp, uFontTex;
 
@@ -76,6 +76,8 @@ void drawItem(const DrawItem& it, const Mat4& viewProj) {
     glUniformMatrix4fv(uModel, 1, GL_FALSE, it.model.m);
     glUniform4fv(uTint, 1, it.tint);
     glUniform4fv(uFlash, 1, it.flash);
+    glUniform4fv(uDent, 1, it.dent);
+    glUniform4fv(uDentBox, 1, it.dentBox);
     glDrawElements(GL_TRIANGLES, g.indexCount, GL_UNSIGNED_SHORT, (void*)0);
 }
 
@@ -128,6 +130,8 @@ bool Renderer::init() {
     uModel = glGetUniformLocation(worldProg, "model");
     uTint = glGetUniformLocation(worldProg, "tint");
     uFlash = glGetUniformLocation(worldProg, "flash");
+    uDent = glGetUniformLocation(worldProg, "dent");
+    uDentBox = glGetUniformLocation(worldProg, "dentBox");
     uSunDir = glGetUniformLocation(worldProg, "sunDir");
     uSunColor = glGetUniformLocation(worldProg, "sunColor");
     uSky = glGetUniformLocation(worldProg, "skyColor");

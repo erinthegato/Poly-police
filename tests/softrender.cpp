@@ -57,6 +57,8 @@ static Vec3 shade(const Scene& sc, const DrawItem& it, const CV& v, float* alpha
     if (mat >= 243 && mat <= 245) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.06f; shin = 8; }
     if (mat >= 247 && mat <= 249) { base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2])); spec = 0.12f; shin = 10; }
     bool personInRoom = ((mat >= 228 && mat <= 232) || (mat >= 243 && mat <= 249)) && it.flash[3] > 1.5f;
+    if (personInRoom) base = base * (1.0f - clampf(it.flash[3] - 2.0f, 0.0f, 1.0f));
+    if (mat >= 175 && mat <= 181) base = mul3(base, Vec3(it.tint[0], it.tint[1], it.tint[2]));
     if ((mat >= 175 && mat <= 181) || personInRoom) {   // rooms: own lighting, tile / wood floors
         int surf = personInRoom ? 4 : 4 + (int)floorf((mat - 176) * 0.5f + 0.5f);
         if (surf == 5) {
@@ -270,7 +272,7 @@ static void drawItem(const Scene& sc, const MeshLibrary& lib, const DrawItem& it
         CV v[3];
         for (int k = 0; k < 3; ++k) {
             const Vertex& s = m.vertices[m.indices[i + k]];
-            Vec3 p(s.x, s.y, s.z);
+            Vec3 p = it.dent[0] + it.dent[1] + it.dent[2] + it.dent[3] > 0.0f ? dentVertex(it, Vec3(s.x, s.y, s.z)) : Vec3(s.x, s.y, s.z);
             Vec3 c = mvp.transformPoint(p);
             v[k].x = c.x; v[k].y = c.y; v[k].z = c.z;
             v[k].w = mvp.at(3, 0) * p.x + mvp.at(3, 1) * p.y + mvp.at(3, 2) * p.z + mvp.at(3, 3);
@@ -292,7 +294,7 @@ static void drawCanvas(const Scene& sc, const Canvas& c) {
             Vec3 cl = c.mvp.transformPoint(p);
             v[k].x = cl.x; v[k].y = cl.y; v[k].z = cl.z;
             v[k].w = c.mvp.at(3, 0) * p.x + c.mvp.at(3, 1) * p.y + c.mvp.at(3, 3);
-            if (!c.depthTest) v[k].z = -v[k].w;  // always in front
+            if (!c.depthTest) v[k].z = -v[k].w * 0.9f;  // always in front (just inside the near plane)
             v[k].u = hv[k].u; v[k].v = hv[k].v;
             v[k].r = hv[k].r / 255.0f; v[k].g = hv[k].g / 255.0f; v[k].b = hv[k].b / 255.0f; v[k].a = hv[k].a / 255.0f;
             v[k].wp = Vec3(); v[k].n = Vec3(0, 0, 1);
@@ -806,6 +808,80 @@ int main(int argc, char** argv) {
         look(Vec3(top.x, World::SUB_FLOOR + 1.65f, top.z + World::STAIR_LEN + 3.0f), Vec3(top.x, -1.0f, top.z));
         shot(dir, "45_subway_stairs");
         me.underground = false;
+    }
+    // Damage: dents, a flat, smashed lights, a burning wreck; the cracked windshield and the hurt officer
+    {
+        Ped& me = game.peds[game.playerPed];
+        me.underground = false;
+        for (int k = 0; k < 4 && game.playerInCar(); ++k) {
+            Input none, t; t.triangle = true;
+            game.vehicles[game.playerCar].vel = Vec2(0, 0);
+            game.update(none, 1.0f / 60.0f); game.update(t, 1.0f / 60.0f);
+        }
+        printf("damage shots: in car %d\n", (int)game.playerInCar());
+        Vec2 row = w.nodePos(Node{2, 3}) + Vec2(25.0f, World::CURB_OFFSET);
+        clearArea(row, 70.0f);
+        int a = placeCar(MODEL_SEDAN, row, PI * 0.5f, 120, 20, 24);
+        int b = placeCar(MODEL_TAXI, row + Vec2(7.5f, 0), PI * 0.5f, 240, 190, 20);
+        int c = placeCar(MODEL_COMPACT, row + Vec2(15.0f, 0), PI * 0.5f, 200, 200, 205);
+        if (a >= 0) { Vehicle& v = game.vehicles[a]; v.dent[Vehicle::DENT_FRONT] = 0.85f; v.brokenLights = 3; v.windshieldCracked = true; v.health = 20.0f; }
+        if (b >= 0) { Vehicle& v = game.vehicles[b]; v.dent[Vehicle::DENT_LEFT] = 0.8f; v.dent[Vehicle::DENT_REAR] = 0.4f; v.flatTires = 1 | 4; v.brokenLights = 4; }
+        if (c >= 0) { Vehicle& v = game.vehicles[c]; v.dent[Vehicle::DENT_FRONT] = 0.7f; v.dent[Vehicle::DENT_RIGHT] = 0.5f; v.health = 0.0f; v.fireTimer = 20.0f; }
+        me.pos = row + Vec2(0.0f, -12.0f);
+        look(Vec3(row.x - 6.0f, 1.7f, row.z - 8.5f), Vec3(row.x + 8.0f, 0.7f, row.z));
+        shot(dir, "60_damaged_cars");
+        look(Vec3(row.x + 10.0f, 1.2f, row.z - 4.5f), Vec3(row.x + 5.5f, 0.5f, row.z));
+        shot(dir, "61_taxi_side_hit");
+        look(Vec3(row.x + 9.0f, 1.6f, row.z - 7.0f), Vec3(row.x + 15.0f, 0.9f, row.z));
+        shot(dir, "60b_burning_wreck");
+        // The officer on foot, just hit: health low, vest half gone
+        game.officerHp = 26.0f; game.vestHp = 45.0f; game.hitFlash = 0.8f;
+        look(Vec3(row.x - 2.0f, 1.68f, row.z - 10.0f), Vec3(row.x + 12.0f, 1.2f, row.z));
+        shot(dir, "62_officer_hurt_hud");
+        game.healOfficer(); game.hitFlash = 0.0f;
+        // In the cruiser with a cracked windshield
+        Vehicle& mine = game.vehicles[game.playerCar];
+        mine.reset(mine.model, row + Vec2(-25.0f, 0.0f), PI * 0.5f);
+        mine.windshieldCracked = true; mine.flatTires = 1; mine.brokenLights = 1; mine.health = 40.0f;
+        me.pos = mine.driverDoorPos();
+        Input t; t.triangle = true; game.update(t, 1.0f / 60.0f);
+        Input none;
+        for (int f = 0; f < 20; ++f) game.update(none, 1.0f / 60.0f);
+        shot(dir, "63_cracked_windshield");
+        mine.repair();
+        for (int k = 0; k < 4 && game.playerInCar(); ++k) { game.update(none, 1.0f / 60.0f); game.update(t, 1.0f / 60.0f); }
+    }
+
+    // Walking into the diner: the door swings back toward the wall, out of the way
+    for (int i = 0; i < w.interiorCount; ++i) {
+        const Interior& r = w.interiors[i];
+        if (r.type != INT_DINER) continue;
+        Ped& me = game.peds[game.playerPed];
+        me.pos = r.toWorld(r.doorU, -0.4f);
+        Input none;
+        for (int f = 0; f < 60; ++f) game.update(none, 1.0f / 60.0f);
+        Vec2 e = r.toWorld(r.doorU, -0.5f), t = r.toWorld(r.doorU, 4.0f);
+        look(Vec3(e.x, 1.68f, e.z), Vec3(t.x, 1.5f, t.z));
+        shot(dir, "64_diner_doorway");
+        break;
+    }
+
+    // The precinct at night: the overheads dimmed, the desk lamp on, a drunk sleeping in cell B
+    if (w.precinctInterior >= 0) {
+        game.startShift(23 * 60);
+        const Interior& r = w.interiors[w.precinctInterior];
+        for (int i = 0; i < Game::MAX_PEDS; ++i)   // make room: everyone out on the streets goes home
+            if (i != game.playerPed && game.peds[i].active && game.peds[i].state != PED_STAFF && game.peds[i].vehicle < 0) game.peds[i].active = false;
+        Ped& me = game.peds[game.playerPed];
+        me.pos = r.toWorld(w.deskU, w.deskD);
+        Input none;
+        for (int f = 0; f < 120; ++f) game.update(none, 1.0f / 60.0f);
+        Vec2 d0 = r.toWorld(w.deskU - 3.5f, 1.5f), d1 = r.toWorld(w.deskU, 7.5f);
+        look(Vec3(d0.x, 1.7f, d0.z), Vec3(d1.x, 1.6f, d1.z));
+        shot(dir, "65_precinct_night");
+        Vec2 c0 = r.toWorld(w.cells[1].barsU - 0.6f, w.cells[1].benchD), c1 = r.toWorld(w.cells[1].benchU, w.cells[1].benchD);
+        look(Vec3(c0.x, 1.55f, c0.z), Vec3(c1.x, 0.8f, c1.z));
+        shot(dir, "66_drunk_tank");
     }
     return 0;
 }

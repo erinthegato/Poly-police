@@ -468,6 +468,7 @@ void Game::manageBriefing(float dt) {
         lt.homeHeading = dirHeading(mapAt - lt.pos);
         lt.waveTimer = 3.5f;
         say("Lt. Moran: \"Alright, listen up. Twenty-seven, you've got %s.\"", SECTORS[rng.next() % 4]);
+        voice(VO_LT_LISTEN, lt.pos);
         briefingTimer = 4.5f;
         briefingStage = 2;
     } else if (briefingStage == 2) {
@@ -488,6 +489,7 @@ void Game::manageBriefing(float dt) {
         char col[16];
         colorName(boloColor, col, sizeof(col));
         say("Lt. Moran: \"BOLO: %s %s, plate %s, wanted for %s. Driver is a felon. Eyes open.\"", col, modelName(boloModel), boloPlate, boloReason);
+        voice(VO_LT_BOLO, lt.pos);
         addCadLog(1, "BOLO %s %s %s (%s)", col, modelName(boloModel), boloPlate, boloReason);
         briefingTimer = 5.5f;
         briefingStage = 3;
@@ -495,6 +497,7 @@ void Game::manageBriefing(float dt) {
         lt.homeHeading = dirHeading(room.inward);
         lt.waveTimer = 1.2f;
         say("Lt. Moran: \"That's it. Be safe out there. Dismissed.\"");
+        voice(VO_LT_DISMISS, lt.pos);
         briefingStage = 4;
     }
 }
@@ -576,6 +579,15 @@ void Game::manageLot(float dt) {
             return;
         }
     const Vehicle& mine = vehicles[playerCar];
+    if ((me - L.paint).len() < 4.0f && (mine.pos - L.paint).len() < 5.0f && mine.speed() < 0.5f && mine.damaged() && mine.fireTimer <= 0.0f) {
+        snprintf(prompt, sizeof(prompt), "Cross: Repair your car (%d%%)", (int)(mine.health + 0.5f));
+        if (pressed(&Input::cross)) {
+            inputEaten = true;
+            vehicles[playerCar].repair();
+            notice(2, "Garage: dents out, new tires, new glass. Good as new.");
+        }
+        return;
+    }
     if ((me - L.paint).len() < 4.0f && (mine.pos - L.paint).len() < 5.0f && mine.speed() < 0.5f) {
         snprintf(prompt, sizeof(prompt), "Cross: Repaint your car (%s)", liveryName(livery));
         if (pressed(&Input::cross)) {
@@ -622,11 +634,14 @@ void Game::manageLife(float dt) {
     if (phoneRing > 0.0f) {
         phoneRing -= dt;
         if (phoneRing <= 0.0f && playerInterior == pr && (peds[playerPed].pos - phonePos).len() < 14.0f && !subtitle[0]) {
-            static const char* L4[4] = {"Desk Sgt. (phone): \"Twenty-seven, Sergeant Ruiz... No ma'am, that's a 311 call.\"",
+            static const char* L4[4] = {"Desk Sgt. (phone): \"Twenty-seventh, Sergeant Ruiz... No ma'am, that's a 311 call.\"",
                                         "Desk Sgt. (phone): \"Twenty-seven... Yeah, he's here. Hold on.\"",
                                         "Desk Sgt. (phone): \"Precinct... Your car was towed, sir, not stolen.\"",
                                         "Desk Sgt. (phone): \"Twenty-seven. Uh-huh. I'll send a car when one frees up.\""};
-            say("%s", L4[rng.next() % 4]);
+            int pick = rng.next() % 4;
+            say("%s", L4[pick]);
+            if (pick == 0) voice(VO_DESK_PHONE1, phonePos);
+            else if (pick == 3) voice(VO_DESK_PHONE2, phonePos);
         }
     }
 
@@ -769,12 +784,14 @@ void Game::openReport() {
     addMenuItem(t, ACT_REPORT_INFO, false);
     // The lieutenant's word on it
     const char* word;
-    if (bad >= 2) word = "Lt.: \"Too many bad collars. Slow down, get it right.\"";
-    else if (pts >= 800 || shiftCases > 0) word = "Lt.: \"Outstanding tour. That goes in your file.\"";
-    else if (pts >= 300) word = "Lt.: \"Solid work out there. Keep it up.\"";
+    int ltLine = -1;
+    if (bad >= 2) { word = "Lt.: \"Too many bad collars. Slow down, get it right.\""; ltLine = VO_LT_BAD; }
+    else if (pts >= 800 || shiftCases > 0) { word = "Lt.: \"Outstanding tour. That goes in your file.\""; ltLine = VO_LT_OUTSTANDING; }
+    else if (pts >= 300) { word = "Lt.: \"Solid work out there. Keep it up.\""; ltLine = VO_LT_SOLID; }
     else if (pts > 0) word = "Lt.: \"Quiet tour. They can't all be busy.\"";
     else word = "Lt.: \"I need more than that from you, officer.\"";
     addMenuItem(word, ACT_REPORT_INFO, false);
+    if (ltLine >= 0) voiceRadio(ltLine);
     if (shiftConvictions + shiftDismissed > 0) {
         snprintf(t, sizeof(t), "Night court: %d convicted, %d dismissed", shiftConvictions, shiftDismissed);
         addMenuItem(t, ACT_REPORT_INFO, false);
@@ -893,17 +910,37 @@ void Game::courtAnswerPick(int option) {
         shiftConvictions++;
         score += pts;
         say("Judge: \"Guilty. %s, the court thanks you for your testimony.\" +%d", rankShort(rank), pts);
+        voiceRadio(VO_JUDGE_GUILTY);
     } else if (noEvidence) {
         shiftDismissed++;
         score -= 20;
-        say("Defense: \"The evidence was never vouchered.\" Judge: \"Case dismissed.\" -20");
+        say("Defense: \"The evidence was never vouchered.\" Judge: \"Without the evidence, I have no choice. Case dismissed.\" -20");
+        voiceRadio(VO_JUDGE_NOEVID);
     } else {
         shiftDismissed++;
         score -= 20;
         say("Judge: \"Your testimony doesn't match the record. Case dismissed.\" -20");
+        voiceRadio(VO_JUDGE_MISMATCH);
     }
     addCadLog(convicted ? 1 : 2, "Court: People v. %s, %s", c.name, convicted ? "convicted" : "dismissed");
     courtAt++;
     courtQ = 0;
     openCourtQuestion();
+}
+
+// ================================================================== reminders
+// Walked out of the precinct with seized items still on you: dispatch nudges you a few seconds later.
+void Game::manageReminders(float dt) {
+    int pr = world.precinctInterior;
+    if (pr >= 0 && lastInterior == pr && playerInterior != pr && evidenceHeld() > 0) evidenceRemind = 5.0f;
+    lastInterior = playerInterior;
+    if (evidenceRemind > 0.0f) {
+        evidenceRemind -= dt;
+        if (playerInterior == pr || evidenceHeld() == 0) evidenceRemind = 0.0f;
+        else if (evidenceRemind <= 0.0f) {
+            voiceRadio(VO_DSP_EVIDENCE);
+            events.radioChirps++;
+            notice(1, "Dispatch: Twenty-seven, reminder: you've got evidence that still needs vouchering (evidence window, precinct).");
+        }
+    }
 }

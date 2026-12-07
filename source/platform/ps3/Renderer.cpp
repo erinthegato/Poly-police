@@ -43,7 +43,7 @@ static rsxFragmentProgram* hudFp = (rsxFragmentProgram*)hud_fpo;
 static void* worldVpUcode;
 static void* hudVpUcode;
 static u32 worldFpOffset, hudFpOffset;
-static rsxProgramConst *cMvp, *cModel, *cTint, *cFlash;
+static rsxProgramConst *cMvp, *cModel, *cTint, *cFlash, *cDent, *cDentBox;
 static rsxProgramConst *cSunDir, *cSunColor, *cSkyColor, *cHorizon, *cGround, *cFogColor, *cFogParams, *cEye, *cWeather;
 static rsxProgramConst* cHudMvp;
 static rsxProgramAttrib* fontTexUnit;
@@ -182,6 +182,8 @@ bool Renderer::init() {
     cModel = rsxVertexProgramGetConst(worldVp, "model");
     cTint = rsxVertexProgramGetConst(worldVp, "tint");
     cFlash = rsxVertexProgramGetConst(worldVp, "flash");
+    cDent = rsxVertexProgramGetConst(worldVp, "dent");
+    cDentBox = rsxVertexProgramGetConst(worldVp, "dentBox");
     cSunDir = rsxFragmentProgramGetConst(worldFp, "sunDir");
     cSunColor = rsxFragmentProgramGetConst(worldFp, "sunColor");
     cSkyColor = rsxFragmentProgramGetConst(worldFp, "skyColor");
@@ -320,6 +322,8 @@ static void drawItem(const DrawItem& it, const Mat4& viewProj) {
     rsxSetVertexProgramParameter(context, worldVp, cModel, it.model.m);
     rsxSetVertexProgramParameter(context, worldVp, cTint, it.tint);
     rsxSetVertexProgramParameter(context, worldVp, cFlash, it.flash);
+    rsxSetVertexProgramParameter(context, worldVp, cDent, it.dent);
+    rsxSetVertexProgramParameter(context, worldVp, cDentBox, it.dentBox);
     rsxDrawIndexArray(context, GCM_TYPE_TRIANGLES, g.indexOffset, g.indexCount, GCM_INDEX_TYPE_16B, GCM_LOCATION_RSX);
 }
 

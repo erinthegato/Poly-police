@@ -226,7 +226,7 @@ void Game::updateFootChase(float dt) {
     float dist = (s.pos - me.pos).len();
     if (playerInCar()) dist = (s.pos - playerPos()).len();
     if (s.state == PED_FLEEING) {
-        lostTimer = (dist > 80.0f && !airHasEyes) ? lostTimer + dt : maxf(0.0f, lostTimer - dt);
+        lostTimer = (dist > 80.0f && !airHasEyes && !perimeterHolds(s.pos)) ? lostTimer + dt : maxf(0.0f, lostTimer - dt);
         if (lostTimer > 12.0f) { endPursuit(false); return; }
         if (!playerInCar() && dist < 3.0f) {
             snprintf(prompt, sizeof(prompt), "Square: Tackle");
@@ -234,12 +234,22 @@ void Game::updateFootChase(float dt) {
                 s.state = PED_TACKLED;
                 s.stateTimer = 0;
                 s.vel = Vec2(0, 0);
+                s.brawl = false;
                 events.tackles++;
                 notice(2, "Suspect tackled! Hold Square to handcuff.");
+                return;
             }
         }
         // Out of breath and cornered: give up.
-        if (s.stamina <= 0.0f && dist < 7.0f) {
+        if (s.stamina <= 0.0f && dist < 7.0f && !s.brawl) {
+            if (s.profile.attitude == ATT_HOSTILE && rng.chance(0.5f)) {
+                s.brawl = true;   // cornered and angry: he squares up instead
+                s.punchTimer = 0.8f;
+                s.resisted = true;
+                say("Suspect: \"You want some? Come on!\"");
+                notice(3, "He's fighting you! Tackle him (Square).");
+                return;
+            }
             s.state = PED_HANDS_UP;
             s.stateTimer = 0;
             say("Suspect: \"Okay, okay! I'm done!\"");
@@ -521,14 +531,16 @@ void Game::bookSuspect() {
         const Profile& pr = peds[lockupPed].profile;
         const char* who = rank >= 2 ? (rank >= 3 ? "Sir" : "Sarge") : "Officer";
         const char* what;
-        if (pr.contraband == ITEM_GUN && pr.searched) what = "A gun collar. Lab's gonna want that weapon tonight.";
-        else if (pr.warrant == WARRANT_FELONY) what = "Felony warrant, huh? Detectives have been looking for this one.";
-        else if (pr.bac >= 0.08f) what = "DUI. They can sleep it off in here.";
-        else if (pr.contraband == ITEM_DRUGS && pr.searched) what = "Narcotics. I'll call the lab for the evidence.";
-        else if (pr.contraband == ITEM_STOLEN_GOODS) what = "Stolen property. Somebody's gonna be glad to get that back.";
-        else if (peds[lockupPed].resisted) what = "Fought you, did they? Write it all up.";
+        int line = VO_DESK_BLOTTER;
+        if (pr.contraband == ITEM_GUN && pr.searched) { what = "A gun collar. Lab's gonna want that weapon tonight."; line = VO_DESK_GUN; }
+        else if (pr.warrant == WARRANT_FELONY) { what = "Felony warrant, huh? Detectives have been looking for this one."; line = VO_DESK_WARRANT; }
+        else if (pr.bac >= 0.08f) { what = "DUI. They can sleep it off in here."; line = VO_DESK_DUI; }
+        else if (pr.contraband == ITEM_DRUGS && pr.searched) { what = "Narcotics. I'll call the lab for the evidence."; line = VO_DESK_DRUGS; }
+        else if (pr.contraband == ITEM_STOLEN_GOODS) { what = "Stolen property. Somebody's gonna be glad to get that back."; line = VO_DESK_STOLEN; }
+        else if (peds[lockupPed].resisted) { what = "Fought you, did they? Write it all up."; line = VO_DESK_FOUGHT; }
         else if (pr.warrant == WARRANT_MISDEMEANOR) what = "Bench warrant. Judge sees them in the morning.";
         else what = "Okay, they're on the blotter.";
+        voice(line, precinctPoint(world.deskU, world.deskD));
         say("Desk Sgt.: \"%s %s Cell %c, back on the right.\"", who, what, 'A' + lockupCell);
         snprintf(objective, sizeof(objective), "Walk your prisoner to holding cell %c (through the back, on the right).", 'A' + lockupCell);
     } else
@@ -674,6 +686,22 @@ void Game::openRadioMenu() {
     if (partnerPed >= 0 && stopVehicle >= 0 && stopPed >= 0) addMenuItem("Partner: run that plate", ACT_PARTNER_PLATE,
                                                                        !peds[stopPed].profile.plateRan && radioWait <= 0.0f);
     if (stopStage != STOP_NONE) addMenuItem("Code 4 - end the stop", ACT_CODE4, true);
+    if (rank >= 2) {   // Sergeant: orders for the units on patrol
+        bool free = freePatrolUnit(playerPos()) >= 0;
+        addMenuItem(unitOnOrder(ORD_BACKUP) >= 0 ? "Sgt: a unit is coming to you" : "Sgt: unit, back me up", ACT_SGT_BACKUP,
+                    free && unitOnOrder(ORD_BACKUP) < 0);
+        if (calloutState == CO_OFFERED) addMenuItem("Sgt: unit, take this call", ACT_SGT_CALL, free);
+        if (pursuit) addMenuItem(unitOnOrder(ORD_PERIMETER) >= 0 ? "Sgt: perimeter is set" : "Sgt: units, set a perimeter", ACT_SGT_PERIMETER,
+                                 free && unitOnOrder(ORD_PERIMETER) < 0);
+    }
+    {
+        const Vehicle& mine = vehicles[playerCar];
+        int flats = 0;
+        for (int k = 0; k < 4; ++k) flats += (mine.flatTires >> k) & 1;
+        if (mine.disabled() || mine.fireTimer > 0.0f || flats >= 2 || mine.health < 25.0f)
+            addMenuItem(spareUnit >= 0 ? "Spare car is on the way" : spareCar >= 0 ? "Spare car is waiting" : "Request a spare car",
+                        ACT_SPARE_CAR, spareUnit < 0 && spareCar < 0);
+    }
     addMenuItem("Close", ACT_CLOSE, true);
 }
 
@@ -921,6 +949,64 @@ void Game::doAction(int action) {
         openPauseMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
         return;
+    case ACT_SGT_BACKUP: {
+        int v = freePatrolUnit(playerPos());
+        if (v >= 0) {
+            orderUnit(v, ORD_BACKUP, playerPos());
+            notice(1, "Sgt. 27: %s, meet me at my location. %s: Copy, Sarge, on my way.", vehicles[v].plate, vehicles[v].plate);
+        }
+        menu.id = MENU_NONE;
+        return;
+    }
+    case ACT_SGT_CALL: {
+        int v = freePatrolUnit(calloutPos);
+        if (v >= 0 && calloutState == CO_OFFERED) {
+            orderUnit(v, ORD_CALL, calloutPos);
+            notice(1, "Sgt. 27: Dispatch, give the call to %s. %s: Copy, Sarge, responding.", vehicles[v].plate, vehicles[v].plate);
+            addCadLog(0, "#%d assigned to %s by Sgt. 27", incidentNumber, vehicles[v].plate);
+            calloutState = CO_IDLE;
+            nextCalloutIn = rng.range(50.0f, 80.0f);
+            score += 5;   // running the squad counts
+        }
+        menu.id = MENU_NONE;
+        return;
+    }
+    case ACT_SGT_PERIMETER: {
+        // Box the area ahead of the suspect: up to two units park on the corners he's heading for
+        Vec2 s = suspectPos();
+        Vec2 heading = pursuitVehicle >= 0 ? vehicles[pursuitVehicle].vel : (pursuitPed >= 0 ? peds[pursuitPed].vel : Vec2(0, 0));
+        Vec2 dir = heading.lenSq() > 0.5f ? heading.normalized() : (s - playerPos()).normalized();
+        float reach = pursuitVehicle >= 0 ? 110.0f : 55.0f;
+        Vec2 spots[2] = {s + dir * reach, s + dir * (reach * 0.5f) + dir.right() * (reach * 0.7f)};
+        int sent = 0;
+        for (int k = 0; k < 2; ++k) {
+            Vec2 corner = world.nodePos(world.nearestNode(spots[k]));
+            int v = freePatrolUnit(corner);
+            if (v < 0) break;
+            orderUnit(v, ORD_PERIMETER, corner);
+            sent++;
+        }
+        if (sent) {
+            notice(1, "Sgt. 27: All units, set up a perimeter ahead of him. %d unit%s moving to the corners.", sent, sent > 1 ? "s" : "");
+            addCadLog(0, "#%d perimeter, %d unit%s", incidentNumber, sent, sent > 1 ? "s" : "");
+        }
+        menu.id = MENU_NONE;
+        return;
+    }
+    case ACT_SPARE_CAR: {
+        events.radioChirps++;
+        spareUnit = dispatchUnit(carChoice && rank >= 1 ? MODEL_POLICE_SUV : MODEL_POLICE, playerPos());
+        if (spareUnit >= 0) {
+            Vehicle& s = vehicles[spareUnit];
+            strcpy(s.plate, "HCPD-41");
+            s.siren = SIREN_OFF;   // lights only, no hurry
+            notice(1, "Unit 27: Dispatch, my car's out of service, need a spare. Dispatch: Copy, one's on the way.");
+            voiceRadio(VO_DSP_BACKUP);
+            addCadLog(0, "Spare car requested for unit 27");
+        } else notice(0, "Dispatch: Nothing free right now, twenty-seven. Try again in a minute.");
+        menu.id = MENU_NONE;
+        return;
+    }
     case ACT_REQUEST_EMS: {
         emsRequested = true;
         events.radioChirps++;
@@ -983,19 +1069,7 @@ void Game::doAction(int action) {
         selectMenuAction(ACT_TOGGLE_PERF);
         return;
     case ACT_RESPAWN: {
-        // Reset the officer at the precinct (useful if stuck).
-        if (pursuit) endPursuit(false);
-        endStop();
-        Ped& me = peds[playerPed];
-        if (me.vehicle >= 0) exitVehicle(playerPed);
-        Vehicle& car = vehicles[playerCar];
-        int passenger = car.rearPassenger;
-        car.reset(carModel(carChoice), world.playerSpawn(), world.playerSpawnHeading());
-        strcpy(car.plate, "HCPD-27");
-        car.rearPassenger = passenger;
-        applyPatrolCar();
-        enterVehicleAsDriver(playerPed, playerCar);
-        camYaw = car.heading;
+        respawnAtPrecinct();
         menu.id = MENU_NONE;
         return;
     }
@@ -1289,6 +1363,13 @@ void Game::startCallout() {
         vehicles[b].heading += 0.6f;   // knocked sideways
         vehicles[a].health = rng.range(5.0f, 25.0f);
         vehicles[b].health = 0.0f;
+        // T-bone: the car at fault has a caved-in nose, the other a crushed door side
+        vehicles[b].dent[Vehicle::DENT_FRONT] = rng.range(0.6f, 0.9f);
+        vehicles[b].brokenLights = 3;
+        vehicles[b].windshieldCracked = true;
+        vehicles[a].dent[rng.chance(0.5f) ? Vehicle::DENT_LEFT : Vehicle::DENT_RIGHT] = rng.range(0.5f, 0.8f);
+        vehicles[a].dent[Vehicle::DENT_FRONT] = rng.range(0.1f, 0.3f);
+        if (rng.chance(0.5f)) vehicles[a].flatTires = rng.chance(0.5f) ? 1 : 2;
         ai[a].mode = ai[b].mode = DRIVE_PARKED;
         int hurt = vehicles[a].driver, other = vehicles[b].driver;
         exitVehicle(hurt);
@@ -1406,6 +1487,7 @@ void Game::managePatrols(float dt) {
         Vehicle& car = vehicles[v];
         AiDriver& d = ai[v];
         d.stopClock += dt;
+        if (d.order != ORD_NONE) { updateOrder(v, dt); continue; }
         // Join a pursuit nearby
         if (pursuit && pursuitVehicle >= 0 && d.mode == DRIVE_CRUISE && car.driver >= 0 &&
             (vehicles[pursuitVehicle].pos - car.pos).len() < 220.0f) {
@@ -1486,7 +1568,7 @@ void Game::managePatrols(float dt) {
         }
     }
     // Keep a couple of units on patrol in the district
-    if (count >= PATROL_UNITS) return;
+    if (count >= PATROL_UNITS + (rank >= 2 ? 1 : 0)) return;   // a sergeant has one more unit on the street
     Vec2 me = playerPos();
     for (int tries = 0; tries < 10; ++tries) {
         Node from, to;

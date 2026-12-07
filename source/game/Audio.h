@@ -105,6 +105,7 @@ private:
     uint32_t noise;
     // One-shot sounds
     float crashEnv, crashLP;
+    float gunEnv, gunTail, gunLP, gunPan, gunEcho, gunEchoVol;   // gunshot: crack, boom and a street echo
     float thumpEnv, thumpPhase;
     float chirpTime;    // radio beep sequence position (seconds), <0 = idle
     float clickEnv;     // handcuffs

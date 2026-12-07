@@ -12,6 +12,8 @@ void main
     uniform float4x4 model,   // model -> world space
     uniform float4 tint,      // paint / clothing color (+ alpha)
     uniform float4 flash,     // x red bar, y blue bar, z headlights/lamps, w brake lights (people: skin color)
+    uniform float4 dent,      // cars: crumple of the front, rear, left and right (0..1); zero for everything else
+    uniform float4 dentBox,   // cars: x half length, y half width (model space: front is -Z, right is +X)
 
     out float4 oPosition : POSITION,
     out float3 oWorld    : TEXCOORD0,
@@ -23,7 +25,16 @@ void main
     out float  oDissolve : TEXCOORD6    // < 0: fading between a block's far and detailed versions
 )
 {
-    float4 p = float4(position, 1.0f);
+    // Crash damage: push the body in where it was hit, with a ripple so the panels look crumpled
+    float fz = saturate((-position.z / dentBox.x - 0.45f) * 1.8f);
+    float rz = saturate(( position.z / dentBox.x - 0.45f) * 1.8f);
+    float lx = saturate((-position.x / dentBox.y - 0.35f) * 1.55f);
+    float rx = saturate(( position.x / dentBox.y - 0.35f) * 1.55f);
+    float crumple = dent.x * fz + dent.y * rz + dent.z * lx + dent.w * rx;
+    float3 bent = position + float3(dent.z * lx * lx * 0.2f - dent.w * rx * rx * 0.2f,
+                                    -crumple * 0.05f * (1.0f + sin(position.x * 9.0f + position.z * 7.0f)),
+                                    dent.x * fz * fz * 0.38f - dent.y * rz * rz * 0.32f);
+    float4 p = float4(bent, 1.0f);
     oPosition = mul(mvp, p);
     oWorld = mul(model, p).xyz;
     oNormal = mul((float3x3)model, normal);
@@ -80,6 +91,7 @@ void main
     } else if (mat > 174.5f && mat < 181.5f) {   // indoor surfaces: 4 plain, 5 checker tile, 6 wood
         surface = 4.0f + floor((mat - 176.0f) * 0.5f + 0.5f);
         params.xyz = float3(0.25f, 30.0f, 0.0f);
+        base *= tint.rgb;                        // the room's lights (dimmed at night in the precinct)
     } else if (mat > 195.0f && mat < 215.0f) {   // glass, water
         params.xyz = float3(0.9f, 64.0f, 0.8f);
     } else if (mat > 216.0f && mat < 224.0f) {   // chrome
@@ -87,18 +99,18 @@ void main
     } else if (mat > 228.0f && mat < 232.0f) {   // skin
         base *= flash.rgb;
         params.xyz = float3(0.22f, 18.0f, 0.0f);
-        if (flash.w > 1.5f) surface = 4.0f;       // person standing in a room: room lighting
+        if (flash.w > 1.5f) { surface = 4.0f; base *= 1.0f - saturate(flash.w - 2.0f); }   // person in a room: room lighting (w - 2 = dimming)
     } else if (mat > 238.0f && mat < 242.0f) {   // car paint
         base *= tint.rgb;
         params.xyz = float3(0.55f, 40.0f, 0.45f);
     } else if (mat > 242.5f && mat < 246.0f) {   // cloth: matte
         base *= tint.rgb;
         params.xyz = float3(0.06f, 8.0f, 0.0f);
-        if (flash.w > 1.5f) surface = 4.0f;
+        if (flash.w > 1.5f) { surface = 4.0f; base *= 1.0f - saturate(flash.w - 2.0f); }
     } else if (mat > 246.0f && mat < 250.0f) {   // hair: soft sheen
         base *= tint.rgb;
         params.xyz = float3(0.12f, 10.0f, 0.0f);
-        if (flash.w > 1.5f) surface = 4.0f;
+        if (flash.w > 1.5f) { surface = 4.0f; base *= 1.0f - saturate(flash.w - 2.0f); }
     }
     oBase = float4(base, alpha);
     oEmissive = float4(emissive, surface);

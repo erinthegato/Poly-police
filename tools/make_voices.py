@@ -21,7 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RATE = 16000
 SPB = 256   # samples per ADPCM block
 FILES = {"SPK_DISPATCH": "dispatch.mp3", "SPK_AIR": "air.mp3", "SPK_K9": "k9.mp3",
-         "SPK_KOWALSKI": "kowalski.mp3", "SPK_REYES": "reyes.mp3", "SPK_SUSPECT": "suspect.mp3", "SPK_SUSPECT_F": "suspect_f.mp3"}
+         "SPK_KOWALSKI": "kowalski.mp3", "SPK_REYES": "reyes.mp3", "SPK_SUSPECT": "suspect.mp3", "SPK_SUSPECT_F": "suspect_f.mp3",
+         "SPK_DISPATCH2": "dispatch2.mp3", "SPK_DESK": "desk.mp3", "SPK_LT": "lieutenant.mp3", "SPK_JUDGE": "judge.mp3"}
 
 STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
          107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
