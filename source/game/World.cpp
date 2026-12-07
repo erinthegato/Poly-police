@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <math.h>
 
-World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1), courtInterior(-1), courtBuilding(-1),
+World::World() : buildingCount(0), treeCount(0), lampCount(0), ventCount(0), interiorCount(0), precinctInterior(-1), courtInterior(-1), courtBuilding(-1), hospitalBuilding(-1),
     solidCount(0), parkTreeCount(0), rockCount(0), lakeRx(0), lakeRz(0), cellsX(0), cellsZ(0),
     cellSolidStart(0), cellSolids(0), cellCircleStart(0), cellCircles(0), solidStamp(0), stampCounter(0),
     parkBlockA(3), parkBlockS(6), precinctBlockA(2), precinctBlockS(4), spawnHeading(0) {
@@ -98,7 +98,14 @@ void World::collideUnderground(Vec2& pos, float r) const {
 }
 
 // Keep the courthouse steps clear of street furniture
+bool World::nearHospitalFront(const Vec2& p) const {
+    if (hospitalBuilding < 0) return false;
+    Vec2 rel = p - hospitalDoor;
+    return absf(rel.x) < 10.0f && rel.dot(hospitalOut) > -1.0f && rel.dot(hospitalOut) < 7.5f;
+}
+
 bool World::nearCourtFront(const Vec2& p) const {
+    if (nearHospitalFront(p)) return true;   // (the hospital's ER canopy needs the same clear sidewalk)
     if (courtInterior < 0) return false;
     const Interior& r = interiors[courtInterior];
     Vec2 rel = p - r.doorPos();
@@ -739,7 +746,7 @@ void World::buildWaterEdges() {
 void World::generate(uint32_t seed) {
     Rng rng(seed);
     buildingCount = 0; treeCount = 0; lampCount = 0; ventCount = 0;
-    interiorCount = 0; precinctInterior = -1; courtInterior = -1; courtBuilding = -1; solidCount = 0; lot.valid = false;
+    interiorCount = 0; precinctInterior = -1; courtInterior = -1; courtBuilding = -1; hospitalBuilding = -1; solidCount = 0; lot.valid = false;
     const float inset = ROAD_HALF + SIDEWALK;
 
     // Midtown center: buildings get taller near here (around Times Square / 6th Ave).
@@ -771,6 +778,35 @@ void World::generate(uint32_t seed) {
             if (absf(d - 450.0f) < bestD) { bestD = absf(d - 450.0f); best = i; }
         }
         if (best >= 0 && makeInterior(best, INT_COURT, rng)) { courtInterior = interiorCount - 1; courtBuilding = best; }
+        // Hudson General: a big building ~700 m away, fronting a cross street
+        best = -1;
+        bestD = 1e9f;
+        Vec2 bestDoor, bestOut;
+        for (int i = 0; i < buildingCount; ++i) {
+            const Building& b = buildings[i];
+            if (b.style != STYLE_OFFICE && b.style != STYLE_CONCRETE) continue;
+            if (i == courtBuilding || buildingInterior[i] >= 0 || b.maxX - b.minX < 22.0f) continue;
+            Vec2 c((b.minX + b.maxX) * 0.5f, (b.minZ + b.maxZ) * 0.5f);
+            float d = (c - pc).len();
+            if (d < 400.0f || c.x > avenueX(RIVER_COL)) continue;
+            // The face toward the nearer street, if it sits right on the sidewalk
+            int s0 = (int)floorf(c.z / STREET_SPACING);
+            if (s0 < 0 || s0 + 1 >= STREETS) continue;
+            float gapN = b.minZ - (streetZ(s0) + ROAD_HALF), gapS = (streetZ(s0 + 1) - ROAD_HALF) - b.maxZ;
+            float gap = minf(gapN, gapS);
+            if (gap > SIDEWALK + 1.0f || gap < 0.0f) continue;
+            Vec2 out = gapN < gapS ? Vec2(0.0f, -1.0f) : Vec2(0.0f, 1.0f);
+            Vec2 door(c.x, gapN < gapS ? b.minZ : b.maxZ);
+            if ((door - interiors[courtInterior >= 0 ? courtInterior : precinctInterior].doorPos()).len() < 60.0f) continue;
+            if (absf(d - 700.0f) < bestD) { bestD = absf(d - 700.0f); best = i; bestDoor = door; bestOut = out; }
+        }
+        if (best >= 0) {
+            hospitalBuilding = best;
+            hospitalDoor = bestDoor;
+            hospitalOut = bestOut;
+            int s = (int)floorf((bestDoor.z + bestOut.z * 5.0f) / STREET_SPACING + 0.5f);   // the street it faces
+            hospitalCurb = Vec2(bestDoor.x + 9.0f, streetZ(s) - bestOut.z * CURB_OFFSET);
+        }
     }
     // Visit the blocks in a shuffled order so the rooms spread over the whole map
     static int order[(AVENUES - 1) * (STREETS - 1)];

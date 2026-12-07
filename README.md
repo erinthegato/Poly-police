@@ -84,7 +84,7 @@ if you don't have it, extract it once with ShaRKF00D.
 |---|---|---|
 | Left stick | Steer | Move |
 | Right stick | Look around the cabin | Look |
-| R2 / L2 | Gas / brake (hold L2 when stopped = reverse) | R2 sprint |
+| R2 / L2 | Gas / brake (hold L2 when stopped = reverse) | R2 sprint, L2 draw and aim your sidearm |
 | Square | Handbrake | Tackle a fleeing suspect · hold to handcuff |
 | Circle | Emergency lights | Back (menus) |
 | L3 | Siren: off → wail → yelp | |
@@ -156,14 +156,23 @@ More of the station house:
 - **Repairs**: park in the lot's paint bay and press Cross on foot (dents, tires, glass, lights).
   Out on the street with a wrecked car, pick **Request a spare car** on the radio: an officer
   drives a fresh cruiser to you, parks it and walks off. Get in and it's your car.
+- **Tow trucks**: a yellow Hudson Towing flatbed comes for your old wreck after a spare, or for
+  any car that can't drive when you pick **Request a tow truck** on the radio. It pulls up, winches
+  the wreck onto its bed and drives off with it.
+- **Your sidearm**: on foot, hold **L2** to draw and aim (you walk slowly, no sprinting). Put
+  the sights on an armed suspect and press **Cross** to order "Police! Drop the weapon!", or on a
+  runner "Show me your hands!". They may comply (hands up, the gun on the ground counts as
+  evidence), keep running, or fire and bolt; it works better from behind cover. Pointing it at a
+  bystander just gets you a "holster it". Release L2 to holster.
 - **Officer health**: on foot you have two bars at the lower right, **HP** (green) and the
-  **VEST** (blue). Armed suspects shoot back while they run (and a cornered gunman may fire and
+  **VEST** (blue); they fade away when you're unhurt with a full vest. Armed suspects shoot back while they run (and a cornered gunman may fire and
   bolt); the vest stops most chest hits until it's spent. Cornered hostile suspects may throw
   punches (tackle them, Square), cars knock you down, and hard crashes hurt from the driver's
   seat. A car between you and the shooter is cover. HP creeps back to half on its own; the rest
   needs the first aid kit in your locker.
-- **Officer down**: at zero HP dispatch calls a 10-13, you lose 50 points and wake up at the
-  precinct, sore and without a vest.
+- **Officer down**: at zero HP dispatch calls a 10-13, you lose 50 points and wake up outside
+  **Hudson General Hospital** (the red **H** on the GPS) with your cruiser at the curb, sore and
+  without a vest.
 
 ## How a traffic stop works
 
@@ -358,3 +367,4 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Criminal Court courtroom, evidence vouchering, female suspect voice, stakeout suspicion
 - [x] Car damage (dents, tires, lights, glass, fire), officer health with a separate vest bar, spare cars
 - [x] Sergeant orders (backup, hand off calls, perimeters), the precinct at night
+- [x] Tow trucks, the sidearm (cover and order), Hudson General Hospital

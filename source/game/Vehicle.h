@@ -18,13 +18,14 @@ enum VehicleModel {
     MODEL_BUS,          // city bus
     MODEL_AMBULANCE,    // box ambulance (EMS)
     MODEL_FIRETRUCK,    // fire engine with a ladder
+    MODEL_TOW,          // flatbed tow truck (carries wrecks away)
     MODEL_COUNT
 };
 
 inline bool isPoliceModel(int m) { return m == MODEL_POLICE || m == MODEL_POLICE_SUV; }
 // Anything with lights and a siren that traffic must yield to
 inline bool isEmergencyModel(int m) { return isPoliceModel(m) || m == MODEL_AMBULANCE || m == MODEL_FIRETRUCK; }
-inline bool isHeavyModel(int m) { return m == MODEL_BOX_TRUCK || m == MODEL_BUS || m == MODEL_AMBULANCE || m == MODEL_FIRETRUCK; }
+inline bool isHeavyModel(int m) { return m == MODEL_BOX_TRUCK || m == MODEL_BUS || m == MODEL_AMBULANCE || m == MODEL_FIRETRUCK || m == MODEL_TOW; }
 
 struct VehicleSpec {
     const char* name;
@@ -73,6 +74,7 @@ struct Vehicle {
     uint8_t brokenLights;   // bits: 1 left headlight, 2 right headlight, 4 left taillight, 8 right taillight
     bool windshieldCracked;
     float fireTimer;        // > 0: the wreck is burning
+    int carriedBy;          // on a tow truck's bed (that truck's index): no physics, no collisions; -1 = on the road
     float rpm;         // 0..1 engine sound
     float skid;        // 0..1 tire screech amount
     uint8_t color[3];

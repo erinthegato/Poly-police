@@ -694,6 +694,8 @@ void Game::openRadioMenu() {
         if (pursuit) addMenuItem(unitOnOrder(ORD_PERIMETER) >= 0 ? "Sgt: perimeter is set" : "Sgt: units, set a perimeter", ACT_SGT_PERIMETER,
                                  free && unitOnOrder(ORD_PERIMETER) < 0);
     }
+    if (towableNear(playerPos()) >= 0 || towStage != 0)
+        addMenuItem(towStage != 0 ? "Tow truck is on the job" : "Request a tow truck", ACT_TOW, towStage == 0);
     {
         const Vehicle& mine = vehicles[playerCar];
         int flats = 0;
@@ -990,6 +992,16 @@ void Game::doAction(int action) {
             notice(1, "Sgt. 27: All units, set up a perimeter ahead of him. %d unit%s moving to the corners.", sent, sent > 1 ? "s" : "");
             addCadLog(0, "#%d perimeter, %d unit%s", incidentNumber, sent, sent > 1 ? "s" : "");
         }
+        menu.id = MENU_NONE;
+        return;
+    }
+    case ACT_TOW: {
+        int w = towableNear(playerPos());
+        events.radioChirps++;
+        if (w >= 0 && requestTow(w)) {
+            notice(1, "Unit 27: Dispatch, I need a hook at my location. Dispatch: Copy, Hudson Towing is on the way.");
+            addCadLog(0, "Tow requested, plate %s", vehicles[w].plate);
+        } else notice(0, "Dispatch: No tow trucks free right now, twenty-seven.");
         menu.id = MENU_NONE;
         return;
     }

@@ -301,6 +301,7 @@ static const CarShape SHAPES[MODEL_COUNT] = {
     {0.50f, 0.36f, 1.02f, -4.00f, 2.60f},  // city bus
     {0.46f, 0.32f, 0.98f, -2.95f, 1.30f},  // ambulance
     {0.52f, 0.38f, 1.04f, -3.90f, 2.70f},  // fire engine
+    {0.48f, 0.34f, 0.98f, -2.95f, 1.75f},  // tow truck
 };
 const CarShape& carShape(int model) {
     if (model < 0 || model >= MODEL_COUNT) model = MODEL_SEDAN;
@@ -469,6 +470,35 @@ static void buildEffects(MeshLibrary& lib) {
         MeshBuilder b(&lib.edit(MESH_GLOW_BALL));
         b.color(255, 255, 255, MAT_GLOW);
         b.sphere(Vec3(0, 0, 0), 1.0f, 10, 6, 1.0f);
+        b.finish();
+    }
+    {   // First-person sidearm: a two-handed grip on a black polymer pistol, uniform sleeves
+        MeshBuilder b(&lib.edit(MESH_SIDEARM));
+        // Pistol: slide, frame, grip, trigger guard, sights
+        b.color(22, 22, 24, MAT_CHROME);
+        b.box(Vec3(-0.0135f, 0.0f, -0.19f), Vec3(0.0135f, 0.032f, 0.0f));
+        b.color(14, 14, 15);
+        for (float z = -0.03f; z < 0.0f; z += 0.008f) b.box(Vec3(-0.0137f, 0.006f, z), Vec3(0.0137f, 0.028f, z + 0.003f), false);   // serrations
+        b.box(Vec3(-0.012f, -0.018f, -0.17f), Vec3(0.012f, 0.0f, 0.0f));
+        b.box(Vec3(-0.0145f, -0.12f, -0.035f), Vec3(0.0145f, -0.018f, 0.018f));
+        b.box(Vec3(-0.006f, -0.045f, -0.085f), Vec3(0.006f, -0.018f, -0.08f));
+        b.box(Vec3(-0.006f, -0.048f, -0.085f), Vec3(0.006f, -0.044f, -0.035f));
+        b.box(Vec3(-0.003f, 0.032f, -0.185f), Vec3(0.003f, 0.039f, -0.178f));
+        b.box(Vec3(-0.009f, 0.032f, -0.012f), Vec3(-0.004f, 0.039f, -0.004f));
+        b.box(Vec3(0.004f, 0.032f, -0.012f), Vec3(0.009f, 0.039f, -0.004f));
+        // Hands: the right wraps the grip, the left cups it from below and the side (skin = per-item color)
+        b.color(255, 255, 255, MAT_SKIN);
+        b.roundedBox(Vec3(-0.002f, -0.11f, -0.035f), Vec3(0.036f, -0.012f, 0.03f), 0.7f, 8);
+        b.roundedBox(Vec3(-0.012f, -0.03f, -0.075f), Vec3(0.03f, -0.012f, -0.04f), 0.6f, 6);   // trigger finger along the frame
+        b.roundedBox(Vec3(-0.044f, -0.115f, -0.045f), Vec3(-0.008f, -0.03f, 0.025f), 0.7f, 8);
+        b.roundedBox(Vec3(-0.035f, -0.02f, -0.02f), Vec3(-0.012f, 0.005f, 0.01f), 0.6f, 6);   // left thumb
+        // Forearms in navy uniform sleeves, back toward the elbows
+        b.color(28, 32, 56);
+        b.beam(Vec3(0.03f, -0.08f, 0.06f), Vec3(0.13f, -0.26f, 0.38f), 0.06f);
+        b.beam(Vec3(-0.035f, -0.09f, 0.05f), Vec3(-0.16f, -0.27f, 0.36f), 0.06f);
+        b.color(20, 22, 40);
+        b.beam(Vec3(0.025f, -0.075f, 0.05f), Vec3(0.034f, -0.088f, 0.075f), 0.066f);   // cuffs
+        b.beam(Vec3(-0.03f, -0.085f, 0.045f), Vec3(-0.042f, -0.098f, 0.07f), 0.066f);
         b.finish();
     }
     {   // Cracked windshield: a spider web from an impact point low on the passenger side
@@ -807,8 +837,65 @@ static void buildCourthouseFront(MeshBuilder& b, const World& w) {
     }
 }
 
+// Hudson General Hospital: the emergency entrance (canopy over the sidewalk with EMERGENCY in red,
+// sliding glass doors, a red-cross sign) and the hospital's name across the facade.
+static void buildHospitalFront(MeshBuilder& b, const World& w) {
+    if (w.hospitalBuilding < 0) return;
+    Vec2 out = w.hospitalOut, side(1.0f, 0.0f), door = w.hospitalDoor;
+    float curbZ = w.streetZ((int)floorf((door.z + out.z * 5.0f) / World::STREET_SPACING + 0.5f)) - out.z * World::ROAD_HALF;
+    float depth = clampf(absf(curbZ - door.z) - 0.5f, 1.8f, 3.6f);   // canopy stops short of the curb
+    auto P = [&](float a, float o, float y) { Vec2 q = door + side * a + out * o; return Vec3(q.x, y, q.z); };
+    auto boxAO = [&](float a0, float a1, float o0, float o1, float y0, float y1) {
+        Vec3 p0 = P(a0, o0, y0), p1 = P(a1, o1, y1);
+        b.box(Vec3(minf(p0.x, p1.x), p0.y, minf(p0.z, p1.z)), Vec3(maxf(p0.x, p1.x), p1.y, maxf(p0.z, p1.z)));
+    };
+    Vec3 readDir = Vec3(0, 1, 0).cross(Vec3(out.x, 0, out.z));   // left to right seen from the street
+    // Sliding glass doors in an aluminum frame, lit from inside
+    b.color(170, 175, 180, MAT_CHROME);
+    boxAO(-2.4f, 2.4f, -0.05f, 0.12f, 0.15f, 3.05f);
+    b.color(150, 200, 215, MAT_GLOW);
+    boxAO(-2.2f, -0.05f, 0.12f, 0.14f, 0.2f, 2.85f);
+    boxAO(0.05f, 2.2f, 0.12f, 0.14f, 0.2f, 2.85f);
+    // The canopy: a white slab on two steel posts, a red band with EMERGENCY on the street edge
+    b.color(235, 235, 232);
+    boxAO(-6.0f, 6.0f, 0.0f, depth, 3.6f, 3.95f);
+    b.color(60, 62, 66, MAT_CHROME);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        Vec3 base = P(sd * 5.4f, depth - 0.3f, 0.15f);
+        b.cylinder(base, 0.1f, 3.45f, 8);
+    }
+    b.color(200, 22, 28);
+    boxAO(-6.05f, 6.05f, depth, depth + 0.06f, 3.55f, 4.0f);
+    b.color(255, 255, 255, MAT_GLOW);
+    {
+        const char* t = "EMERGENCY";
+        float th = 0.34f, tw = signTextWidth(t, th);
+        Vec3 c = P(0.0f, depth + 0.075f, 3.6f);
+        signText(b, c - readDir * (tw * 0.5f), readDir, th, t);
+    }
+    b.color(255, 240, 220, MAT_GLOW);   // downlights under the canopy
+    for (int k = -2; k <= 2; ++k) boxAO(k * 2.2f - 0.3f, k * 2.2f + 0.3f, depth * 0.5f - 0.3f, depth * 0.5f + 0.3f, 3.58f, 3.6f);
+    // Red-cross sign beside the doors
+    b.color(250, 250, 250, MAT_GLOW);
+    boxAO(3.0f, 4.4f, 0.0f, 0.12f, 2.0f, 3.4f);
+    b.color(220, 20, 26, MAT_GLOW);
+    boxAO(3.55f, 3.85f, 0.12f, 0.14f, 2.15f, 3.25f);
+    boxAO(3.15f, 4.25f, 0.12f, 0.14f, 2.55f, 2.85f);
+    // The name across the facade
+    b.color(30, 70, 140);
+    boxAO(-9.0f, 9.0f, 0.0f, 0.08f, 6.6f, 7.5f);
+    b.color(255, 255, 255, MAT_GLOW);
+    {
+        const char* t = "HUDSON GENERAL HOSPITAL";
+        float th = 0.5f, tw = signTextWidth(t, th);
+        Vec3 c = P(0.0f, 0.09f, 6.8f);
+        signText(b, c - readDir * (tw * 0.5f), readDir, th, t);
+    }
+}
+
 static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
     if (w.courtBuilding >= 0 && &bd == &w.buildings[w.courtBuilding]) buildCourthouseFront(b, w);
+    if (w.hospitalBuilding >= 0 && &bd == &w.buildings[w.hospitalBuilding]) buildHospitalFront(b, w);
     const float sidewalkTop = 0.15f;
     Vec3 mn(bd.minX, sidewalkTop, bd.minZ), mx(bd.maxX, bd.height, bd.maxZ);
     float v = hash01(bd.seed) * 0.15f - 0.075f;  // small per-building color variation
@@ -873,7 +960,7 @@ static void buildBuilding(MeshBuilder& b, const World& w, const Building& bd) {
         b.box(Vec3(mn.x - 0.2f, 6.0f, mx.z - 0.6f), Vec3(mn.x + 0.6f, tierH, mx.z + 0.2f), false);
         b.box(Vec3(mx.x - 0.6f, 6.0f, mx.z - 0.6f), Vec3(mx.x + 0.2f, tierH, mx.z + 0.2f), false);
         // Lobby canopy (the courthouse has its portico instead)
-        if (!(w.courtBuilding >= 0 && &bd == &w.buildings[w.courtBuilding])) {
+        if (!(w.courtBuilding >= 0 && &bd == &w.buildings[w.courtBuilding]) && !(w.hospitalBuilding >= 0 && &bd == &w.buildings[w.hospitalBuilding])) {
             b.colorf(0.15f, 0.15f, 0.16f);
             faceBox(b, face, width * 0.3f, width * 0.7f, 4.2f, 4.45f, 0.0f, 2.6f);
             b.colorf(0.85f, 0.85f, 0.80f, MAT_GLOW);

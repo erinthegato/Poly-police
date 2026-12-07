@@ -148,7 +148,9 @@ void Game::init(uint32_t seed) {
     calloutWitness = -1; witnessTalked = false; calloutRoom = -1; emsRequested = false; emsTimer = 0.0f;
     calloutExtra[0] = calloutExtra[1] = calloutExtra[2] = -1;
     emsUnit = fireUnit = spareUnit = spareCar = -1;
+    towTruck = towWreck = -1; towStage = 0; towTimer = 0.0f;
     lastInterior = -1; evidenceRemind = 0.0f;
+    aiming = false; pistolDraw = 0.0f; coverTarget = -1; orderCooldown = 0.0f;
     healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
     partnerPed = -1;
@@ -405,12 +407,13 @@ void Game::step(float dt) {
                 vehicles[v].controls.handbrake = true;
             }
         }
-        vehicles[v].update(dt, world);
+        if (vehicles[v].carriedBy < 0) vehicles[v].update(dt, world);
     }
     for (int a = 0; a < MAX_VEHICLES; ++a) {
         if (!vehicles[a].active) continue;
         for (int b = a + 1; b < MAX_VEHICLES; ++b) {
             if (!vehicles[b].active) continue;
+            if (vehicles[a].carriedBy >= 0 || vehicles[b].carriedBy >= 0) continue;   // up on a tow truck
             float reach = (vehicles[a].spec().length + vehicles[b].spec().length) * 0.5f + 1.0f;
             if ((vehicles[a].pos - vehicles[b].pos).lenSq() > reach * reach) continue;
             float hit = collideVehicles(vehicles[a], vehicles[b]);
@@ -442,6 +445,8 @@ void Game::step(float dt) {
     }
     managePatrols(dt);
     manageEmergencyUnits(dt);
+    manageTow(dt);
+    updateSidearm(dt);
     updateCombat(dt);
     manageReminders(dt);
     updatePartner(dt);
@@ -519,7 +524,8 @@ void Game::updatePlayerOnFoot(float dt) {
     Vec2 wish = fwd * sy + rgt * sx;
     float mag = minf(1.0f, wish.len());
     float speed = mag * 2.9f;
-    if (cur.r2 > 0.5f && mag > 0.3f && sy > 0.2f) speed = 6.4f;  // sprint forward
+    if (cur.r2 > 0.5f && mag > 0.3f && sy > 0.2f && !aiming) speed = 6.4f;  // sprint forward (not with the gun up)
+    if (aiming) speed = minf(speed, 1.8f);
     movePed(p, wish.normalized(), speed, dt);
     p.heading = camYaw;
     headBob = fmodf(headBob + p.vel.len() * dt * 2.1f, TWO_PI);
@@ -596,7 +602,8 @@ void Game::tryEnterOrExit() {
             vehicles[best].color[0] = c[0]; vehicles[best].color[1] = c[1]; vehicles[best].color[2] = c[2];
             spareCar = -1;
             hasWaypoint = false;
-            notice(2, "You're back in service with the spare cruiser.");
+            notice(2, "You're back in service with the spare cruiser. A tow truck will collect the wreck.");
+            if (playerCar != best && vehicles[playerCar].active) requestTow(playerCar);
         }
         enterVehicleAsDriver(playerPed, best);
         playerCar = best;
@@ -1159,6 +1166,11 @@ void Game::despawnVehicle(int v) {
     Vehicle& car = vehicles[v];
     if (v == spareUnit) spareUnit = -1;
     if (v == spareCar) spareCar = -1;
+    if (v == towTruck) {   // the wreck on its bed goes with it
+        if (towWreck >= 0 && vehicles[towWreck].carriedBy == v) { int w = towWreck; towWreck = -1; vehicles[w].carriedBy = -1; despawnVehicle(w); }
+        towTruck = -1; towStage = 0;
+    }
+    if (v == towWreck) { towWreck = -1; if (towTruck >= 0 && towStage < 3) towStage = 3; }
     // An officer standing outside this car (AI traffic stop) leaves with it.
     for (int i = 0; i < MAX_PEDS; ++i)
         if (peds[i].active && !peds[i].isPlayer && peds[i].vehicle < 0 && peds[i].homeCar == v && peds[i].isCop) peds[i].active = false;
@@ -1174,7 +1186,7 @@ bool Game::isInvolved(int v) const {
            (calloutState == CO_ACTIVE && (calloutType == CALLOUT_CRASH || calloutType == CALLOUT_RACING) && v == calloutExtra[0]) ||
            (ai[v].role == ROLE_EMS && (ai[v].mode == DRIVE_RESPOND || ai[v].mode == DRIVE_STOPPED)) ||
            ai[v].mode == DRIVE_CHASE || ai[v].mode == DRIVE_COP_STOP || (v == k9Car && k9State != K9_NONE) ||
-           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3) || v == spareCar || v == spareUnit || ai[v].order != ORD_NONE;
+           (boloActive && v == boloCar) || (caseStage >= 2 && v == caseCar) || (v == lifeCar && lifeState != 0 && lifeState != 3) || v == spareCar || v == spareUnit || ai[v].order != ORD_NONE || (v == towTruck && towStage < 3) || (v == towWreck && towStage < 3) || vehicles[v].carriedBy >= 0;
 }
 
 void Game::manageTraffic(float dt) {

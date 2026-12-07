@@ -197,7 +197,7 @@ enum MenuAction {
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
-    ACT_SPARE_CAR, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
+    ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -368,6 +368,14 @@ public:
     void suspectShoots(int pedIdx);
     void officerDown();
     void respawnAtPrecinct();
+    void respawnAtHospital();
+    // ---- Sidearm: hold L2 on foot to draw and aim; Cross orders whoever you cover to drop it / show hands
+    bool aiming;
+    float pistolDraw;     // 0 holstered .. 1 up and aimed (animation)
+    int coverTarget;      // the person in your sights (-1)
+    float orderCooldown;
+    int aimedTarget() const;   // a suspect near the middle of the view within 20 m, or -1
+    void updateSidearm(float dt);
     // Dispatch reminds you about seized evidence you walked out of the precinct with
     int lastInterior;
     float evidenceRemind;      // > 0: counting down to the reminder
@@ -380,6 +388,13 @@ public:
     void releaseUnit(int v);
     bool perimeterHolds(const Vec2& p) const;   // a perimeter car is close enough to keep the suspect in
     void healOfficer() { officerHp = OFFICER_MAX; vestHp = VEST_MAX; hurtTimer = 100.0f; deskSawHurt = false; }
+    // ---- Tow trucks: a flatbed comes for a wreck, loads it and drives it away
+    int towTruck, towWreck, towStage;   // stage 0 none, 1 en route, 2 loading, 3 leaving
+    float towTimer;
+    Vec2 towFrom; float towFromHeading;
+    bool requestTow(int wreck);         // false: nothing free / already busy
+    int towableNear(const Vec2& p) const;   // a wreck within 45 m worth towing, or -1
+    void manageTow(float dt);
     int spareUnit;               // a spare cruiser on its way after yours was wrecked (-1: none)
     int spareCar;                // the spare, parked and waiting for you (-1: none)
     // ---- Partner officer: rides along, covers stops, chases runners, talks

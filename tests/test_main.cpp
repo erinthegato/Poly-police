@@ -2319,13 +2319,15 @@ static void testDamage() {
     CHECK(radio, "dispatch calls the 10-13");
     run(6.0f);
     CHECK(G->downTimer <= 0.0f && G->officerHp > 40.0f && G->vestHp == 0.0f, "back on your feet, but no vest");
-    CHECK(G->playerInCar() && (G->vehicles[G->playerCar].pos - G->world.playerSpawn()).len() < 3.0f, "woke up at the precinct");
+    CHECK(G->world.hospitalBuilding >= 0, "the city has a hospital");
+    CHECK(!G->playerInCar() && (me.pos - G->world.hospitalDoor).len() < 3.0f, "woke up outside Hudson General");
+    CHECK((G->vehicles[G->playerCar].pos - G->world.hospitalCurb).len() < 2.0f, "the cruiser waits at the curb");
+    printf("  hospital %.0f m from the precinct\n", (G->world.hospitalDoor - G->world.precinctDropoff()).len());
     // The locker: first aid and a fresh vest
     if (G->world.precinctInterior >= 0) {
         const World& w = G->world;
         const Interior& pr = w.interiors[w.precinctInterior];
-        tap(&Input::triangle);
-        run(0.3f);
+        if (G->playerInCar()) { tap(&Input::triangle); run(0.3f); }
         me.pos = pr.toWorld(w.lockerU + 0.3f, w.lockerD);
         G->camYaw = dirHeading(pr.across * -1.0f);
         run(0.3f);
@@ -2374,7 +2376,74 @@ static void testDamage() {
             tap(&Input::triangle);
             CHECK(G->playerCar == sp && G->playerInCar() && !strcmp(G->vehicles[sp].plate, "HCPD-27"), "the spare is your car now");
             CHECK(strcmp(G->vehicles[old].plate, "HCPD-27") != 0, "the wreck is left for the tow");
+            // The tow truck comes for the old car, winches it up and drives off with it
+            CHECK(G->towStage == 1 && G->towWreck == old && G->towTruck >= 0 && G->vehicles[G->towTruck].model == MODEL_TOW, "a tow truck is coming for the wreck");
+            for (int k = 0; k < 200 && G->towStage > 0 && G->towStage < 3; ++k) run(1.0f);
+            CHECK(G->towStage == 3, "the wreck is loaded");
+            if (G->towStage == 3 && G->towTruck >= 0) {
+                run(5.0f);
+                const Vehicle& tr = G->vehicles[G->towTruck];
+                const Vehicle& wk = G->vehicles[old];
+                printf("  tow truck %s carrying %s, %.1f m apart, wreck %.2f m up\n", tr.plate, wk.plate, (tr.pos - wk.pos).len(), wk.groundY - tr.groundY);
+                CHECK(wk.active && wk.carriedBy == G->towTruck && (tr.pos - wk.pos).len() < 2.0f && wk.groundY > tr.groundY + 1.0f, "the wreck rides on the bed");
+            }
         }
+    }
+}
+
+// ---- The sidearm: cover an armed suspect and order him to drop it
+static void testSidearm() {
+    printf("[sidearm]\n");
+    startFresh(21);
+    run(1.0f);
+    Ped& me = G->peds[G->playerPed];
+    CHECK(!G->playerInCar(), "on foot");
+    if (G->partnerPed >= 0) G->peds[G->partnerPed].pos = me.pos + Vec2(0.0f, 80.0f);
+    // An armed man 9 m ahead, the cruiser between us
+    Vec2 fwd = headingDir(G->camYaw);
+    int g = G->spawnPed(me.pos + fwd * 9.0f, dirHeading(fwd * -1.0f), 0.0f);
+    CHECK(g >= 0, "spawned the gunman");
+    if (g < 0) return;
+    for (int i = 0; i < Game::MAX_PEDS; ++i)   // nobody else in the line of fire
+        if (i != g && i != G->playerPed && i != G->partnerPed && G->peds[i].active && G->peds[i].vehicle < 0 && (G->peds[i].pos - me.pos).len() < 25.0f) G->peds[i].active = false;
+    Ped& s = G->peds[g];
+    s.state = PED_STANDING;
+    s.profile.contraband = ITEM_GUN; s.profile.searched = false;
+    s.profile.attitude = ATT_NERVOUS; s.profile.fleeChance = 0.0f;
+    Vehicle& car = G->vehicles[G->playerCar];
+    car.pos = me.pos + fwd * 3.2f + fwd.right() * 0.0f; car.heading = dirHeading(fwd.right()); car.vel = Vec2(0, 0);
+    me.pos = me.pos;   // (stand behind it)
+    run(0.2f);
+    CHECK(G->hasCover(s.pos, me.pos), "the cruiser is cover");
+    held.l2 = 1.0f;
+    run(0.6f);
+    CHECK(G->aiming && G->pistolDraw > 0.95f, "L2 draws and raises the sidearm");
+    CHECK(G->coverTarget == g, "the gunman is in your sights");
+    CHECK(strstr(G->prompt, "Drop the weapon") != 0, "you can order him to drop it");
+    Vec2 before = me.pos;
+    held.ly = -1.0f; held.r2 = 1.0f; run(1.0f); held.ly = 0.0f; held.r2 = 0.0f;
+    float moved = (me.pos - before).len();
+    printf("  moved %.2f m in 1 s with the gun up\n", moved);
+    CHECK(moved < 2.2f, "no sprinting with the gun up");
+    me.pos = before;
+    G->camYaw = dirHeading(s.pos - me.pos);
+    run(0.2f);
+    for (int k = 0; k < 8 && s.state != PED_HANDS_UP; ++k) { tap(&Input::cross); run(1.3f); G->camYaw = dirHeading(s.pos - me.pos); }
+    CHECK(s.state == PED_HANDS_UP && s.profile.searched, "he dropped the gun and put his hands up");
+    held.l2 = 0.0f;
+    run(0.8f);
+    CHECK(!G->aiming && G->pistolDraw < 0.1f, "released L2: holstered");
+    // An ordinary passer-by: no orders, just a reminder
+    int c = G->spawnPed(me.pos + headingDir(G->camYaw + 1.2f) * 6.0f, 0.0f, 0.0f);
+    if (c >= 0) {
+        G->peds[c].state = PED_STANDING;
+        G->peds[c].profile.contraband = ITEM_NONE;
+        G->camYaw = dirHeading(G->peds[c].pos - me.pos);
+        held.l2 = 1.0f;
+        run(0.6f);
+        CHECK(G->coverTarget == c && strstr(G->prompt, "not a threat") != 0, "pointing at a bystander: holster it");
+        held.l2 = 0.0f;
+        run(0.5f);
     }
 }
 
@@ -2479,7 +2548,7 @@ static void testSergeantAndNight() {
 
 int main(int argc, char** argv) {
     // "pc_tests interiors" runs just one group while working on it
-    if (argc > 1 && !strcmp(argv[1], "damage")) { testDamage(); testSergeantAndNight(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
+    if (argc > 1 && !strcmp(argv[1], "damage")) { testDamage(); testSidearm(); testSergeantAndNight(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); testPrecinctExtras(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     testStartAndDrive();
     testHandlingAndCrash();
@@ -2517,6 +2586,7 @@ int main(int argc, char** argv) {
     testVoices();
     testBridgeTraffic();
     testDamage();
+    testSidearm();
     testSergeantAndNight();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);

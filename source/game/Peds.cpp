@@ -33,7 +33,7 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
     // Bump into buildings and cars.
     world.collideCircle(p.pos, 0.35f, 0);
     for (int v = 0; v < MAX_VEHICLES; ++v) {
-        if (!vehicles[v].active) continue;
+        if (!vehicles[v].active || vehicles[v].carriedBy >= 0) continue;
         Vec2 c[Vehicle::MAX_CIRCLES];
         float r;
         int nc = vehicles[v].collisionCircles(c, &r);

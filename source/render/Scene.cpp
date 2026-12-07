@@ -227,6 +227,31 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
             if (st) { st->tint[0] = st->tint[1] = 0.92f; st->tint[2] = 0.95f; st->tint[3] = 0.32f * (1.0f - ph) * minf(1.0f, ph * 6.0f); }
         }
     }
+    // On foot with the sidearm drawn: hands and pistol in front of the camera
+    if (!inCar && g.pistolDraw > 0.02f) {
+        Vec3 fwd = (g.camTarget - g.camPos).normalized();
+        Vec3 right = fwd.cross(Vec3(0, 1, 0)).normalized();
+        Vec3 up = right.cross(fwd);
+        float k = g.pistolDraw * g.pistolDraw * (3.0f - 2.0f * g.pistolDraw);
+        float bob = sinf(g.headBob) * 0.006f;
+        Vec3 off = right * lerpf(0.18f, 0.075f, k) + up * (lerpf(-0.55f, -0.16f, k) + bob) + fwd * lerpf(0.3f, 0.46f, k);
+        Vec3 o = g.camPos + off;
+        Vec3 zAxis = fwd * -1.0f;
+        // Tilt the muzzle up a little while it comes up
+        float tilt = (1.0f - k) * 0.6f;
+        Vec3 Z = (zAxis * cosf(tilt) + up * sinf(tilt)).normalized();   // muzzle dips while it comes up
+        Vec3 Y = Z.cross(right).normalized();
+        Mat4 M;
+        M.at(0, 0) = right.x; M.at(0, 1) = Y.x; M.at(0, 2) = Z.x; M.at(0, 3) = o.x;
+        M.at(1, 0) = right.y; M.at(1, 1) = Y.y; M.at(1, 2) = Z.y; M.at(1, 3) = o.y;
+        M.at(2, 0) = right.z; M.at(2, 1) = Y.z; M.at(2, 2) = Z.z; M.at(2, 3) = o.z;
+        DrawItem* gun = add(MESH_SIDEARM, PASS_OPAQUE, M);
+        if (gun) {
+            const Ped& me = g.peds[g.playerPed];
+            gun->flash[0] = me.skin[0] / 255.0f; gun->flash[1] = me.skin[1] / 255.0f; gun->flash[2] = me.skin[2] / 255.0f;
+            gun->flash[3] = 1.0f;
+        }
+    }
     interiorVisible = inCar;
     if (inCar) addInterior(g);
     drawOverlay(g);
@@ -1232,6 +1257,14 @@ void Scene::drawGps(const Game& g, float w, float h) {
     // Precinct
     Vec2 pc = wd.precinctDropoff();
     rect(GX(pc.x) - 5, GY(pc.z) - 5, 10, 10, RGBA(40, 90, 220));
+    // Hudson General: a white square with a red H
+    if (wd.hospitalBuilding >= 0) {
+        Vec2 hd = wd.hospitalDoor;
+        float ex = GX(hd.x), ey = GY(hd.z);
+        rect(ex - 6, ey - 6, 12, 12, RGBA(200, 25, 30));
+        rect(ex - 5, ey - 5, 10, 10, RGBA(245, 245, 245));
+        text(ex - textWidth("H", 0.3f) * 0.5f, ey - 6.5f, "H", 0.3f, RGBA(200, 25, 30));
+    }
     // Criminal Court: a stone-grey square with a C, always on the map
     if (wd.courtInterior >= 0) {
         Vec2 cd = wd.interiors[wd.courtInterior].doorPos();
@@ -1340,14 +1373,18 @@ void Scene::drawOverlay(const Game& g) {
 
     // Hurt: a red edge that fades; officer down: the screen goes dark
     if (g.hitFlash > 0.01f) {
-        int a = (int)(g.hitFlash * 150.0f);
-        for (int k = 0; k < 6; ++k) {
-            int ak = a * (6 - k) / 6;
-            float e = 14.0f * k;
-            rect(e, e, HUD_W - 2 * e, 14, RGBA(150, 0, 0, ak));
-            rect(e, HUD_H - e - 14, HUD_W - 2 * e, 14, RGBA(150, 0, 0, ak));
-            rect(e, e + 14, 14, HUD_H - 2 * e - 28, RGBA(150, 0, 0, ak));
-            rect(HUD_W - e - 14, e + 14, 14, HUD_H - 2 * e - 28, RGBA(150, 0, 0, ak));
+        // Many thin rings, each a little fainter: a smooth red falloff toward the middle
+        const int RINGS = 16;
+        const float step = 5.0f;
+        for (int k = 0; k < RINGS; ++k) {
+            float f = 1.0f - (float)k / RINGS;
+            int ak = (int)(g.hitFlash * 34.0f * f * f);
+            if (ak <= 0) continue;
+            float e = step * k;
+            rect(e, e, HUD_W - 2 * e, step, RGBA(150, 0, 0, ak));
+            rect(e, HUD_H - e - step, HUD_W - 2 * e, step, RGBA(150, 0, 0, ak));
+            rect(e, e + step, step, HUD_H - 2 * e - 2 * step, RGBA(150, 0, 0, ak));
+            rect(HUD_W - e - step, e + step, step, HUD_H - 2 * e - 2 * step, RGBA(150, 0, 0, ak));
         }
     }
     if (g.downTimer > 0.0f) {
@@ -1357,18 +1394,28 @@ void Scene::drawOverlay(const Game& g) {
         textShadow((HUD_W - textWidth(t, 1.1f)) * 0.5f, 320, t, 1.1f, RGBA(235, 70, 60, a));
     }
     // On foot: health (green, red when low) and the vest (blue) on separate bars, lower right
-    if (!g.playerInCar() && g.downTimer <= 0.0f) {
+    // (they fade away when you're unhurt with a full vest, and come back the moment anything changes)
+    {
+        bool full = g.officerHp >= Game::OFFICER_MAX - 0.5f && g.vestHp >= Game::VEST_MAX - 0.5f && g.hurtTimer > 6.0f;
+        bool show = !g.playerInCar() && g.downTimer <= 0.0f && (!full || g.aiming);
+        float dt = clampf(g.clock - barsClock, 0.0f, 0.1f);
+        barsClock = g.clock;
+        barsAlpha = approach(barsAlpha, show ? 1.0f : 0.0f, dt * (show ? 4.0f : 0.8f));
+        if (instantFade) barsAlpha = show ? 1.0f : 0.0f;
+    }
+    if (barsAlpha > 0.01f) {
+        float A = barsAlpha;
         float bx = HUD_W - 248, by = 660, bw = 200;
         float hp = clampf(g.officerHp / Game::OFFICER_MAX, 0.0f, 1.0f);
         float vest = clampf(g.vestHp / Game::VEST_MAX, 0.0f, 1.0f);
         bool low = hp < 0.3f;
         bool blink = low && fmodf(g.clock * 2.5f, 1.0f) < 0.5f;
-        rect(bx - 2, by - 2, bw + 4, 12, RGBA(0, 0, 0, 150));
-        rect(bx, by, bw * hp, 8, blink ? RGBA(255, 90, 70, 230) : low ? RGBA(200, 45, 35, 230) : RGBA(90, 190, 95, 220));
-        rect(bx - 2, by + 14, bw + 4, 10, RGBA(0, 0, 0, 150));
-        if (vest > 0.0f) rect(bx, by + 16, bw * vest, 6, RGBA(90, 150, 230, 220));
-        text(bx - 38, by - 5, "HP", 0.4f, RGBA(220, 230, 220, 200));
-        text(bx - 46, by + 10, "VEST", 0.36f, vest > 0.0f ? RGBA(170, 200, 240, 200) : RGBA(200, 110, 100, 200));
+        rect(bx - 2, by - 2, bw + 4, 12, RGBA(0, 0, 0, (int)(150 * A)));
+        rect(bx, by, bw * hp, 8, blink ? RGBA(255, 90, 70, (int)(230 * A)) : low ? RGBA(200, 45, 35, (int)(230 * A)) : RGBA(90, 190, 95, (int)(220 * A)));
+        rect(bx - 2, by + 14, bw + 4, 10, RGBA(0, 0, 0, (int)(150 * A)));
+        if (vest > 0.0f) rect(bx, by + 16, bw * vest, 6, RGBA(90, 150, 230, (int)(220 * A)));
+        text(bx - 38, by - 5, "HP", 0.4f, RGBA(220, 230, 220, (int)(200 * A)));
+        text(bx - 46, by + 10, "VEST", 0.36f, vest > 0.0f ? RGBA(170, 200, 240, (int)(200 * A)) : RGBA(200, 110, 100, (int)(200 * A)));
     }
 
     // Radio traffic and feedback: plain subtitles at the lower left, no boxes.
@@ -1397,7 +1444,15 @@ void Scene::drawOverlay(const Game& g) {
         float tw = textWidth(g.prompt, 0.52f);
         textShadow((HUD_W - tw) * 0.5f, 392, g.prompt, 0.52f, RGBA(255, 255, 255, 230));
     }
-    if (!g.playerInCar() && g.menu.id == MENU_NONE) rect(HUD_W * 0.5f - 2, HUD_H * 0.5f - 2, 4, 4, RGBA(255, 255, 255, 150));
+    if (!g.playerInCar() && g.menu.id == MENU_NONE) {
+        if (g.pistolDraw > 0.8f) {
+            // Sights up: a small open reticle, red over a person you're covering
+            uint32_t c = g.coverTarget >= 0 ? RGBA(255, 70, 60, 220) : RGBA(255, 255, 255, 170);
+            float cx = HUD_W * 0.5f, cy = HUD_H * 0.5f;
+            rect(cx - 12, cy - 1, 7, 2, c); rect(cx + 5, cy - 1, 7, 2, c);
+            rect(cx - 1, cy - 12, 2, 7, c); rect(cx - 1, cy + 5, 2, 7, c);
+        } else rect(HUD_W * 0.5f - 2, HUD_H * 0.5f - 2, 4, 4, RGBA(255, 255, 255, 150));
+    }
     if (touchHint > 0.0f && g.playerInCar() && !g.cadOpen && g.menu.id == MENU_NONE) {
         const char* tip = "Tap low on the screen to glance at the controls. Tap the screens to use them.";
         float tw = textWidth(tip, 0.42f);

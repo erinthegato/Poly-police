@@ -852,6 +852,47 @@ int main(int argc, char** argv) {
         for (int k = 0; k < 4 && game.playerInCar(); ++k) { game.update(none, 1.0f / 60.0f); game.update(t, 1.0f / 60.0f); }
     }
 
+    // A flatbed tow truck hauling a wreck, and the sidearm drawn on foot
+    {
+        Vec2 row = w.nodePos(Node{3, 3}) + Vec2(25.0f, World::CURB_OFFSET);
+        clearArea(row, 60.0f);
+        int t = placeCar(MODEL_TOW, row, PI * 0.5f, 232, 178, 28);
+        int wk = placeCar(MODEL_SEDAN, row, PI * 0.5f, 24, 46, 96);
+        if (t >= 0 && wk >= 0) {
+            Vehicle& tr = game.vehicles[t];
+            Vehicle& wr = game.vehicles[wk];
+            tr.lightsOn = true;
+            wr.pos = tr.pos - tr.forward() * 1.1f;
+            wr.groundY = tr.groundY + 1.14f;
+            wr.carriedBy = t;
+            wr.dent[Vehicle::DENT_FRONT] = 0.8f; wr.brokenLights = 3; wr.health = 0.0f; wr.windshieldCracked = true;
+        }
+        look(Vec3(row.x - 9.0f, 2.0f, row.z - 8.0f), Vec3(row.x + 1.0f, 1.2f, row.z));
+        shot(dir, "67_tow_truck");
+        if (t >= 0) game.vehicles[t].active = false;
+        if (wk >= 0) game.vehicles[wk].active = false;
+        // Sidearm up, covering a man on the sidewalk
+        Ped& me = game.peds[game.playerPed];
+        Vec2 at = row + Vec2(0.0f, 8.0f);
+        me.pos = at + Vec2(-7.0f, 0.0f);
+        Look guy = {false, false, OUTFIT_HOODIE, HAIR_SHORT, SHOES_SNEAKER, {50, 50, 56}, {40, 40, 50}, 1, {30, 22, 18}};
+        int gp = placePed(at, -PI * 0.5f, PED_HANDS_UP, guy);
+        game.pistolDraw = 1.0f; game.aiming = true; game.coverTarget = gp;
+        game.camYaw = dirHeading(Vec2(1, 0));
+        look(Vec3(me.pos.x, 1.66f, me.pos.z), Vec3(at.x, 1.3f, at.z));
+        shot(dir, "69_sidearm_cover");
+        game.pistolDraw = 0.0f; game.aiming = false; game.coverTarget = -1;
+        if (gp >= 0) game.peds[gp].active = false;
+    }
+    // Hudson General's emergency entrance, from across the street
+    if (w.hospitalBuilding >= 0) {
+        Vec2 d = w.hospitalDoor, o = w.hospitalOut;
+        clearArea(d + o * 10.0f, 30.0f);
+        Vec2 e = d + o * 17.0f + Vec2(-8.0f, 0.0f);
+        look(Vec3(e.x, 1.7f, e.z), Vec3(d.x, 3.2f, d.z));
+        shot(dir, "68_hospital_er");
+    }
+
     // Walking into the diner: the door swings back toward the wall, out of the way
     for (int i = 0; i < w.interiorCount; ++i) {
         const Interior& r = w.interiors[i];

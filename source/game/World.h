@@ -243,6 +243,11 @@ public:
     int precinctInterior;        // index of the precinct lobby
     int courtInterior;           // Hudson City Criminal Court (-1 if it didn't fit)
     int courtBuilding;
+    // Hudson General Hospital: an office/concrete building with an emergency entrance on the street side
+    int hospitalBuilding;          // -1 = none
+    Vec2 hospitalDoor, hospitalOut;   // ER doors on the building face, and the outward direction (toward the street)
+    Vec2 hospitalCurb;             // a parking spot at the curb in front (cars face +X)
+    bool nearHospitalFront(const Vec2& p) const;
     float witnessU, witnessD;    // court: where the officer stands to testify
     float evidenceU, evidenceD;  // precinct: in front of the property & evidence window
     // Precinct layout (room coordinates of the precinct interior)

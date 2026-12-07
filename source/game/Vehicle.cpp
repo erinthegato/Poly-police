@@ -17,6 +17,7 @@ static const VehicleSpec SPECS[MODEL_COUNT] = {
     {"City Bus",           13000, 12.0f, 2.55f, 3.20f, 6.60f, 30000, 26.0f, 62000, 0.80f, 0.64f, 0.42f},
     {"Ambulance",          4800,  6.90f, 2.36f, 3.00f, 4.10f, 16000, 40.0f, 28000, 0.84f, 0.56f, 0.30f},
     {"Fire Engine",        16000, 10.4f, 2.50f, 3.30f, 5.60f, 42000, 33.0f, 80000, 0.82f, 0.62f, 0.40f},
+    {"Tow Truck",          6000,  7.50f, 2.40f, 2.80f, 4.40f, 17000, 33.0f, 32000, 0.82f, 0.55f, 0.32f},
 };
 
 const VehicleSpec& vehicleSpec(int model) {
@@ -38,6 +39,7 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     groundY = slopePitch = 0;
     wipers = false;
     wiperPhase = 0.0f;
+    carriedBy = -1;
     repair();
     rpm = 0; skid = 0;
     color[0] = color[1] = color[2] = 200;

@@ -31,7 +31,10 @@ void main
     float lx = saturate((-position.x / dentBox.y - 0.35f) * 1.55f);
     float rx = saturate(( position.x / dentBox.y - 0.35f) * 1.55f);
     float crumple = dent.x * fz + dent.y * rz + dent.z * lx + dent.w * rx;
-    float3 bent = position + float3(dent.z * lx * lx * 0.2f - dent.w * rx * rx * 0.2f,
+    // Side hits push the doors in most (the pillars and wheel arches hold), with a buckle in the panel
+    float cz = saturate(1.0f - position.z * position.z / (dentBox.x * dentBox.x));
+    float sidePush = (0.22f + 0.2f * cz) * (1.0f + 0.25f * sin(position.z * 5.5f));
+    float3 bent = position + float3(dent.z * lx * lx * sidePush - dent.w * rx * rx * sidePush,
                                     -crumple * 0.05f * (1.0f + sin(position.x * 9.0f + position.z * 7.0f)),
                                     dent.x * fz * fz * 0.38f - dent.y * rz * rz * 0.32f);
     float4 p = float4(bent, 1.0f);

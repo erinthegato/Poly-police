@@ -488,6 +488,57 @@ static void cargoBox(MeshBuilder& b) {
     for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd * 1.12f - 0.03f, 0.55f, 0.4f), Vec3(sd * 1.12f + 0.03f, 0.8f, 1.05f));
 }
 
+// Flatbed tow truck: a steel deck that carries the wreck (drawn on it by the game), a headboard with
+// a winch and amber beacons on top (they flash with the red / blue phases), a wheel-lift at the back.
+static void towBed(MeshBuilder& b) {
+    float z0 = -1.45f, z1 = 3.70f, hw = 1.20f, y0 = 0.95f, y1 = 1.12f;
+    // The deck: paint-coloured sides, a dark diamond-plate top with slats
+    b.color(255, 255, 255, MAT_PAINT);
+    b.box(Vec3(-hw, y0, z0), Vec3(hw, y1, z1));
+    b.color(70, 72, 76, MAT_CHROME);
+    b.box(Vec3(-hw + 0.06f, y1, z0 + 0.4f), Vec3(hw - 0.06f, y1 + 0.01f, z1 - 0.05f), false);
+    b.color(45, 46, 50);
+    for (float z = z0 + 0.55f; z < z1 - 0.1f; z += 0.45f) b.box(Vec3(-hw + 0.08f, y1 + 0.01f, z), Vec3(hw - 0.08f, y1 + 0.03f, z + 0.05f), false);
+    // Side rails with stake pockets
+    b.color(30, 30, 33);
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.box(Vec3(sd * hw - 0.05f, y1, z0 + 0.4f), Vec3(sd * hw + 0.05f, y1 + 0.08f, z1));
+        for (float z = z0 + 0.8f; z < z1; z += 0.9f) b.box(Vec3(sd * hw - 0.06f, y0 + 0.02f, z), Vec3(sd * hw + 0.06f, y1, z + 0.1f));
+    }
+    // Headboard behind the cab: a frame with a mesh panel, the winch drum and the beacons
+    b.color(40, 41, 45);
+    b.box(Vec3(-hw, y1, z0), Vec3(hw, 2.45f, z0 + 0.12f));
+    b.color(90, 92, 96, MAT_CHROME);
+    for (float x = -hw + 0.2f; x < hw - 0.1f; x += 0.22f) b.box(Vec3(x, y1 + 0.1f, z0 + 0.12f), Vec3(x + 0.03f, 2.35f, z0 + 0.14f), false);
+    b.color(30, 30, 32);
+    {
+        Vec3 T[2] = {Vec3(-0.45f, y1 + 0.22f, z0 + 0.45f), Vec3(0.45f, y1 + 0.22f, z0 + 0.45f)};
+        float tr[2] = {0.16f, 0.16f};
+        b.tube(0, T, tr, tr, 2, 10, true, true);
+    }
+    b.color(30, 30, 33);
+    b.roundedBox(Vec3(-1.0f, 2.45f, z0 - 0.05f), Vec3(1.0f, 2.52f, z0 + 0.2f), 0.7f, 10);
+    for (int i = 0; i < 4; ++i) {
+        b.color(255, 150, 20, i % 2 ? MAT_LIGHT_BLUE : MAT_LIGHT_RED);   // amber both phases
+        b.roundedBox(Vec3(-0.96f + i * 0.5f, 2.52f, z0 - 0.03f), Vec3(-0.6f + i * 0.5f, 2.66f, z0 + 0.18f), 0.6f, 8);
+    }
+    // Under the deck: frame rails, toolboxes, mud flaps
+    b.color(18, 18, 20);
+    b.box(Vec3(-0.55f, 0.55f, -3.4f), Vec3(0.55f, y0, z1 - 0.2f), false, true);
+    b.color(185, 188, 194, MAT_CHROME);
+    for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd > 0 ? 0.9f : -1.15f, 0.5f, -1.3f), Vec3(sd > 0 ? 1.15f : -0.9f, 0.93f, 0.3f));
+    b.color(20, 20, 22);
+    for (int sd = -1; sd <= 1; sd += 2) b.box(Vec3(sd * 1.0f - 0.25f, 0.25f, 2.55f), Vec3(sd * 1.0f + 0.25f, 0.8f, 2.58f));
+    // The wheel-lift arm folded at the back, tail lights
+    b.color(40, 41, 45);
+    b.box(Vec3(-0.15f, 0.45f, z1 - 0.1f), Vec3(0.15f, 0.65f, z1 + 0.45f));
+    b.box(Vec3(-0.9f, 0.4f, z1 + 0.35f), Vec3(0.9f, 0.55f, z1 + 0.5f));
+    for (int sd = -1; sd <= 1; sd += 2) {
+        b.color(210, 18, 18, MAT_TAILLIGHT);
+        b.roundedBox(Vec3(sd * 1.0f - 0.12f, 0.78f, z1 - 0.02f), Vec3(sd * 1.0f + 0.12f, 0.93f, z1 + 0.04f), 0.5f, 8);
+    }
+}
+
 // Light modules: red (MAT_LIGHT_RED) and white flashing on the other phase (MAT_LIGHT_BLUE slot).
 static void flasher(MeshBuilder& b, const Vec3& mn, const Vec3& mx, bool red) {
     if (red) b.color(255, 30, 30, MAT_LIGHT_RED);
@@ -687,7 +738,7 @@ void buildCarModel(MeshData* m, int model) {
         case MODEL_COMPACT: USE(COMPACT); break;
         case MODEL_COUPE: USE(COUPE); break;
         case MODEL_PICKUP: USE(PICKUP_CAB); break;
-        case MODEL_BOX_TRUCK: case MODEL_AMBULANCE: USE(TRUCK_CAB); break;
+        case MODEL_BOX_TRUCK: case MODEL_AMBULANCE: case MODEL_TOW: USE(TRUCK_CAB); break;
         case MODEL_FIRETRUCK: USE(FIRE_CAB); break;
         default: USE(FULLSIZE); break;
     }
@@ -697,8 +748,8 @@ void buildCarModel(MeshData* m, int model) {
     const Station& F = st[0];
     const Station& R = st[n - 1];
     bool police = isPoliceModel(model);
-    bool ambulance = model == MODEL_AMBULANCE, fire = model == MODEL_FIRETRUCK;
-    bool truck = model == MODEL_BOX_TRUCK || ambulance || fire, pickup = model == MODEL_PICKUP;
+    bool ambulance = model == MODEL_AMBULANCE, fire = model == MODEL_FIRETRUCK, tow = model == MODEL_TOW;
+    bool truck = model == MODEL_BOX_TRUCK || ambulance || fire || tow, pickup = model == MODEL_PICKUP;
     bool suvLike = model == MODEL_SUV || model == MODEL_POLICE_SUV;
 
     // Wheel arches
@@ -718,12 +769,13 @@ void buildCarModel(MeshData* m, int model) {
     if (pickup) pickupBed(b);
     else if (ambulance) ambulanceBox(b);
     else if (fire) fireBody(b);
+    else if (tow) towBed(b);
     else if (truck) cargoBox(b);
     else {
         taillightCluster(b, minf(0.40f, R.hw * 0.48f), minf(0.84f, R.hw * 0.97f), R.belt - 0.22f, R.belt - 0.06f, R.z - 0.02f);
         bumper(b, R.hw + 0.08f, R.yb - 0.06f, R.yb + 0.16f, R.z - 0.22f, R.z + 0.08f, !police && !suvLike && model != MODEL_VAN);
     }
-    float rearZ = pickup ? 2.80f : (ambulance ? 3.05f : (fire ? 5.2f : (truck ? 3.80f : R.z)));
+    float rearZ = pickup ? 2.80f : (ambulance ? 3.05f : (fire ? 5.2f : (tow ? 3.70f : (truck ? 3.80f : R.z))));
     plates(b, F.z - 0.08f, F.yb - 0.02f, rearZ + 0.06f, pickup || truck ? 0.6f : R.yb + 0.2f, police);
     exhaust(b, -0.55f, F.yb - 0.02f, rearZ + 0.02f);
     if (model == MODEL_COUPE) exhaust(b, 0.55f, F.yb - 0.02f, rearZ + 0.02f);

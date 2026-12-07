@@ -31,7 +31,9 @@ inline Vec3 dentVertex(const DrawItem& it, const Vec3& p) {
     float fz = clampf((-p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f), rz = clampf((p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f);
     float lx = clampf((-p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f), rx = clampf((p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f);
     float crumple = it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx;
-    return p + Vec3(it.dent[2] * lx * lx * 0.2f - it.dent[3] * rx * rx * 0.2f,
+    float cz = clampf(1.0f - p.z * p.z / (it.dentBox[0] * it.dentBox[0]), 0.0f, 1.0f);
+    float sidePush = (0.22f + 0.2f * cz) * (1.0f + 0.25f * sinf(p.z * 5.5f));
+    return p + Vec3(it.dent[2] * lx * lx * sidePush - it.dent[3] * rx * rx * sidePush,
                     -crumple * 0.05f * (1.0f + sinf(p.x * 9.0f + p.z * 7.0f)),
                     it.dent[0] * fz * fz * 0.38f - it.dent[1] * rz * rz * 0.32f);
 }
@@ -64,6 +66,7 @@ public:
     static const int MAX_CANVASES = 8;
     static constexpr float HUD_W = 1280.0f, HUD_H = 720.0f;
     static float fogScale;   // < 1 brings the haze closer (Vita edition)
+    float barsAlpha = 0.0f, barsClock = 0.0f;   // the on-foot HP / vest bars fade when you're unhurt
     static bool instantFade; // previews: swap far / detailed blocks without the cross-fade
     static float touchHint;  // Vita: 0..1, outlines the screens you can tap (the first few times)
     float chunkFade[MeshLibrary::CHUNK_COUNT];   // 0 = far version .. 1 = detailed version

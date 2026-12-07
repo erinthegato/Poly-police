@@ -26,6 +26,35 @@ void Game::respawnAtPrecinct() {
     lastCarHealth = car.health;
 }
 
+// After going down: discharged from Hudson General's emergency room, on foot, with the cruiser
+// waiting at the curb (a colleague drove it over). No hospital in this city: the precinct instead.
+void Game::respawnAtHospital() {
+    if (world.hospitalBuilding < 0) { respawnAtPrecinct(); return; }
+    if (pursuit) endPursuit(false);
+    endStop();
+    Ped& me = peds[playerPed];
+    if (me.vehicle >= 0) exitVehicle(playerPed);
+    Vec2 out = world.hospitalOut;
+    me.pos = world.hospitalDoor + out * 1.6f;
+    me.state = PED_STANDING;
+    me.vel = Vec2(0, 0);
+    me.underground = false;
+    camYaw = dirHeading(out);
+    // Park the cruiser along the curb, its right side to the sidewalk
+    float h = dirHeading(Vec2(1.0f, 0.0f));
+    if (headingDir(h).right().dot(out * -1.0f) < 0.0f) h = dirHeading(Vec2(-1.0f, 0.0f));
+    Vec2 spot = world.hospitalCurb;
+    for (int v = 0; v < MAX_VEHICLES; ++v)   // clear the spot
+        if (v != playerCar && vehicles[v].active && vehicles[v].carriedBy < 0 && (vehicles[v].pos - spot).len() < 7.0f && !isInvolved(v)) despawnVehicle(v);
+    Vehicle& car = vehicles[playerCar];
+    int passenger = car.rearPassenger;
+    car.reset(carModel(carChoice), spot, h);
+    strcpy(car.plate, "HCPD-27");
+    car.rearPassenger = passenger;
+    applyPatrolCar();
+    lastCarHealth = car.health;
+}
+
 // ---- Taking a hit
 void Game::hurtOfficer(float amount, int kind, const Vec2& from) {
     (void)from;
@@ -148,7 +177,7 @@ void Game::updateCombat(float dt) {
     hitFlash = maxf(0.0f, hitFlash - dt * 1.2f);
     hurtTimer += dt;
 
-    // Officer down: lie there a few seconds, then wake up at the precinct
+    // Officer down: lie there a few seconds, then wake up at Hudson General
     if (downTimer > 0.0f) {
         downTimer -= dt;
         if (me.vehicle < 0) { me.state = PED_KNOCKED; me.stateTimer = minf(me.stateTimer, 2.0f); }
@@ -156,12 +185,15 @@ void Game::updateCombat(float dt) {
         if (downTimer <= 0.0f) {
             downTimer = 0.0f;
             if (calloutState != CO_IDLE) endCallout("Officer down.");
-            respawnAtPrecinct();
-            officerHp = 45.0f;     // patched up by EMS, sore
+            respawnAtHospital();
+            officerHp = 45.0f;     // patched up in the ER, sore
             vestHp = 0.0f;         // the old vest is evidence now
             hurtTimer = 0.0f;
             deskSawHurt = false;
-            notice(1, "You were treated at Hudson General and sent back to the 27th. Get a fresh vest from your locker.");
+            say("ER nurse: \"You're lucky, officer. Take it easy. Your car's out front.\"");
+            notice(1, "Discharged from Hudson General. Your cruiser is at the curb. Get a fresh vest from your locker at the 27th.");
+            hasWaypoint = true;
+            waypoint = world.precinctDropoff();
             snprintf(objective, sizeof(objective), "Get a fresh vest and first aid at your locker.");
         }
         return;
@@ -208,7 +240,8 @@ void Game::updateCombat(float dt) {
             s.shotTimer += dt;
             if (s.shotTimer > 1.0f) {
                 s.shotTimer = 0.0f;
-                if (!hasCover(s.pos, playerPos()) && rng.chance(0.12f)) {
+                float panic = coverTarget == i ? 0.04f : 0.12f;   // covered by your gun he thinks twice
+                if (!hasCover(s.pos, playerPos()) && rng.chance(panic)) {
                     say("Suspect: \"Stay back!\"");
                     suspectShoots(i);
                     suspectShoots(i);
@@ -230,4 +263,91 @@ void Game::updateCombat(float dt) {
         voice(VO_DESK_HURT, precinctPoint(world.deskU, world.deskD));
         say("Desk Sgt.: \"You look like hell. First aid kit's in the locker room.\"");
     }
+}
+
+// ================================================================== the sidearm
+int Game::aimedTarget() const {
+    const Ped& me = peds[playerPed];
+    Vec2 fwd = headingDir(camYaw);
+    int best = -1;
+    float bestScore = 1e9f;
+    for (int i = 0; i < MAX_PEDS; ++i) {
+        const Ped& p = peds[i];
+        if (!p.active || p.isPlayer || p.isCop || p.isDog || p.vehicle >= 0 || p.underground != me.underground) continue;
+        if (p.state == PED_CUFFED || p.state == PED_IN_CUSTODY || p.state == PED_STAFF || p.state == PED_PRISONER || p.state == PED_KNOCKED) continue;
+        Vec2 to = p.pos - me.pos;
+        float d = to.len();
+        if (d < 0.8f || d > 20.0f) continue;
+        float off = absf(wrapAngle(dirHeading(to) - camYaw));
+        float tol = 0.12f + 0.6f / d;                // wider up close
+        if (off > tol || to.dot(fwd) <= 0.0f) continue;
+        if (world.lineBlocked(me.pos, p.pos)) continue;
+        float score = off * 10.0f + d * 0.05f;
+        if (score < bestScore) { bestScore = score; best = i; }
+    }
+    return best;
+}
+
+void Game::updateSidearm(float dt) {
+    Ped& me = peds[playerPed];
+    bool can = !playerInCar() && menu.id == MENU_NONE && !cadOpen && downTimer <= 0.0f && me.state != PED_KNOCKED &&
+               playerInterior < 0 && custodyPed < 0;
+    bool want = can && cur.l2 > 0.5f;
+    if (want && !aiming) say("*You draw your sidearm.*");
+    aiming = want;
+    pistolDraw = approach(pistolDraw, aiming ? 1.0f : 0.0f, dt * (aiming ? 4.5f : 3.0f));
+    orderCooldown = maxf(0.0f, orderCooldown - dt);
+    coverTarget = aiming && pistolDraw > 0.8f ? aimedTarget() : -1;
+    if (coverTarget < 0) return;
+    Ped& s = peds[coverTarget];
+    bool armed = s.profile.contraband == ITEM_GUN && !s.profile.searched;
+    bool suspect = armed || s.state == PED_FLEEING || coverTarget == calloutPed || coverTarget == pursuitPed || coverTarget == stopPed;
+    if (s.state == PED_HANDS_UP || s.state == PED_TACKLED) {
+        if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Covering. Holster (release L2) and cuff them (hold Square).");
+        return;
+    }
+    if (!suspect) {
+        if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Holster it, officer: they're not a threat.");
+        return;
+    }
+    snprintf(prompt, sizeof(prompt), armed ? "Cross: \"Police! Drop the weapon!\"" : "Cross: \"Police! Show me your hands!\"");
+    if (!pressed(&Input::cross) || orderCooldown > 0.0f) return;
+    inputEaten = true;
+    orderCooldown = 1.2f;
+    float d = (s.pos - me.pos).len();
+    bool covered = hasCover(s.pos, me.pos);
+    float comply = armed ? 0.55f : 0.6f;
+    if (s.state == PED_FLEEING) comply = d < 12.0f ? (s.stamina < 0.4f ? 0.7f : 0.35f) : 0.15f;
+    if (s.profile.attitude == ATT_HOSTILE) comply -= 0.15f;
+    if (covered) comply += 0.1f;
+    say(armed ? "Officer: \"Police! Drop the weapon! Drop it now!\"" : "Officer: \"Police! Hands where I can see them!\"");
+    if (rng.chance(comply)) {
+        s.state = PED_HANDS_UP;
+        s.stateTimer = 0.0f;
+        s.vel = Vec2(0, 0);
+        s.brawl = false;
+        if (armed) {
+            s.profile.searched = true;   // the gun is on the ground: evidence and probable cause in one
+            say("Suspect: \"Okay! Okay! It's on the ground!\"");
+            notice(2, "He dropped the gun. Cuff him (hold Square).");
+            score += 15;
+        } else {
+            say("Suspect: \"Alright, alright! Don't shoot!\"");
+            notice(2, "Hands up. Cuff them (hold Square).");
+        }
+        suspectVoice(coverTarget, VO_S_GIVEUP);
+        if (stopPed == coverTarget) stopStage = STOP_STOPPED;
+    } else if (armed && s.state != PED_FLEEING && !covered && rng.chance(0.5f)) {
+        say("Suspect: \"Back off!\"");
+        suspectShoots(coverTarget);
+        s.state = PED_FLEEING;
+        s.shotTimer = 2.0f;
+        if (stopPed == coverTarget) { stopStage = STOP_NONE; stopPed = -1; }
+        startPursuit(-1, coverTarget);
+    } else if (s.state != PED_FLEEING && s.profile.fleeChance > 0.3f) {
+        say("Suspect: \"No way!\"");
+        s.state = PED_FLEEING;
+        if (stopPed == coverTarget) { stopStage = STOP_NONE; stopPed = -1; }
+        startPursuit(-1, coverTarget);
+    } else say("Suspect: \"I didn't do nothing!\"");
 }

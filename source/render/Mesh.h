@@ -98,7 +98,7 @@ private:
 enum MeshId {
     MESH_CAR_POLICE = 0, MESH_CAR_SEDAN, MESH_CAR_TAXI, MESH_CAR_SUV, MESH_CAR_VAN,
     MESH_CAR_COMPACT, MESH_CAR_PICKUP, MESH_CAR_COUPE, MESH_CAR_POLICE_SUV, MESH_CAR_BOX_TRUCK, MESH_CAR_BUS,
-    MESH_CAR_AMBULANCE, MESH_CAR_FIRETRUCK,
+    MESH_CAR_AMBULANCE, MESH_CAR_FIRETRUCK, MESH_CAR_TOW,
     MESH_WHEEL,         // alloy wheel (civilian)
     MESH_WHEEL_STEEL,   // black steel wheel with chrome cap (police, taxi)
     MESH_INTERIOR,      // police car cabin seen from the driver's seat
@@ -110,6 +110,7 @@ enum MeshId {
     MESH_SMOKE,         // puff for wrecked cars
     MESH_FLAME,         // flame tongue for burning wrecks (blended, tinted)
     MESH_GLOW_BALL,     // soft unlit sphere: a pool of lamp light (blended, tinted)
+    MESH_SIDEARM,       // the officer's hands and pistol, first person (camera space: -Z forward, +Y up)
     MESH_WINDSHIELD_CRACK,  // spider-web crack on the inside of the windshield (blended)
     MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
     MESH_RAIN,          // rain streaks in a 24 x 12 x 24 m box (drawn around the camera)
