@@ -2796,6 +2796,15 @@ int MeshLibrary::residentChunkBytes() const {
     return n;
 }
 
+void MeshLibrary::releaseMeshCpu(int i) {
+    if (i < 0 || i >= MESH_COUNT) return;
+    free(meshes[i].vertices);
+    free(meshes[i].indices);
+    meshes[i].vertices = 0;
+    meshes[i].indices = 0;
+    meshes[i].vertexCap = meshes[i].indexCap = 0;
+}
+
 void MeshLibrary::releaseGeometry() {
     // Keep counts and bounds (used for culling), drop the CPU copies once they're on the GPU.
     // Streamed chunks are handled one by one (releaseChunkCpu).

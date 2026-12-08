@@ -216,6 +216,7 @@ public:
     int memoryBytes() const;
     // Frees the CPU copies after they have been uploaded to the GPU (keeps bounds for culling).
     void releaseGeometry();
+    void releaseMeshCpu(int i);   // drop one mesh's CPU copy (it's on the GPU now)
 
 private:
     MeshData meshes[MESH_COUNT];

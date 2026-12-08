@@ -63,6 +63,7 @@ def main():
     (root / "ur0:" / "data").mkdir(parents=True)
     iv.CONFIG = tmp / "cfg.txt"
     iv.MANIFEST = tmp / "manifest.json"
+    iv.LOGS = tmp / "vita_logs"
 
     auth = DummyAuthorizer()
     auth.add_anonymous(str(root), perm="elradfmwMT")
@@ -122,6 +123,24 @@ def main():
     log = run(vpk, port)
     check("free on ux0" in log and (app / "voices.bin").read_bytes() == files["voices.bin"], "with room it copies, and says how much is free")
     FREE[0] = None
+
+    print("logs from the Vita")
+    (root / "ux0:/data/PolyPolice").mkdir(parents=True, exist_ok=True)
+    (root / "ux0:/data/PolyPolice/boot_log.txt").write_text(
+        "    0.01 s  starting                           free: user 1 KB\n    0.40 s  compiling shaders                  free: user 1 KB\n")
+    (root / "ux0:/data/psp2core-1796722617-0x00023e2a1d-eboot.bin.psp2dmp").write_bytes(b"dump")
+    log = run(vpk, port)
+    check((iv.LOGS / "boot_log.txt").exists(), "the boot log is copied off the Vita")
+    check('STOPPED at: "compiling shaders"' in log, "it says where the last start stopped")
+    check((iv.LOGS / "psp2core-1796722617-0x00023e2a1d-eboot.bin.psp2dmp").exists(), "the newest crash dump is copied")
+    log = run(vpk, port)
+    check("a new crash dump" not in log, "the same dump isn't reported twice")
+    out = io.StringIO(); old = sys.stdout; sys.stdout = out
+    try:
+        iv.main(["--logs", "--ip", "127.0.0.1", "--port", str(port)])
+    finally:
+        sys.stdout = old
+    check("copied to vita_logs" in out.getvalue() and "files changed" not in out.getvalue(), "--logs only copies the logs")
 
     print("bad VPK")
     (tmp / "bad.vpk").write_bytes(b"not a zip")

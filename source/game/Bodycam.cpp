@@ -105,14 +105,39 @@ void Game::bodycamEvent(int subject, bool taser, bool unjustified, const char* c
 // (a reprimand), defend it (the bodycam disagrees: suspended for the rest of the tour), or ask for a
 // union rep (come back later).
 void Game::manageIA(float dt) {
-    (void)dt;
     int pr = world.precinctInterior;
     if (pr < 0) return;
     float d = (playerPos() - world.interiors[pr].doorPos()).len();
     if (!iaPending || d > 100.0f) {
         if (iaPed >= 0) { peds[iaPed].active = false; iaPed = -1; }
-        if (!iaPending) iaTold = false;
+        if (iaRepPed >= 0) { peds[iaRepPed].active = false; iaRepPed = -1; }
+        if (!iaPending) { iaTold = false; iaRep = 0; }
+        else if (iaRep == 2) iaRep = 1;   // he comes back when you do
         return;
+    }
+    // The union delegate: on his way after you ask for him, then standing by the table
+    if (iaRep == 1) {
+        iaRepTimer -= dt;
+        if (iaRepTimer <= 0.0f && playerInterior == pr) {
+            Vec2 at = precinctPoint(world.interviewU + 1.1f, world.interviewD + 0.6f);
+            int p = spawnPed(at, 0.0f, 0.0f);
+            if (p >= 0) {
+                Ped& s = peds[p];
+                s.state = PED_STAFF;
+                s.pose = 0;
+                s.interior = pr;
+                s.target = at;
+                s.homeHeading = s.heading = dirHeading((precinctPoint(world.interviewU, world.interviewD) - at).normalized());
+                s.outfit = OUTFIT_SUIT;
+                s.shirt[0] = 92; s.shirt[1] = 70; s.shirt[2] = 50;   // brown suit
+                s.pants[0] = 92; s.pants[1] = 70; s.pants[2] = 50;
+                if (s.hairStyle == HAIR_CAP) s.hairStyle = HAIR_SHORT;
+                s.interview = 2;
+                iaRepPed = p;
+                iaRep = 2;
+                say("Desk Sgt.: \"Your PBA delegate's here. Russo. He's waiting by the interview room.\"");
+            }
+        }
     }
     if (iaPed >= 0 && !peds[iaPed].active) iaPed = -1;
     if (iaPed < 0) {
@@ -138,7 +163,7 @@ void Game::manageIA(float dt) {
         say("Desk Sgt.: \"Internal Affairs is waiting for you in the interview room. Good luck.\"");
         snprintf(objective, sizeof(objective), "Internal Affairs wants to talk: the interview room, back corridor.");
     }
-    if (playerInterior == pr && !playerInCar() && menu.id == MENU_NONE && !prompt[0] && interviewPed < 0 &&
+    if (playerInterior == pr && !playerInCar() && menu.id == MENU_NONE && !prompt[0] && interviewPed < 0 && !inputEaten &&
         (peds[playerPed].pos - precinctPoint(world.interviewU, world.interviewD)).len() < 1.4f) {
         snprintf(prompt, sizeof(prompt), "Cross: Sit down with Internal Affairs");
         if (pressed(&Input::cross)) { inputEaten = true; openIA(); }
@@ -154,21 +179,48 @@ void Game::openIA() {
     for (int k = 0; k < clipCount; ++k) if (clips[k].unjustified) { c = &clips[k]; break; }
     if (c) say("IA: \"We pulled your bodycam, %02d:%02d. %s. Walk me through it.\"", c->minutes / 60, c->minutes % 60, c->caption);
     else say("IA: \"Sit down, officer. Use-of-force complaint. Walk me through it.\"");
+    if (iaRep == 2) {
+        say("Delegate Russo: \"Don't say a word you don't have to. Let me handle this.\"");
+        addMenuItem("Let the delegate do the talking", ACT_IA_REP_TALK, true);
+    }
     addMenuItem("Tell it straight: he wasn't a threat", ACT_IA_HONEST, true);
     addMenuItem("He was a threat. I had to.", ACT_IA_DEFEND, true);
-    addMenuItem("I want my union rep first", ACT_IA_REP, true);
+    if (iaRep == 0) addMenuItem("I want my union rep first", ACT_IA_REP, true);
 }
 
 void Game::iaAnswer(int action) {
     menu.id = MENU_NONE;
+    inputEaten = true;   // the Cross that picked this mustn't sit you straight back down
     if (action == ACT_IA_REP) {
-        say("IA: \"Your right. We'll be here when you're ready.\"");
+        say("IA: \"Your right. We'll wait.\" Desk Sgt.: \"I'll call the PBA. Give him a minute.\"");
+        iaRep = 1;
+        iaRepTimer = 45.0f;
+        snprintf(objective, sizeof(objective), "Wait for your union delegate, then sit down with IA again.");
         return;
     }
     iaPending = false;
     shiftForceBad = 0;
     objective[0] = 0;
+    if (iaRepPed >= 0) { peds[iaRepPed].state = PED_STANDING; peds[iaRepPed].interior = -1; iaRepPed = -1; }   // he leaves
+    bool withRep = iaRep == 2;
+    iaRep = 0;
+    if (action == ACT_IA_REP_TALK && withRep) {
+        if (iaReprimands == 0) {
+            score = score > 20 ? score - 20 : 0;
+            say("Delegate Russo: \"Clean jacket, split-second call, he owns it.\" IA: \"Fine. Verbal counseling, nothing in the file.\"");
+            notice(1, "Internal Affairs: counseling, nothing in your file (-20).");
+            addCadLog(2, "IA: verbal counseling (PBA delegate present)");
+        } else {
+            iaReprimands++;
+            score = score > 50 ? score - 50 : 0;
+            say("Delegate Russo: \"With what's already in your file, this is the best I could get.\" IA: \"Written reprimand.\"");
+            notice(1, "Internal Affairs: written reprimand (-50). Your delegate kept it from going further.");
+            addCadLog(2, "IA: written reprimand (PBA delegate present)");
+        }
+        return;
+    }
     if (action == ACT_IA_HONEST) {
+        iaReprimands++;
         score = score > 50 ? score - 50 : 0;
         say("IA: \"I appreciate the honesty. Written reprimand, retraining on the taser. Don't let me see you again.\"");
         notice(1, "Internal Affairs: written reprimand (-50).");

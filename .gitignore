@@ -17,3 +17,6 @@ install_vita_manifest.json
 downloads/
 __pycache__/
 install_vita_log.txt
+vita_logs/
+install_ps3_config.txt
+install_ps3_log.txt

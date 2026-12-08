@@ -103,8 +103,10 @@ void Game::manageInteriors(float dt) {
         } else if (playerInterior >= 0 && playerInterior == world.courtInterior) {
             const Interior& cr = world.interiors[playerInterior];
             if ((me - cr.toWorld(world.witnessU, world.witnessD)).len() < 1.3f) {
-                if (courtCount > 0) {
-                    snprintf(prompt, sizeof(prompt), "Cross: Take the stand (%d case%s)", courtCount, courtCount == 1 ? "" : "s");
+                int ready = appealsReady();
+                if (courtCount > 0 || ready > 0) {
+                    if (ready > 0) snprintf(prompt, sizeof(prompt), "Cross: Take the stand (%d case%s, %d appeal%s)", courtCount, courtCount == 1 ? "" : "s", ready, ready == 1 ? "" : "s");
+                    else snprintf(prompt, sizeof(prompt), "Cross: Take the stand (%d case%s)", courtCount, courtCount == 1 ? "" : "s");
                     if (pressed(&Input::cross)) { inputEaten = true; say("Court officer: \"Raise your right hand.\""); startTestimony(); }
                 } else snprintf(prompt, sizeof(prompt), "No cases of yours on the docket today");
             }
@@ -116,6 +118,7 @@ void Game::manageInteriors(float dt) {
                     if (pressed(&Input::cross)) {
                         inputEaten = true;
                         for (int i = 0; i < courtCount; ++i) if (court[i].needsEvidence) court[i].evidenceIn = true;
+                        for (int i = 0; i < appealCount; ++i) if (appeals[i].kind == APPEAL_EVIDENCE) appeals[i].evidenceIn = true;
                         score += 15 * n;
                         notice(2, "Property clerk: \"Logged and sealed.\" %d item%s vouchered. +%d", n, n == 1 ? "" : "s", 15 * n);
                         addCadLog(1, "%d item(s) vouchered into evidence", n);
@@ -330,9 +333,10 @@ void Game::staffTalk(int pi) {
         break;
     case INT_COURT:
         if (k == 0) {
-            say("%s", courtCount > 0 ? "Judge: \"Officer, you're up. Take the stand when you're ready.\""
-                                     : "Judge: \"Nothing of yours on my docket tonight, officer.\"");
-            voice(courtCount > 0 ? VO_JUDGE_YOUREUP : VO_JUDGE_EMPTY, p.pos);
+            bool docket = courtCount > 0 || appealsReady() > 0;
+            say("%s", docket ? "Judge: \"Officer, you're up. Take the stand when you're ready.\""
+                             : "Judge: \"Nothing of yours on my docket tonight, officer.\"");
+            voice(docket ? VO_JUDGE_YOUREUP : VO_JUDGE_EMPTY, p.pos);
         }
         else if (k == 1) say("Court officer: \"Witness stand's to the right of the bench.\"");
         else say("%s", v < 2 ? "Defense attorney: \"I hope your paperwork's in order, officer.\""

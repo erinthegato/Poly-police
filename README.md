@@ -47,6 +47,14 @@ You need a PS3 running HEN or CFW.
 3. On the PS3: **Package Manager → Install Package Files → Standard**, then pick it.
 4. Launch **Poly Police** from the Game column.
 
+**One-click install / update (from a PC):** needs webMAN MOD on the PS3 (it comes with most
+HEN/CFW setups). Put `install_ps3.py`, `install_vita.py` and `INSTALL_PS3.bat` (Windows) or
+`install_ps3.sh` (Mac/Linux) in one folder and double-click `INSTALL_PS3.bat`. The first time it
+asks for the PS3's IP (Settings → Network Settings → Settings and Connection Status List). It
+downloads the newest `polypolice.pkg`, sends it to `/dev_hdd0/packages` over FTP and asks webMAN
+to install it. If webMAN's web page can't be reached, install it from **Package Manager →
+Install Package Files → Standard** (it's already on the hard drive).
+
 If the world looks inside-out (you can see through walls, but not out of car windows),
 press **Start** and turn on **Graphics fix: inside-out models**. The RSX triangle winding
 couldn't be verified without real hardware; this setting covers both cases.
@@ -78,6 +86,9 @@ newest `polypolice.vpk` from the release page and sends it over Wi-Fi:
 - first time: the VPK goes to `ux0:data`; press Cross on it in VitaShell once to install.
 - after that: only the changed files are copied straight into `ux0:app/PPOL00027`, so updating
   is just double-clicking again (close the game on the Vita first).
+- every run also copies the game's logs (`boot_log.txt`, `shader_log.txt`, `error.txt`) and the
+  newest crash dump off the Vita into `vita_logs/`, says how the last start went, and writes a
+  crash report next to a new dump. `INSTALL_VITA.bat --logs` only copies the logs.
 
 It only needs Python 3 (from python.org, with "Add Python to PATH" ticked). Keep
 `INSTALL_VITA.bat` and `install_vita.py` in the same folder. The window stays open at the end
@@ -213,7 +224,16 @@ More of the station house:
   (rolled once per stay). That's a felony warrant and a foot pursuit.
 - **Internal Affairs**: after an unjustified use of force, IA waits for you in the precinct's
   interview room with your bodycam footage. Tell it straight (a reprimand, -50), defend it (the
-  footage says otherwise: suspended for the rest of the tour, -200), or ask for your union rep first.
+  footage says otherwise: suspended for the rest of the tour, -200), or ask for your union rep
+  first: the PBA delegate turns up at the precinct about 45 seconds later. Sit down again and let
+  him do the talking: with a clean file it ends in counseling (-20, nothing written down), with a
+  reprimand already on file it's another reprimand (-50), but never a suspension. Reprimands
+  stay in your file between tours.
+- **Appeals**: a dismissed case can come back. If it was thrown out because the evidence was
+  never vouchered, voucher it at the property window and the ADA appeals. If your testimony
+  didn't match, a witness may come forward a few minutes later (or the dismissal stands). Ready
+  appeals are heard at the witness stand after your cases: say what's new (+30 if right, -10 if
+  not).
 - **Hurt prisoners** (tased, or hit by a car) can't be booked until Hudson General clears them:
   the GPS sends you to the ER bay; stop there and hand them over (Cross). A hospital cop watches
   them on a bed; when the doctor clears them, collect them inside and take them to the 27th.
@@ -372,6 +392,7 @@ speak their lines. All 74 lines are recorded and ship in `pkgfiles/USRDIR/voices
 make -f tests/Makefile.pc test      # plays through stops, arrests, pursuits, callouts, CAD
 make -f tests/Makefile.pc preview   # CPU-rendered screenshots into ./preview/
 python3 tests/test_install_vita.py  # the Vita installer against a fake VitaShell FTP (needs pyftpdlib)
+python3 tests/test_install_ps3.py   # the PS3 installer against a pretend webMAN (FTP + web page)
 python3 tools/check_vita_shaders.py # Vita shaders: up to date, created as Cg, varyings line up, Cg syntax (with cgc)
 ```
 

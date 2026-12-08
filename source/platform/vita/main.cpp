@@ -312,19 +312,25 @@ int main() {
     meshes.build(game.world);
     meshes.gpuManaged = true;
     bootStep("building the streets around you", 0.45f);
-    meshes.streamSync(game.world, game.playerPos(), 30);
+    // Only the nearest blocks in detail now: the streaming thread does the rest once you're playing
+    meshes.streamSync(game.world, game.playerPos(), 9);
+    // Rooms (half of all the model data) go up after the first frame, a couple per frame,
+    // except the one you start in
     for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {   // upload, showing progress now and then
+        bool room = i >= MeshLibrary::MESH_ROOM0 && i < MeshLibrary::MESH_CHUNK0;
+        if (room && i - MeshLibrary::MESH_ROOM0 != game.playerInterior) continue;
         if (i % 96 == 0) {
             char step[64];
             snprintf(step, sizeof(step), "sending models to the GPU (%d/%d)", i, (int)MeshLibrary::MESH_COUNT);
             bootStep(step, 0.55f + 0.4f * i / (float)MeshLibrary::MESH_COUNT);
         }
         renderer.uploadMesh(meshes, i);
+        if (!MeshLibrary::isChunkMesh(i)) meshes.releaseMeshCpu(i);
     }
+    int roomsLeft = MeshLibrary::MESH_ROOM0;   // next room to send up while playing
     bootStep("models on the GPU", 0.96f);
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c)
         if (meshes.chunkState[c] == MeshLibrary::CH_READY) { meshes.releaseChunkCpu(c); meshes.chunkState[c] = MeshLibrary::CH_ON_GPU; }
-    meshes.releaseGeometry();
     SceUID w = sceKernelCreateThread("chunks", chunkWorker, 0x10000100 + 10, 0x40000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
     if (w >= 0) sceKernelStartThread(w, 0, NULL);
 
@@ -362,6 +368,10 @@ int main() {
         if (audioPort >= 0) sceKernelUnlockMutex(audioLock, 1);
         if (frame < 3) bootStep("frame: chunks", 1.0f);
         streamChunks();
+        // The rooms, two per frame (about a second for all of them), then their CPU copies go
+        for (int k = 0; k < 2 && roomsLeft < MeshLibrary::MESH_CHUNK0; ++k, ++roomsLeft) {
+            if (meshes.get(roomsLeft).vertices) { renderer.uploadMesh(meshes, roomsLeft); meshes.releaseMeshCpu(roomsLeft); }
+        }
         if (frame < 3) bootStep("frame: scene", 1.0f);
         scene.build(game, meshes, renderer.aspect());
         if (frame < 3) { screenReady = false; bootStep("frame: draw", 1.0f); }

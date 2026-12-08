@@ -762,6 +762,7 @@ void Game::beginShiftStats() {
     shiftStartMinutes = gameMinutesF();
     shiftCases = shiftBolos = shiftLeads = 0;
     shiftConvictions = shiftDismissed = 0;
+    shiftAppealsWon = 0;
     shiftDrawn = shiftTased = shiftForceBad = 0;
 }
 
@@ -801,11 +802,13 @@ void Game::openReport() {
     addMenuItem(word, ACT_REPORT_INFO, false);
     if (ltLine >= 0) voiceRadio(ltLine);
     if (shiftConvictions + shiftDismissed > 0) {
-        snprintf(t, sizeof(t), "Night court: %d convicted, %d dismissed", shiftConvictions, shiftDismissed);
+        if (shiftAppealsWon > 0) snprintf(t, sizeof(t), "Night court: %d convicted (%d on appeal), %d dismissed", shiftConvictions % 1000, shiftAppealsWon % 1000, shiftDismissed % 1000);
+        else snprintf(t, sizeof(t), "Night court: %d convicted, %d dismissed", shiftConvictions, shiftDismissed);
         addMenuItem(t, ACT_REPORT_INFO, false);
     }
-    if (courtCount > 0) {
-        snprintf(t, sizeof(t), "Court: %d case%s waiting (GPS to the courthouse)", courtCount, courtCount == 1 ? "" : "s");
+    if (courtCount > 0 || appealsReady() > 0) {
+        if (appealsReady() > 0) snprintf(t, sizeof(t), "Court: %d case%s and %d appeal%s waiting (GPS)", courtCount, courtCount == 1 ? "" : "s", appealsReady(), appealsReady() == 1 ? "" : "s");
+        else snprintf(t, sizeof(t), "Court: %d case%s waiting (GPS to the courthouse)", courtCount, courtCount == 1 ? "" : "s");
         addMenuItem(t, ACT_COURT_GO, true);
     }
     if (evidenceHeld() > 0) {
@@ -828,12 +831,107 @@ const char* Game::pcText(int pc) { return pc >= 0 && pc < PC_KINDS ? PC_TEXT[pc]
 int Game::evidenceHeld() const {
     int n = 0;
     for (int i = 0; i < courtCount; ++i) if (court[i].needsEvidence && !court[i].evidenceIn) n++;
+    for (int i = 0; i < appealCount; ++i) if (appeals[i].kind == APPEAL_EVIDENCE && !appeals[i].evidenceIn) n++;
     return n;
 }
 
 void Game::startTestimony() {
     courtMiss = false; courtAt = 0; courtQ = 0; courtRight = 0;
+    hearingAppeals = false;
+    appealAt = 0;
+    if (courtCount == 0 && appealsReady() > 0) { hearingAppeals = true; openAppealQuestion(); return; }
     openCourtQuestion();
+}
+
+// ================================================================== appeals
+void Game::addAppeal(const CourtCase& c, int kind) {
+    if (appealCount >= MAX_APPEALS) {   // the oldest one is dropped
+        for (int i = 1; i < MAX_APPEALS; ++i) appeals[i - 1] = appeals[i];
+        appealCount = MAX_APPEALS - 1;
+    }
+    Appeal& a = appeals[appealCount++];
+    snprintf(a.name, sizeof(a.name), "%s", c.name);
+    a.kind = kind;
+    a.pc = c.pc;
+    a.evidenceIn = false;
+    a.ready = false;
+    a.timer = kind == APPEAL_WITNESS ? rng.range(240.0f, 480.0f) : 0.0f;
+}
+
+int Game::appealsReady() const {
+    int n = 0;
+    for (int i = 0; i < appealCount; ++i) if (appeals[i].ready) n++;
+    return n;
+}
+
+// A witness turns up (or doesn't); vouchered evidence makes an evidence appeal ready
+void Game::manageAppeals(float dt) {
+    for (int i = 0; i < appealCount; ++i) {
+        Appeal& a = appeals[i];
+        if (a.ready) continue;
+        if (a.kind == APPEAL_EVIDENCE && a.evidenceIn) {
+            a.ready = true;
+            notice(2, "ADA: \"The evidence in People v. %s is logged now. We're appealing. See you in court.\"", a.name);
+            addCadLog(1, "Appeal filed: People v. %s (evidence)", a.name);
+            continue;
+        }
+        if (a.kind == APPEAL_WITNESS) {
+            a.timer -= dt;
+            if (a.timer > 0.0f) continue;
+            if (rng.chance(0.6f)) {
+                a.ready = true;
+                notice(2, "ADA: \"A witness came forward in People v. %s. We're appealing the dismissal.\"", a.name);
+                addCadLog(1, "Appeal filed: People v. %s (witness)", a.name);
+            } else {
+                notice(1, "ADA: \"Nothing new in People v. %s. The dismissal stands.\"", a.name);
+                for (int k = i + 1; k < appealCount; ++k) appeals[k - 1] = appeals[k];
+                appealCount--;
+                --i;
+            }
+        }
+    }
+}
+
+// The appeal: one question, what's new? Pick the evidence that's actually there.
+void Game::openAppealQuestion() {
+    while (appealAt < appealCount && !appeals[appealAt].ready) appealAt++;
+    if (appealAt >= appealCount) {
+        hearingAppeals = false;
+        menu.id = MENU_NONE;
+        // Heard appeals leave the list
+        int k = 0;
+        for (int i = 0; i < appealCount; ++i) if (!appeals[i].ready) appeals[k++] = appeals[i];
+        appealCount = k;
+        return;
+    }
+    const Appeal& a = appeals[appealAt];
+    menu.id = MENU_COURT;
+    menu.count = 0;
+    snprintf(menu.title, sizeof(menu.title), "Appeal: The People v. %s", a.name);
+    addMenuItem("Judge: \"The dismissal is on appeal. What's new, officer?\"", ACT_REPORT_INFO, false);
+    static const char* OPTS[3] = {"The evidence is vouchered now", "A witness came forward", "I'd ask the court for leniency"};
+    for (int i = 0; i < 3; ++i) addMenuItem(OPTS[i], ACT_APPEAL_A0 + i, true);
+    appealAnswer = a.kind == APPEAL_EVIDENCE ? 0 : 1;
+    menu.selected = 1;
+}
+
+void Game::appealAnswerPick(int option) {
+    if (appealAt >= appealCount) { menu.id = MENU_NONE; return; }
+    Appeal& a = appeals[appealAt];
+    if (option == appealAnswer) {
+        score += 30;
+        shiftConvictions++;
+        shiftAppealsWon++;
+        say("Judge: \"With the new %s, the dismissal is reversed. Guilty.\" +30", a.kind == APPEAL_EVIDENCE ? "evidence" : "testimony");
+        voiceRadio(VO_JUDGE_GUILTY);
+        addCadLog(1, "Appeal won: People v. %s", a.name);
+    } else {
+        score -= 10;
+        say("Judge: \"That's nothing new. Appeal denied.\" -10");
+        addCadLog(2, "Appeal denied: People v. %s", a.name);
+    }
+    appealAt++;
+    openAppealQuestion();
 }
 
 void Game::recordCourtCase(const Ped& s) {
@@ -870,6 +968,7 @@ void Game::openCourtQuestion() {
         courtCount = 0;
         menu.id = MENU_NONE;
         notice(2, "Court's adjourned: %d of %d convicted.", courtRight, n);
+        if (appealsReady() > 0) { hearingAppeals = true; appealAt = 0; openAppealQuestion(); }   // then the appeals
         return;
     }
     const CourtCase& c = court[courtAt];
@@ -922,12 +1021,14 @@ void Game::courtAnswerPick(int option) {
     } else if (noEvidence) {
         shiftDismissed++;
         score -= 20;
+        addAppeal(c, APPEAL_EVIDENCE);
         say("Defense: \"The evidence was never vouchered.\" Judge: \"Without the evidence, I have no choice. Case dismissed.\" -20");
         voiceRadio(VO_JUDGE_NOEVID);
     } else {
         shiftDismissed++;
         score -= 20;
         say("Judge: \"Your testimony doesn't match the record. Case dismissed.\" -20");
+        addAppeal(c, APPEAL_WITNESS);
         voiceRadio(VO_JUDGE_MISMATCH);
     }
     addCadLog(convicted ? 1 : 2, "Court: People v. %s, %s", c.name, convicted ? "convicted" : "dismissed");

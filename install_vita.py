@@ -35,6 +35,7 @@ CONFIG = HERE / "install_vita_config.txt"
 LOG = HERE / "install_vita_log.txt"             # every run is added here, for troubleshooting
 MANIFEST = HERE / "install_vita_manifest.json"   # what's on the Vita, file -> crc
 DOWNLOADS = HERE / "downloads"
+LOGS = HERE / "vita_logs"                         # what the Vita had to say about the last start
 
 REPO = "erinthegato/Poly-police"
 RELEASE_API = "https://api.github.com/repos/%s/releases/tags/latest" % REPO
@@ -121,12 +122,17 @@ def latest_asset():
 
 def download(asset, dest):
     stamp = "%s|%s" % (asset.get("updated_at"), asset.get("size"))
-    stamp_file = dest.with_suffix(".stamp")
+    stamp_file = dest.with_name(dest.name + ".stamp")
     if dest.exists() and stamp_file.exists() and stamp_file.read_text() == stamp \
             and dest.stat().st_size == asset.get("size"):
         say("  already have this build (%s)" % asset.get("updated_at"))
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():   # keep the build you had: a crash dump from it needs that exact build to read
+        try:
+            dest.replace(dest.with_name("previous" + dest.suffix))
+        except OSError:
+            pass
     tmp = dest.with_suffix(".part")
     total = asset.get("size") or 0
     try:
@@ -266,6 +272,79 @@ def has_shader_compiler(ftp):
     return found
 
 
+def list_names(ftp, folder):
+    """File names in a folder on the Vita (empty if it can't be listed)."""
+    lines = []
+    try:
+        ftp.retrlines("LIST " + folder, lines.append)
+    except (ftplib.Error, OSError, EOFError):
+        return []
+    return [l.split()[-1] for l in lines if l.split() and not l.startswith("d")]
+
+
+def fetch(ftp, remote, local):
+    try:
+        with open(local, "wb") as f:
+            ftp.retrbinary("RETR " + remote, f.write)
+        return True
+    except (ftplib.Error, OSError, EOFError):
+        try:
+            local.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def fetch_logs(ftp, vpk=None):
+    """Copies the game's logs and the newest crash dump from the Vita into vita_logs/
+    and says how the last start went."""
+    LOGS.mkdir(exist_ok=True)
+    got = []
+    names = list_names(ftp, "/ux0:/data/PolyPolice")
+    for name in ("boot_log.txt", "shader_log.txt", "error.txt"):
+        if name in names and fetch(ftp, "/ux0:/data/PolyPolice/" + name, LOGS / name):
+            got.append(name)
+    dumps = sorted(n for n in list_names(ftp, "/ux0:/data") if n.startswith("psp2core-") and "eboot" in n)
+    new_dump = None
+    if dumps:
+        newest = dumps[-1]
+        if not (LOGS / newest).exists() and fetch(ftp, "/ux0:/data/" + newest, LOGS / newest):
+            new_dump = LOGS / newest
+            got.append(newest)
+    if not got:
+        say("  no logs from the game on the Vita yet")
+        return
+    say("  copied to vita_logs: %s" % ", ".join(got))
+    boot = LOGS / "boot_log.txt"
+    if boot.exists():
+        lines = [l.rstrip() for l in boot.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+        if lines:
+            last = lines[-1]
+            step = last.split("s  ", 1)[-1].split("free:")[0].strip() if "s  " in last else last
+            if "frame: shown" in last or len(lines) > 12:
+                say("  last start: the game got as far as \"%s\" (it was running)" % step)
+            else:
+                say("  last start STOPPED at: \"%s\"" % step)
+                say("  -> please send vita_logs/boot_log.txt to the developer")
+    if (LOGS / "error.txt").exists():
+        say("  the game left an error note: " + (LOGS / "error.txt").read_text(errors="replace").strip().splitlines()[0])
+    if new_dump:
+        say("  a new crash dump: vita_logs/%s" % new_dump.name)
+        reader = next((p for p in (HERE / "tools" / "read_vita_crash.py", HERE / "read_vita_crash.py") if p.exists()), None)
+        builds = [b for b in (vpk, DOWNLOADS / ("previous" + Path(ASSET).suffix)) if b and b.exists()]
+        if reader and builds:
+            import subprocess
+            report = ""
+            for b in builds:   # the crash dump only reads right with the build that crashed
+                r = subprocess.run([sys.executable, "-I", str(reader), str(new_dump), str(b)], capture_output=True, text=True)
+                report = r.stdout + r.stderr
+                if "different builds" not in report:
+                    break
+            (LOGS / (new_dump.stem + "_report.txt")).write_text(report, encoding="utf-8")
+            say("  crash report: vita_logs/%s_report.txt" % new_dump.stem)
+        say("  -> please send that file to the developer")
+
+
 def make_dirs(ftp, path, made):
     parts = path.strip("/").split("/")
     cur = ""
@@ -302,11 +381,11 @@ def upload(ftp, src_file, size, remote, label):
             say("")
             code = str(e)[:3]
             if code in ("452", "552"):   # the server's "no space left" replies
-                fail("The Vita ran out of space while copying %s." % label,
-                     ["Free some space on the memory card, then run the installer again."])
+                fail("The console ran out of space while copying %s." % label,
+                     ["Free some space, then run the installer again."])
             if attempt == 2:
                 fail("Sending %s to the Vita failed (%s)." % (label, e),
-                     ["Keep the Vita close to the router and awake, then run the installer again."])
+                     ["Keep the console close to the router and awake, then run the installer again."])
             say("  connection hiccup, trying again...")
             time.sleep(2)
 
@@ -366,6 +445,7 @@ def first_install(ftp, vpk):
 
 def main(argv):
     full = "--full" in argv          # re-send every file
+    logs_only = "--logs" in argv     # just copy the game's logs off the Vita
     local = None
     ip_arg = port_arg = None
     for i, a in enumerate(argv):
@@ -388,6 +468,13 @@ def main(argv):
         save_config(cfg)
     ip, port = cfg["vita_ip"], int(cfg.get("vita_port") or DEFAULT_PORT)
 
+    if logs_only:
+        say("")
+        say("Copying the game's logs from your Vita at %s:%d" % (ip, port))
+        ftp = connect(ip, port)
+        fetch_logs(ftp, DOWNLOADS / ASSET)
+        ftp.quit()
+        return
     say("")
     if local:
         say("[1/3] Using %s" % local)
@@ -414,6 +501,8 @@ def main(argv):
         say("            Get it once with the ShaRKF00D app, then start the game.")
     elif shaders:
         say("  shader compiler (libshacccg.suprx) found")
+    # How did the game do last time? (before this update replaces anything)
+    fetch_logs(ftp, vpk)
 
     say("")
     if exists_dir(ftp, APP_DIR):

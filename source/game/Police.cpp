@@ -796,7 +796,8 @@ void Game::doAction(int action) {
         return;
     }
     if (action >= ACT_COURT_A0 && action <= ACT_COURT_A2) { courtAnswerPick(action - ACT_COURT_A0); return; }
-    if (action == ACT_IA_HONEST || action == ACT_IA_DEFEND || action == ACT_IA_REP) { iaAnswer(action); return; }
+    if (action == ACT_IA_HONEST || action == ACT_IA_DEFEND || action == ACT_IA_REP || action == ACT_IA_REP_TALK) { iaAnswer(action); return; }
+    if (action >= ACT_APPEAL_A0 && action <= ACT_APPEAL_A2) { appealAnswerPick(action - ACT_APPEAL_A0); return; }
     if (action == ACT_DESK_CASE || action == ACT_DESK_FOOTAGE || action == ACT_DESK_UNIT) { ltDeskAction(action); return; }
     if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
     if (action == ACT_REPORT_SIGN_OFF) {

@@ -167,11 +167,18 @@ static void doorHandle(MeshBuilder& b, float hw, float z, float y) {
 
 static void headlightCluster(MeshBuilder& b, float x0, float x1, float y0, float y1, float z) {
     for (int s = -1; s <= 1; s += 2) {
+        // Square 80s units: a chrome bezel around two rectangular sealed beams
         b.color(190, 192, 196, MAT_CHROME);
-        b.roundedBox(Vec3(s > 0 ? x0 : -x1, y0, z - 0.03f), Vec3(s > 0 ? x1 : -x0, y1, z + 0.06f), 0.6f, 8);
+        b.box(Vec3(s > 0 ? x0 : -x1, y0, z - 0.03f), Vec3(s > 0 ? x1 : -x0, y1, z + 0.06f));
         b.color(255, 248, 225, MAT_HEADLIGHT);
         float ix0 = s > 0 ? x0 + 0.03f : -x1 + 0.03f, ix1 = s > 0 ? x1 - 0.03f : -x0 - 0.03f;
-        b.roundedBox(Vec3(ix0, y0 + 0.025f, z - 0.045f), Vec3(ix1, y1 - 0.025f, z - 0.02f), 0.5f, 8);
+        if (ix1 - ix0 > 0.26f) {   // wide enough: quad lamps
+            float mid = (ix0 + ix1) * 0.5f;
+            b.box(Vec3(ix0, y0 + 0.025f, z - 0.045f), Vec3(mid - 0.012f, y1 - 0.025f, z - 0.02f));
+            b.box(Vec3(mid + 0.012f, y0 + 0.025f, z - 0.045f), Vec3(ix1, y1 - 0.025f, z - 0.02f));
+        } else {
+            b.box(Vec3(ix0, y0 + 0.025f, z - 0.045f), Vec3(ix1, y1 - 0.025f, z - 0.02f));
+        }
         // Amber corner marker
         b.color(255, 150, 30, MAT_TAILLIGHT);
         float mx = s > 0 ? x1 : -x1;
@@ -183,7 +190,7 @@ static void taillightCluster(MeshBuilder& b, float x0, float x1, float y0, float
     for (int s = -1; s <= 1; s += 2) {
         float a = s > 0 ? x0 : -x1, c = s > 0 ? x1 : -x0;
         b.color(40, 40, 44);
-        b.roundedBox(Vec3(a, y0, z - 0.05f), Vec3(c, y1, z + 0.02f), 0.6f, 8);
+        b.box(Vec3(a, y0, z - 0.05f), Vec3(c, y1, z + 0.02f));
         b.color(210, 18, 18, MAT_TAILLIGHT);
         b.box(Vec3(a + 0.02f, y0 + 0.02f, z + 0.015f), Vec3(c - 0.02f, y1 - 0.02f, z + 0.03f));
         b.color(235, 235, 235, MAT_TAILLIGHT);   // reverse lamp
@@ -194,7 +201,7 @@ static void taillightCluster(MeshBuilder& b, float x0, float x1, float y0, float
 
 static void grille(MeshBuilder& b, float w, float y0, float y1, float z, bool chrome) {
     b.color(chrome ? 195 : 30, chrome ? 197 : 30, chrome ? 202 : 32, chrome ? MAT_CHROME : MAT_PLAIN);
-    b.roundedBox(Vec3(-w, y0, z - 0.04f), Vec3(w, y1, z + 0.03f), 0.65f, 8);
+    b.box(Vec3(-w, y0, z - 0.04f), Vec3(w, y1, z + 0.03f));
     b.color(10, 10, 12);
     b.box(Vec3(-w + 0.03f, y0 + 0.025f, z - 0.05f), Vec3(w - 0.03f, y1 - 0.025f, z - 0.035f));
     b.color(chrome ? 185 : 45, chrome ? 187 : 45, chrome ? 192 : 48, chrome ? MAT_CHROME : MAT_PLAIN);
@@ -204,9 +211,10 @@ static void grille(MeshBuilder& b, float w, float y0, float y1, float z, bool ch
     }
 }
 
-static void bumper(MeshBuilder& b, float hw, float y0, float y1, float z0, float z1, bool paint) {
-    if (paint) b.color(255, 255, 255, MAT_PAINT); else b.color(28, 28, 30);
-    b.roundedBox(Vec3(-hw, y0, z0), Vec3(hw, y1, z1), 0.6f, 10);
+static void bumper(MeshBuilder& b, float hw, float y0, float y1, float z0, float z1, bool chrome) {
+    // Square 80s bumper: a straight bar, chrome on the civilian cars, black on the work vehicles
+    if (chrome) b.color(200, 202, 208, MAT_CHROME); else b.color(28, 28, 30);
+    b.box(Vec3(-hw, y0, z0), Vec3(hw, y1, z1));
     b.color(18, 18, 20);   // rubbing strip
     float zz = z0 < -1.0f ? z0 - 0.005f : z1 - 0.01f;
     b.box(Vec3(-hw * 0.9f, (y0 + y1) * 0.5f - 0.02f, minf(zz, zz + 0.015f)), Vec3(hw * 0.9f, (y0 + y1) * 0.5f + 0.02f, maxf(zz, zz + 0.015f)));

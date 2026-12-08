@@ -120,6 +120,8 @@ void Game::init(uint32_t seed) {
     stakeAddr = Vec2(0, 0); stakeTimer = stakeNeed = stakeWarn = 0.0f; stakeSuspicion = 0.0f; stakePeekPed = -1; stakePeekTimer = 0.0f; stakePeeked = false;
     courtCount = courtAt = courtQ = courtRight = courtAnswer = 0; courtMiss = false;
     shiftConvictions = shiftDismissed = 0;
+    appealCount = appealAt = appealAnswer = 0; hearingAppeals = false; shiftAppealsWon = 0;
+    iaRep = 0; iaRepTimer = 0.0f; iaRepPed = -1; iaReprimands = 0;
     lifeState = 0; lifeTimer = 20.0f; lifeCar = lifePed = -1; lifeStep = 0;
     phoneRing = 0.0f; phoneTimer = 30.0f; phonePos = Vec2(0, 0);
     playerInterior = -1;
@@ -329,21 +331,21 @@ static uint32_t get32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 1
 
 uint32_t Game::statsHash() const {
     uint32_t h = 2166136261u;
-    const int v[16] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
+    const int v[17] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked,
                        haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0,
-                       rank, livery, carChoice};
-    for (int i = 0; i < 16; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
+                       rank, livery, carChoice, iaReprimands};
+    for (int i = 0; i < 17; ++i) h = (h ^ (uint32_t)v[i]) * 16777619u;
     return h;
 }
 
 void Game::writeSave(uint8_t* out) const {
     memset(out, 0, SAVE_SIZE);
     memcpy(out, "PPSV", 4);
-    put32(out + 4, 3);   // version
-    const int32_t v[17] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
+    put32(out + 4, 4);   // version
+    const int32_t v[18] = {score, arrests, citations, warnings, mistakes, escapes, shiftsWorked, (int32_t)careerSeconds,
                            haptics.enabled ? 1 : 0, musicOn ? 1 : 0, cullFlip ? 1 : 0, perfMode ? 1 : 0, weather.mode, partnerOn ? 1 : 0,
-                           rank, livery, carChoice};
-    for (int i = 0; i < 17; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
+                           rank, livery, carChoice, iaReprimands};
+    for (int i = 0; i < 18; ++i) put32(out + 8 + i * 4, (uint32_t)v[i]);
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + out[i];
     put32(out + SAVE_SIZE - 4, sum);
@@ -352,12 +354,12 @@ void Game::writeSave(uint8_t* out) const {
 bool Game::readSave(const uint8_t* in, int size) {
     if (!in || size < SAVE_SIZE || memcmp(in, "PPSV", 4) != 0) return false;
     uint32_t version = get32(in + 4);
-    if (version != 2 && version != 3) return false;   // version 2: before ranks
+    if (version < 2 || version > 4) return false;   // 2: before ranks, 3: before IA reprimands
     uint32_t sum = 0;
     for (int i = 0; i < SAVE_SIZE - 4; ++i) sum = sum * 31u + in[i];
     if (sum != get32(in + SAVE_SIZE - 4)) return false;
-    int32_t v[17] = {0};
-    for (int i = 0; i < (version >= 3 ? 17 : 14); ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
+    int32_t v[18] = {0};
+    for (int i = 0; i < (version >= 4 ? 18 : (version >= 3 ? 17 : 14)); ++i) v[i] = (int32_t)get32(in + 8 + i * 4);
     score = v[0]; arrests = v[1]; citations = v[2]; warnings = v[3]; mistakes = v[4]; escapes = v[5];
     shiftsWorked = v[6] + 1;   // this is a new shift
     careerSeconds = (float)v[7];
@@ -366,6 +368,7 @@ bool Game::readSave(const uint8_t* in, int size) {
     rank = clampi(v[14], 0, RANKS - 1);
     livery = clampi(v[15], 0, LIVERIES - 1);
     carChoice = clampi(v[16], 0, PATROL_CARS - 1);
+    iaReprimands = v[17] > 0 ? v[17] : 0;
     if (version < 3) rank = earnedRank();   // older saves: rank from the record
     applyPatrolCar();
     bool wantPartner = v[13] != 0;
@@ -475,6 +478,7 @@ void Game::step(float dt) {
     manageMedical(dt);
     manageYardTheft(dt);
     manageCitizens(dt);
+    manageAppeals(dt);
     updateCombat(dt);
     manageReminders(dt);
     updatePartner(dt);

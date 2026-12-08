@@ -961,8 +961,9 @@ static void testPrecinctExtras() {
     run(0.3f);
     printf("  prompt: %s\n", G->prompt);
     score = G->score;
+    int held = G->evidenceHeld();   // this case, plus the dismissed one's (now on appeal)
     tap(&Input::cross);
-    CHECK(G->evidenceHeld() == 0 && G->score == score + 15, "the property window logs the evidence (+15)");
+    CHECK(held == 2 && G->evidenceHeld() == 0 && G->score == score + 15 * held, "the property window logs the evidence (+15 each)");
     G->startTestimony();
     G->doAction(ACT_COURT_A1);
     score = G->score;
@@ -988,6 +989,36 @@ static void testPrecinctExtras() {
     int worked = G->shiftsWorked;
     selectAction(ACT_REPORT_SIGN_OFF);
     CHECK(G->shiftsWorked == worked + 1 && G->shiftCases == 0 && G->shiftStartScore == G->score, "signing off starts a fresh tour");
+
+    // Appeals: both dismissals can come back. The unvouchered evidence was logged afterwards,
+    // so that one is ready; the testimony one waits for a witness (who may or may not turn up)
+    printf("  appeals: %d\n", G->appealCount);
+    CHECK(G->appealCount == 2, "both dismissed cases go on the appeals list");
+    run(0.5f);
+    CHECK(G->appeals[0].kind == Game::APPEAL_EVIDENCE && G->appeals[0].ready, "logged evidence: the ADA appeals");
+    G->appeals[1].timer = 0.0f;
+    run(0.5f);
+    bool resolved = G->appealCount == 1 || G->appeals[1].ready;
+    CHECK(resolved, "the witness appeal is decided (a witness, or the dismissal stands)");
+    printf("  witness appeal: %s\n", G->appealCount == 2 ? "a witness came forward" : "nothing new");
+    me.pos = ct.toWorld(w.witnessU, w.witnessD);
+    G->camYaw = dirHeading(ct.inward);
+    run(0.3f);
+    printf("  prompt: %s\n", G->prompt);
+    CHECK(strstr(G->prompt, "appeal") != 0, "the witness stand offers the appeals");
+    score = G->score;
+    int ready = G->appealsReady();
+    tap(&Input::cross);
+    CHECK(G->menu.id == MENU_COURT && strstr(G->menu.title, "Appeal") != 0, "the appeal hearing opens");
+    G->doAction(ACT_APPEAL_A0 + G->appealAnswer);
+    printf("  %s\n", G->subtitle);
+    CHECK(G->score == score + 30 && G->shiftAppealsWon == 1, "the right new evidence wins the appeal (+30)");
+    if (ready > 1) {
+        score = G->score;
+        G->doAction(ACT_APPEAL_A0 + 2);   // leniency: nothing new
+        CHECK(G->score == score - 10, "nothing new: appeal denied (-10)");
+    }
+    CHECK(G->menu.id == MENU_NONE && G->appealCount == 0, "heard appeals leave the list");
 
     // Roll call: the lieutenant gives the sector and a BOLO; the car turns up; stopping it pays
     G->briefingStage = 0;
@@ -2707,7 +2738,36 @@ static void testAccountability() {
         int sc = G->score;
         selectAction(ACT_IA_HONEST);
         CHECK(!G->iaPending && G->score <= sc && G->menu.id == MENU_NONE, "telling it straight: a reprimand");
+        CHECK(G->iaReprimands == 1, "the reprimand goes in your file");
         run(0.5f);
+        // Next time: ask for the union delegate, wait for him, let him talk
+        for (int round = 0; round < 2; ++round) {
+            if (round == 1) G->iaReprimands = 0;   // a clean file
+            G->score = 500;
+            G->iaPending = true;
+            me.pos = pr.toWorld(w.interviewU, w.interviewD);
+            run(1.0f);
+            tap(&Input::cross);
+            CHECK(G->menu.id == MENU_IA, "IA again");
+            selectAction(ACT_IA_REP);
+            CHECK(G->iaRep == 1 && G->iaPending, "asking for the delegate: IA waits");
+            run(47.0f);
+            CHECK(G->iaRep == 2 && G->iaRepPed >= 0, "the PBA delegate turns up");
+            me.pos = pr.toWorld(w.interviewU, w.interviewD);
+            run(0.3f);
+            tap(&Input::cross);
+            bool talk = false;
+            for (int k = 0; k < G->menu.count; ++k) if (G->menu.items[k].action == ACT_IA_REP_TALK) talk = true;
+            CHECK(G->menu.id == MENU_IA && talk, "with him there, he can do the talking");
+            int before = G->iaReprimands;
+            sc = G->score;
+            selectAction(ACT_IA_REP_TALK);
+            printf("  %s (score %d -> %d)\n", G->subtitle, sc, G->score);
+            if (before == 0) CHECK(G->iaReprimands == 0 && G->score == sc - 20, "clean file: counseling, nothing written (-20)");
+            else CHECK(G->iaReprimands == before + 1 && G->score == sc - 50, "with a reprimand on file: another one, but no suspension");
+            CHECK(!G->iaPending && G->iaRep == 0, "IA is done");
+            run(0.5f);
+        }
     }
     // A hurt prisoner: the ER first
     if (w.hospitalInterior >= 0) {

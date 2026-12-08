@@ -200,7 +200,8 @@ enum MenuAction {
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
     ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2,
-    ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP, ACT_DESK_CASE, ACT_DESK_FOOTAGE, ACT_DESK_UNIT
+    ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP, ACT_IA_REP_TALK, ACT_DESK_CASE, ACT_DESK_FOOTAGE, ACT_DESK_UNIT,
+    ACT_APPEAL_A0, ACT_APPEAL_A1, ACT_APPEAL_A2
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -537,6 +538,20 @@ public:
     bool courtMiss;                         // got the first question of this case wrong
     int shiftConvictions, shiftDismissed;
     void recordCourtCase(const Ped& s);
+    // Appeals: a dismissed case can come back with new evidence. Evidence that was never
+    // vouchered: voucher it now. A testimony mix-up: sometimes a witness comes forward.
+    enum { APPEAL_EVIDENCE = 0, APPEAL_WITNESS };
+    struct Appeal { char name[32]; int kind, pc; bool ready, evidenceIn; float timer; };
+    static const int MAX_APPEALS = 4;
+    Appeal appeals[MAX_APPEALS];
+    int appealCount, appealAt, appealAnswer;
+    bool hearingAppeals;
+    int shiftAppealsWon;
+    void addAppeal(const CourtCase& c, int kind);
+    void manageAppeals(float dt);
+    int appealsReady() const;
+    void openAppealQuestion();
+    void appealAnswerPick(int option);
     void startTestimony();                  // at the witness stand in Criminal Court
     int evidenceHeld() const;               // seized items not yet vouchered at the precinct
     static const char* pcText(int pc);
@@ -570,6 +585,12 @@ public:
     int complaintsDue, thanksDue, citizenPed, citizenKind;
     int seenWarnings, seenCitations, seenMistakes;
     void manageCitizens(float dt);
+    // Union rep at an IA interview: the PBA delegate comes to the precinct; with him there,
+    // a first offense is talked down to counseling (career reprimands are saved)
+    int iaRep;            // 0 not asked, 1 on his way, 2 here
+    float iaRepTimer;
+    int iaRepPed;
+    int iaReprimands;     // career total (saved)
     // ---- The Lieutenant's desk (rank 3+): hand cases to detectives, review footage, add a unit
     int extraUnits;
     float deskCaseTimer;
