@@ -142,6 +142,29 @@ def main():
         sys.stdout = old
     check("copied to vita_logs" in out.getvalue() and "files changed" not in out.getvalue(), "--logs only copies the logs")
 
+    print("build check")
+    import types
+    real_latest, real_download = iv.latest_asset, iv.download
+    iv.latest_asset = lambda: {"updated_at": "2026-12-08T15:20:11Z", "size": vpk.stat().st_size, "browser_download_url": ""}
+    def fake_download(asset, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(vpk.read_bytes())
+    iv.download = fake_download
+    iv.DOWNLOADS = tmp / "dl"
+    def run_net():
+        out = io.StringIO(); old = sys.stdout; sys.stdout = out
+        try:
+            iv.main(["--ip", "127.0.0.1", "--port", str(port)])
+        finally:
+            sys.stdout = old
+        return out.getvalue()
+    log = run_net()
+    check("on your Vita: unknown" in log, "a Vita without the build file: unknown")
+    check((root / "ux0:/data/PolyPolice/installed_build.txt").read_text().strip() == "build=2026-12-08T15:20:11Z", "the installed build is written to the Vita")
+    log = run_net()
+    check("you're up to date" in log, "next time: the Vita's build matches the newest")
+    iv.latest_asset, iv.download = real_latest, real_download
+
     print("bad VPK")
     (tmp / "bad.vpk").write_bytes(b"not a zip")
     try:

@@ -41,6 +41,7 @@ REPO = "erinthegato/Poly-police"
 RELEASE_API = "https://api.github.com/repos/%s/releases/tags/latest" % REPO
 ASSET = "polypolice.vpk"
 TITLE_ID = "PPOL00027"
+BUILD_FILE = "/ux0:/data/PolyPolice/installed_build.txt"   # which release build the installer put on
 APP_DIR = "/ux0:/app/" + TITLE_ID
 DATA_DIR = "/ux0:/data"
 DEFAULT_PORT = 1337
@@ -345,6 +346,46 @@ def fetch_logs(ftp, vpk=None):
         say("  -> please send that file to the developer")
 
 
+def read_remote_text(ftp, path):
+    buf = io.BytesIO()
+    try:
+        ftp.retrbinary("RETR " + path, buf.write)
+    except (ftplib.Error, OSError, EOFError):
+        return None
+    return buf.getvalue().decode("utf-8", errors="replace")
+
+
+def write_remote_text(ftp, path, text):
+    try:
+        ftp.storbinary("STOR " + path, io.BytesIO(text.encode("utf-8")))
+        return True
+    except (ftplib.Error, OSError, EOFError):
+        return False
+
+
+def nice_date(iso):
+    """2026-12-08T15:20:11Z -> 'Tue Dec 8, 10:20' in this PC's time zone."""
+    try:
+        import datetime
+        t = datetime.datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).astimezone()
+        return t.strftime("%a %b %d, %H:%M").replace(" 0", " ")
+    except (ValueError, TypeError):
+        return iso or "?"
+
+
+def build_line(ftp, remote_file, newest, what):
+    """Says which build is on the console and which is newest; returns the console's build id."""
+    text = read_remote_text(ftp, remote_file) or ""
+    have = ""
+    for line in text.splitlines():
+        if line.startswith("build="):
+            have = line[6:].strip()
+    say("  on your %s: %s" % (what, "build of " + nice_date(have) if have else "unknown (installed before this check)"))
+    if newest:
+        say("  newest on GitHub: build of %s%s" % (nice_date(newest), "  -- you're up to date" if have == newest else ""))
+    return have
+
+
 def make_dirs(ftp, path, made):
     parts = path.strip("/").split("/")
     cur = ""
@@ -476,6 +517,7 @@ def main(argv):
         ftp.quit()
         return
     say("")
+    newest = ""
     if local:
         say("[1/3] Using %s" % local)
         if not local.exists():
@@ -484,6 +526,7 @@ def main(argv):
     else:
         say("[1/3] Getting the newest build from GitHub")
         asset = latest_asset()
+        newest = asset.get("updated_at", "")
         vpk = DOWNLOADS / ASSET
         download(asset, vpk)
     z, files = vpk_files(vpk)
@@ -501,6 +544,7 @@ def main(argv):
         say("            Get it once with the ShaRKF00D app, then start the game.")
     elif shaders:
         say("  shader compiler (libshacccg.suprx) found")
+    build_line(ftp, BUILD_FILE, newest, "Vita")
     # How did the game do last time? (before this update replaces anything)
     fetch_logs(ftp, vpk)
 
@@ -509,11 +553,17 @@ def main(argv):
         say("[3/3] Poly Police is installed -- updating it")
         say("  (close the game on the Vita first if it's running)")
         n = update_in_place(ftp, z, files, full)
+        if newest:
+            make_dirs(ftp, "/ux0:/data/PolyPolice", set())
+            write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
         say("")
         say("  Done! %s" % ("Start Poly Police from the LiveArea." if n else "You're up to date."))
     else:
         say("[3/3] First install -- sending %s to ux0:data" % ASSET)
         first_install(ftp, vpk)
+        if newest:
+            make_dirs(ftp, "/ux0:/data/PolyPolice", set())
+            write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
     try:
         ftp.quit()
     except Exception:

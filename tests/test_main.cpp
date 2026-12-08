@@ -2751,8 +2751,11 @@ static void testAccountability() {
             CHECK(G->menu.id == MENU_IA, "IA again");
             selectAction(ACT_IA_REP);
             CHECK(G->iaRep == 1 && G->iaPending, "asking for the delegate: IA waits");
-            run(47.0f);
-            CHECK(G->iaRep == 2 && G->iaRepPed >= 0, "the PBA delegate turns up");
+            run(46.0f);
+            CHECK(G->iaRep == 3 && G->iaRepPed >= 0, "the PBA delegate walks in the front door");
+            for (int t = 0; t < 60 && G->iaRep == 3; ++t) run(1.0f);
+            printf("  delegate: arrived with %.0f s to spare, step %d\n", G->iaRepTimer, G->iaRepStep);
+            CHECK(G->iaRep == 2 && G->iaRepTimer > 0.0f, "he walks all the way to the interview room");
             me.pos = pr.toWorld(w.interviewU, w.interviewD);
             run(0.3f);
             tap(&Input::cross);
@@ -2766,6 +2769,9 @@ static void testAccountability() {
             if (before == 0) CHECK(G->iaReprimands == 0 && G->score == sc - 20, "clean file: counseling, nothing written (-20)");
             else CHECK(G->iaReprimands == before + 1 && G->score == sc - 50, "with a reprimand on file: another one, but no suspension");
             CHECK(!G->iaPending && G->iaRep == 0, "IA is done");
+            int leaving = G->repLeavingPed;
+            for (int t = 0; t < 40 && G->repLeavingPed >= 0; ++t) run(1.0f);
+            CHECK(leaving >= 0 && G->repLeavingPed < 0 && !G->peds[leaving].active, "the delegate walks back out the front door");
             run(0.5f);
         }
     }
@@ -2867,6 +2873,23 @@ static void testAccountability() {
             }
             if (G->pursuit) G->endPursuit(false);
         }
+    }
+    // Vita loading: the room you walk up to goes to the GPU first
+    {
+        uint8_t loaded[World::MAX_INTERIORS] = {0};
+        const World& wq = G->world;
+        int target = wq.interiorCount > 3 ? 3 : 0;
+        if (G->playerInCar()) { G->vehicles[G->playerCar].vel = Vec2(0, 0); tap(&Input::triangle); run(0.3f); }
+        me.pos = wq.interiors[target].doorPos() + wq.interiors[target].inward * -3.0f;
+        run(0.1f);
+        int r = G->roomNeededSoon(loaded);
+        CHECK(r >= 0 && (wq.interiors[r].doorPos() - me.pos).len() <= (wq.interiors[target].doorPos() - me.pos).len() + 0.01f, "the nearest room's door is first in line");
+        for (int i = 0; i < World::MAX_INTERIORS; ++i) loaded[i] = 1;
+        CHECK(G->roomNeededSoon(loaded) == -1, "nothing urgent once every room is loaded");
+        loaded[target] = 0;
+        me.pos = wq.interiors[target].doorPos() + wq.interiors[target].inward * 2.0f;
+        run(0.5f);
+        CHECK(G->roomNeededSoon(loaded) == target, "inside a room that isn't loaded: that one, right now");
     }
     // Citizens at the desk: a warning earns a thank-you visit; the Lieutenant's desk at rank 3
     if (w.precinctInterior >= 0) {

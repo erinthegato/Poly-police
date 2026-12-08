@@ -121,7 +121,7 @@ void Game::init(uint32_t seed) {
     courtCount = courtAt = courtQ = courtRight = courtAnswer = 0; courtMiss = false;
     shiftConvictions = shiftDismissed = 0;
     appealCount = appealAt = appealAnswer = 0; hearingAppeals = false; shiftAppealsWon = 0;
-    iaRep = 0; iaRepTimer = 0.0f; iaRepPed = -1; iaReprimands = 0;
+    iaRep = 0; iaRepTimer = 0.0f; iaRepPed = -1; iaRepStep = 0; repLeavingPed = -1; repLeaveStep = 0; iaReprimands = 0;
     lifeState = 0; lifeTimer = 20.0f; lifeCar = lifePed = -1; lifeStep = 0;
     phoneRing = 0.0f; phoneTimer = 30.0f; phonePos = Vec2(0, 0);
     playerInterior = -1;

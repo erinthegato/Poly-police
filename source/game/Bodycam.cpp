@@ -108,35 +108,67 @@ void Game::manageIA(float dt) {
     int pr = world.precinctInterior;
     if (pr < 0) return;
     float d = (playerPos() - world.interiors[pr].doorPos()).len();
+    // The union delegate's way in: the front door, around the desk, through the squad room
+    // to the interview room (he walks it backwards to leave)
+    const Interior& room = world.interiors[pr];
+    float dc = room.width * 0.5f, id0 = room.depth - 4.6f;
+    const Vec2 route[8] = {
+        precinctPoint(room.doorU, 1.2f), precinctPoint(dc + 5.7f, 5.0f), precinctPoint(dc + 5.7f, 8.6f),
+        precinctPoint(dc + 4.2f, 8.8f), precinctPoint(dc + 4.2f, 10.6f), precinctPoint(dc + 0.6f, 11.3f),
+        precinctPoint(dc, id0 + 0.6f), precinctPoint(world.interviewU + 1.1f, world.interviewD + 0.6f)};
+    if (repLeavingPed >= 0) {
+        Ped& s = peds[repLeavingPed];
+        if (!s.active) repLeavingPed = -1;
+        else {
+            if ((s.pos - route[repLeaveStep]).len() < 0.5f) repLeaveStep--;
+            if (repLeaveStep < 0 || d > 100.0f) { s.active = false; repLeavingPed = -1; }   // out the door
+            else { s.state = PED_GOTO; s.target = route[repLeaveStep]; }
+        }
+    }
     if (!iaPending || d > 100.0f) {
         if (iaPed >= 0) { peds[iaPed].active = false; iaPed = -1; }
         if (iaRepPed >= 0) { peds[iaRepPed].active = false; iaRepPed = -1; }
         if (!iaPending) { iaTold = false; iaRep = 0; }
-        else if (iaRep == 2) iaRep = 1;   // he comes back when you do
+        else if (iaRep >= 2) { iaRep = 1; iaRepTimer = 5.0f; }   // he comes back when you do
         return;
     }
-    // The union delegate: on his way after you ask for him, then standing by the table
+    // The union delegate: on his way after you ask for him, walks in through the front door,
+    // then waits by the table
     if (iaRep == 1) {
         iaRepTimer -= dt;
         if (iaRepTimer <= 0.0f && playerInterior == pr) {
-            Vec2 at = precinctPoint(world.interviewU + 1.1f, world.interviewD + 0.6f);
-            int p = spawnPed(at, 0.0f, 0.0f);
+            int p = spawnPed(route[0], dirHeading(room.inward), 0.0f);
             if (p >= 0) {
                 Ped& s = peds[p];
-                s.state = PED_STAFF;
-                s.pose = 0;
+                s.state = PED_GOTO;
                 s.interior = pr;
-                s.target = at;
-                s.homeHeading = s.heading = dirHeading((precinctPoint(world.interviewU, world.interviewD) - at).normalized());
+                s.target = route[1];
                 s.outfit = OUTFIT_SUIT;
                 s.shirt[0] = 92; s.shirt[1] = 70; s.shirt[2] = 50;   // brown suit
                 s.pants[0] = 92; s.pants[1] = 70; s.pants[2] = 50;
                 if (s.hairStyle == HAIR_CAP) s.hairStyle = HAIR_SHORT;
                 s.interview = 2;
                 iaRepPed = p;
-                iaRep = 2;
-                say("Desk Sgt.: \"Your PBA delegate's here. Russo. He's waiting by the interview room.\"");
+                iaRep = 3;
+                iaRepStep = 1;
+                iaRepTimer = 40.0f;   // if he gets stuck on the way, he's simply there
+                say("Desk Sgt.: \"Your PBA delegate just walked in. Russo. He's headed back to the interview room.\"");
             }
+        }
+    }
+    if (iaRep == 3 && iaRepPed >= 0) {
+        Ped& s = peds[iaRepPed];
+        iaRepTimer -= dt;
+        if ((s.pos - route[iaRepStep]).len() < 0.5f && iaRepStep < 7) iaRepStep++;
+        s.state = PED_GOTO;
+        s.target = route[iaRepStep];
+        if ((iaRepStep == 7 && (s.pos - route[7]).len() < 0.5f) || iaRepTimer <= 0.0f) {
+            s.pos = s.target = route[7];
+            s.state = PED_STAFF;
+            s.pose = 0;
+            s.vel = Vec2(0, 0);
+            s.homeHeading = s.heading = dirHeading((precinctPoint(world.interviewU, world.interviewD) - route[7]).normalized());
+            iaRep = 2;
         }
     }
     if (iaPed >= 0 && !peds[iaPed].active) iaPed = -1;
@@ -201,7 +233,13 @@ void Game::iaAnswer(int action) {
     iaPending = false;
     shiftForceBad = 0;
     objective[0] = 0;
-    if (iaRepPed >= 0) { peds[iaRepPed].state = PED_STANDING; peds[iaRepPed].interior = -1; iaRepPed = -1; }   // he leaves
+    if (iaRepPed >= 0) {   // he walks back out
+        if (repLeavingPed >= 0) peds[repLeavingPed].active = false;
+        repLeavingPed = iaRepPed;
+        repLeaveStep = 6;
+        peds[iaRepPed].state = PED_GOTO;
+        iaRepPed = -1;
+    }
     bool withRep = iaRep == 2;
     iaRep = 0;
     if (action == ACT_IA_REP_TALK && withRep) {
@@ -420,6 +458,19 @@ void Game::manageYardTheft(float dt) {
 // ================================================================== citizens at the desk
 // How you treated people comes back: a warning instead of a ticket now and then earns a thank-you,
 // a ticket sometimes a complaint, a bad arrest or an unjustified use of force always a complaint.
+int Game::roomNeededSoon(const uint8_t* loaded) const {
+    if (playerInterior >= 0 && playerInterior < world.interiorCount && !loaded[playerInterior]) return playerInterior;
+    Vec2 p = playerPos();
+    int best = -1;
+    float bestD = 35.0f;   // a few seconds' walk, or a second or two in the car
+    for (int i = 0; i < world.interiorCount; ++i) {
+        if (loaded[i]) continue;
+        float d = (world.interiors[i].doorPos() - p).len();
+        if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+}
+
 void Game::manageCitizens(float dt) {
     (void)dt;
     if (warnings > seenWarnings) { for (int k = seenWarnings; k < warnings; ++k) if (rng.chance(0.3f)) thanksDue++; seenWarnings = warnings; }

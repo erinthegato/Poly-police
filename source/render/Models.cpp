@@ -212,12 +212,22 @@ static void grille(MeshBuilder& b, float w, float y0, float y1, float z, bool ch
 }
 
 static void bumper(MeshBuilder& b, float hw, float y0, float y1, float z0, float z1, bool chrome) {
-    // Square 80s bumper: a straight bar, chrome on the civilian cars, black on the work vehicles
+    // Square 80s bumper: a straight bar, chrome on the civilian cars, black on the work vehicles.
+    // Built from short pieces so a crash bends it with the body (the dent shader moves vertices)
+    // instead of a rigid bar poking out of a crushed corner; it barely overhangs the body.
     if (chrome) b.color(200, 202, 208, MAT_CHROME); else b.color(28, 28, 30);
-    b.box(Vec3(-hw, y0, z0), Vec3(hw, y1, z1));
+    hw -= 0.05f;
+    const int PIECES = 8;
+    for (int i = 0; i < PIECES; ++i) {
+        float xa = -hw + 2.0f * hw * i / PIECES, xb = -hw + 2.0f * hw * (i + 1) / PIECES;
+        b.box(Vec3(xa, y0, z0), Vec3(xb, y1, z1));
+    }
     b.color(18, 18, 20);   // rubbing strip
     float zz = z0 < -1.0f ? z0 - 0.005f : z1 - 0.01f;
-    b.box(Vec3(-hw * 0.9f, (y0 + y1) * 0.5f - 0.02f, minf(zz, zz + 0.015f)), Vec3(hw * 0.9f, (y0 + y1) * 0.5f + 0.02f, maxf(zz, zz + 0.015f)));
+    for (int i = 0; i < PIECES; ++i) {
+        float xa = -hw * 0.9f + 1.8f * hw * i / PIECES, xb = -hw * 0.9f + 1.8f * hw * (i + 1) / PIECES;
+        b.box(Vec3(xa, (y0 + y1) * 0.5f - 0.02f, minf(zz, zz + 0.015f)), Vec3(xb, (y0 + y1) * 0.5f + 0.02f, maxf(zz, zz + 0.015f)));
+    }
 }
 
 static void sideMirrors(MeshBuilder& b, float hw, float y, float z, bool paint) {

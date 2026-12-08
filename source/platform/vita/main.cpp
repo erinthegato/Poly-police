@@ -328,6 +328,9 @@ int main() {
         if (!MeshLibrary::isChunkMesh(i)) meshes.releaseMeshCpu(i);
     }
     int roomsLeft = MeshLibrary::MESH_ROOM0;   // next room to send up while playing
+    static uint8_t roomLoaded[World::MAX_INTERIORS];
+    memset(roomLoaded, 0, sizeof(roomLoaded));
+    if (game.playerInterior >= 0) roomLoaded[game.playerInterior] = 1;
     bootStep("models on the GPU", 0.96f);
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c)
         if (meshes.chunkState[c] == MeshLibrary::CH_READY) { meshes.releaseChunkCpu(c); meshes.chunkState[c] = MeshLibrary::CH_ON_GPU; }
@@ -368,9 +371,22 @@ int main() {
         if (audioPort >= 0) sceKernelUnlockMutex(audioLock, 1);
         if (frame < 3) bootStep("frame: chunks", 1.0f);
         streamChunks();
-        // The rooms, two per frame (about a second for all of them), then their CPU copies go
-        for (int k = 0; k < 2 && roomsLeft < MeshLibrary::MESH_CHUNK0; ++k, ++roomsLeft) {
-            if (meshes.get(roomsLeft).vertices) { renderer.uploadMesh(meshes, roomsLeft); meshes.releaseMeshCpu(roomsLeft); }
+        // The rooms, two per frame (about a second for all of them), then their CPU copies go.
+        // A room you're in or about to walk into goes first, so it never pops in.
+        if (roomsLeft < MeshLibrary::MESH_CHUNK0) {
+            int urgent = game.roomNeededSoon(roomLoaded);
+            if (urgent >= 0) {
+                int id = MeshLibrary::MESH_ROOM0 + urgent;
+                if (meshes.get(id).vertices) { renderer.uploadMesh(meshes, id); meshes.releaseMeshCpu(id); }
+                roomLoaded[urgent] = 1;
+            }
+            for (int k = 0; k < 2 && roomsLeft < MeshLibrary::MESH_CHUNK0; ++roomsLeft) {
+                int r = roomsLeft - MeshLibrary::MESH_ROOM0;
+                if (r < World::MAX_INTERIORS && roomLoaded[r]) continue;
+                if (meshes.get(roomsLeft).vertices) { renderer.uploadMesh(meshes, roomsLeft); meshes.releaseMeshCpu(roomsLeft); }
+                if (r < World::MAX_INTERIORS) roomLoaded[r] = 1;
+                ++k;
+            }
         }
         if (frame < 3) bootStep("frame: scene", 1.0f);
         scene.build(game, meshes, renderer.aspect());

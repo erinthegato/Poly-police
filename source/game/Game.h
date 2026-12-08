@@ -585,9 +585,14 @@ public:
     int complaintsDue, thanksDue, citizenPed, citizenKind;
     int seenWarnings, seenCitations, seenMistakes;
     void manageCitizens(float dt);
+    // Vita loading: which room must be on the GPU right now (the one you're in, or the nearest
+    // one whose door is close), given which are loaded (loaded[i] != 0). -1 = none urgent.
+    int roomNeededSoon(const uint8_t* loaded) const;
     // Union rep at an IA interview: the PBA delegate comes to the precinct; with him there,
     // a first offense is talked down to counseling (career reprimands are saved)
-    int iaRep;            // 0 not asked, 1 on his way, 2 here
+    int iaRep;            // 0 not asked, 1 on his way, 3 walking in from the lobby, 2 here
+    int iaRepStep;
+    int repLeavingPed, repLeaveStep;   // after the interview he walks back out the front door
     float iaRepTimer;
     int iaRepPed;
     int iaReprimands;     // career total (saved)

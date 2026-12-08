@@ -41,6 +41,7 @@ say, fail = iv.say, iv.fail
 CONFIG = HERE / "install_ps3_config.txt"
 ASSET = "polypolice.pkg"
 PKG_DIR = "/dev_hdd0/packages"
+BUILD_FILE = PKG_DIR + "/polypolice_build.txt"   # which release build was last sent
 FTP_PORT = 21
 HTTP_PORT = 80
 
@@ -106,6 +107,7 @@ def main(argv):
         iv.save_config(cfg)
     ip = cfg["ps3_ip"]
 
+    newest = ""
     say("")
     if local:
         say("[1/3] Using %s" % local)
@@ -116,6 +118,7 @@ def main(argv):
         say("[1/3] Getting the newest build from GitHub")
         iv.ASSET = ASSET
         asset = iv.latest_asset()
+        newest = asset.get("updated_at", "")
         pkg = iv.DOWNLOADS / ASSET
         iv.download(asset, pkg)
     if pkg.read_bytes()[:4] != b"\x7fPKG":
@@ -124,10 +127,13 @@ def main(argv):
     say("")
     say("[2/3] Sending it to your PS3 at %s" % ip)
     ftp = connect(ip, ftp_port)
+    iv.build_line(ftp, BUILD_FILE, newest, "PS3")
     iv.make_dirs(ftp, PKG_DIR, set())
     remote = PKG_DIR + "/" + ASSET
     with open(pkg, "rb") as f:
         iv.upload(ftp, f, pkg.stat().st_size, remote, ASSET)
+    if newest:
+        iv.write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
     try:
         ftp.quit()
     except Exception:

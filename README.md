@@ -86,6 +86,8 @@ newest `polypolice.vpk` from the release page and sends it over Wi-Fi:
 - first time: the VPK goes to `ux0:data`; press Cross on it in VitaShell once to install.
 - after that: only the changed files are copied straight into `ux0:app/PPOL00027`, so updating
   is just double-clicking again (close the game on the Vita first).
+- it shows which build is on the Vita and which is newest (it leaves a note in
+  `ux0:data/PolyPolice/installed_build.txt` each time it installs).
 - every run also copies the game's logs (`boot_log.txt`, `shader_log.txt`, `error.txt`) and the
   newest crash dump off the Vita into `vita_logs/`, says how the last start went, and writes a
   crash report next to a new dump. `INSTALL_VITA.bat --logs` only copies the logs.
@@ -225,7 +227,8 @@ More of the station house:
 - **Internal Affairs**: after an unjustified use of force, IA waits for you in the precinct's
   interview room with your bodycam footage. Tell it straight (a reprimand, -50), defend it (the
   footage says otherwise: suspended for the rest of the tour, -200), or ask for your union rep
-  first: the PBA delegate turns up at the precinct about 45 seconds later. Sit down again and let
+  first: the PBA delegate walks in the front door about 45 seconds later and goes back to the
+  interview room (he walks out again afterwards). Sit down again and let
   him do the talking: with a clean file it ends in counseling (-20, nothing written down), with a
   reprimand already on file it's another reprimand (-50), but never a suspension. Reprimands
   stay in your file between tours.
