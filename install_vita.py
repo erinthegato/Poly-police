@@ -103,9 +103,9 @@ def ask_ip():
 
 # ---------------------------------------------------------------- github
 
-def http_get(url, accept="application/vnd.github+json"):
+def http_get(url, accept="application/vnd.github+json", timeout=30):
     req = urllib.request.Request(url, headers={"User-Agent": "poly-police-installer", "Accept": accept})
-    return urllib.request.urlopen(req, timeout=30)
+    return urllib.request.urlopen(req, timeout=timeout)
 
 
 def latest_asset():
@@ -296,6 +296,22 @@ def fetch(ftp, remote, local):
         return False
 
 
+def summarize_boot_log(boot, folder):
+    """Says how the game's last start went, from its boot log."""
+    if not boot.exists():
+        return
+    lines = [l.rstrip() for l in boot.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    if not lines:
+        return
+    last = lines[-1]
+    step = last.split("s  ", 1)[-1].split("free:")[0].strip() if "s  " in last else last
+    if "frame" in last and "shown" in last:
+        say("  last start: the game got running (\"%s\")" % step)
+    else:
+        say("  last start STOPPED at: \"%s\"" % step)
+        say("  -> please send %s/%s to the developer" % (folder, boot.name))
+
+
 def fetch_logs(ftp, vpk=None):
     """Copies the game's logs and the newest crash dump from the Vita into vita_logs/
     and says how the last start went."""
@@ -316,17 +332,7 @@ def fetch_logs(ftp, vpk=None):
         say("  no logs from the game on the Vita yet")
         return
     say("  copied to vita_logs: %s" % ", ".join(got))
-    boot = LOGS / "boot_log.txt"
-    if boot.exists():
-        lines = [l.rstrip() for l in boot.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-        if lines:
-            last = lines[-1]
-            step = last.split("s  ", 1)[-1].split("free:")[0].strip() if "s  " in last else last
-            if "frame: shown" in last or len(lines) > 12:
-                say("  last start: the game got as far as \"%s\" (it was running)" % step)
-            else:
-                say("  last start STOPPED at: \"%s\"" % step)
-                say("  -> please send vita_logs/boot_log.txt to the developer")
+    summarize_boot_log(LOGS / "boot_log.txt", "vita_logs")
     if (LOGS / "error.txt").exists():
         say("  the game left an error note: " + (LOGS / "error.txt").read_text(errors="replace").strip().splitlines()[0])
     if new_dump:
@@ -374,8 +380,10 @@ def nice_date(iso):
 
 
 def github_json(path):
+    """A GitHub API answer, or None -- offline, rate-limited, whatever: the changelog is a
+    nice-to-have, so it's skipped quietly and quickly."""
     try:
-        with http_get("https://api.github.com/repos/%s/%s" % (REPO, path)) as r:
+        with http_get("https://api.github.com/repos/%s/%s" % (REPO, path), timeout=8) as r:
             return json.load(r)
     except Exception:
         return None

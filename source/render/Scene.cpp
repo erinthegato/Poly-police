@@ -1209,42 +1209,50 @@ void Scene::drawCad(const Game& g, float w, float h) {
             text(cx, cy + 10, "No cases waiting for court", 0.65f, white);
             text(cx, cy + 44, "Book an arrest and it shows up here.", 0.48f, muted);
         } else {
-            snprintf(buf, sizeof(buf), "%d case%s for Criminal Court", g.courtCount, g.courtCount == 1 ? "" : "s");
+            snprintf(buf, sizeof(buf), "%d case%s for Criminal Court%s", g.courtCount, g.courtCount == 1 ? "" : "s",
+                     g.appealCount > 0 ? "  +  appeals" : "");
             text(cx, cy, buf, 0.6f, white);
             cy += 36;
-            int shown = g.appealCount > 0 ? 3 : 5;   // leave room for the appeals
-            for (int i = 0; i < g.courtCount && i < shown; ++i) {
-                const Game::CourtCase& c = g.court[i];
-                text(cx, cy, c.name, 0.5f, white);
-                const char* ev = !c.needsEvidence ? "no evidence seized" : (c.evidenceIn ? "evidence vouchered" : "EVIDENCE NOT VOUCHERED");
-                text(cx + 250, cy, ev, 0.42f, !c.needsEvidence ? muted : (c.evidenceIn ? green : red));
-                cy += 22;
-                snprintf(buf, sizeof(buf), "ID %s.  PC: %s", c.idRan ? "run" : "not run", Game::pcText(c.pc));
-                text(cx + 12, cy, buf, 0.42f, muted);
-                cy += 28;
-            }
-            if (g.courtCount > shown) {
-                snprintf(buf, sizeof(buf), "+ %d more", g.courtCount - shown);
-                text(cx, cy, buf, 0.42f, muted);
-                cy += 24;
-            }
-            // Dismissed cases on appeal, and what each one is waiting for
-            if (g.appealCount > 0) {
-                cy += 6;
-                snprintf(buf, sizeof(buf), "APPEALS (%d)", g.appealCount);
-                text(cx, cy, buf, 0.5f, amber);
-                cy += 28;
-                for (int i = 0; i < g.appealCount; ++i) {
-                    const Game::Appeal& a = g.appeals[i];
-                    text(cx, cy, a.name, 0.5f, white);
+            // One list, cases then appeals, scrolled with D-pad up / down (or a drag on the Vita)
+            float bottom = y + h - 54;
+            int total = g.courtCount + g.appealCount;
+            int first = clampi(g.caseScroll, 0, total > 0 ? total - 1 : 0);
+            if (first > 0) { text(x + w - pad - 120, cy - 30, "^ more above", 0.4f, muted); }
+            int k = first;
+            for (; k < total; ++k) {
+                bool appeal = k >= g.courtCount;
+                float need = appeal ? (k == g.courtCount ? 52.0f : 24.0f) : 50.0f;
+                if (cy + need > bottom) break;
+                if (!appeal) {
+                    const Game::CourtCase& c = g.court[k];
+                    text(cx, cy, c.name, 0.5f, white);
+                    const char* ev = !c.needsEvidence ? "no evidence seized" : (c.evidenceIn ? "evidence vouchered" : "EVIDENCE NOT VOUCHERED");
+                    text(cx + 250, cy, ev, 0.42f, !c.needsEvidence ? muted : (c.evidenceIn ? green : red));
+                    cy += 22;
+                    snprintf(buf, sizeof(buf), "ID %s.  PC: %s", c.idRan ? "run" : "not run", Game::pcText(c.pc));
+                    text(cx + 12, cy, buf, 0.42f, muted);
+                    cy += 28;
+                } else {
+                    if (k == g.courtCount || k == first) {   // the appeals heading
+                        cy += 4;
+                        snprintf(buf, sizeof(buf), "APPEALS (%d)", g.appealCount);
+                        text(cx, cy, buf, 0.5f, amber);
+                        cy += 24;
+                    }
+                    const Game::Appeal& ap = g.appeals[k - g.courtCount];
+                    text(cx, cy, ap.name, 0.5f, white);
                     const char* st;
                     uint32_t col;
-                    if (a.ready) { st = "READY - take the stand"; col = green; }
-                    else if (a.kind == Game::APPEAL_EVIDENCE) { st = "voucher the evidence"; col = amber; }
+                    if (ap.ready) { st = "READY - take the stand"; col = green; }
+                    else if (ap.kind == Game::APPEAL_EVIDENCE) { st = "voucher the evidence"; col = amber; }
                     else { st = "waiting for a witness"; col = muted; }
                     text(cx + 250, cy, st, 0.42f, col);
                     cy += 24;
                 }
+            }
+            if (k < total) {
+                snprintf(buf, sizeof(buf), "v %d more (D-pad down)", total - k);
+                text(cx, cy + 2, buf, 0.42f, muted);
             }
         }
     } else if (g.cadTab == CAD_PERSON) {

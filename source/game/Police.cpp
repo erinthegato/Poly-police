@@ -719,22 +719,26 @@ void Game::openRadioMenu() {
 
 void Game::openPauseMenu() {
     menu.id = MENU_PAUSE;
+    pauseSettings = false;
     menu.selected = 0;
     menu.count = 0;
     snprintf(menu.title, sizeof(menu.title), "Paused - %s, HCPD   (shift %d, %d h on the job)", rankName(rank), shiftsWorked, (int)(careerSeconds / 3600.0f));
     addMenuItem("Resume", ACT_RESUME, true);
     addMenuItem("Respawn at the precinct", ACT_RESPAWN, true);
-    addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
-    addMenuItem(haptics.enabled ? "Vibration: ON" : "Vibration: off", ACT_TOGGLE_VIBRATION, true);
-    addMenuItem(musicOn ? "Music: ON" : "Music: off", ACT_TOGGLE_MUSIC, true);
-    if (hasPerfOption) addMenuItem(perfMode ? "Display: smoother frame rate" : "Display: best detail", ACT_TOGGLE_PERF, true);
-    {
-        char wx[48];
-        if (weather.mode == 0) snprintf(wx, sizeof(wx), "Weather: changes (now %s)", weatherName(weather.kind));
-        else snprintf(wx, sizeof(wx), "Weather: always %s", weatherName(weather.mode - 1));
-        addMenuItem(wx, ACT_WEATHER, true);
-    }
-    addMenuItem(partnerOn ? "Partner: riding with you" : "Partner: riding alone", ACT_TOGGLE_PARTNER, true);
+    addMenuItem("Settings: car, paint, partner, weather, sound, display", ACT_SETTINGS, true);
+    addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
+    addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
+    addMenuItem("Drive R2/L2  Circle lights  L3 siren  L1 pull over  R1 CAD", ACT_NONE, false);
+    addMenuItem("Triangle in/out  Cross talk  Select radio  Square cuff", ACT_NONE, false);
+    addMenuItem("Build: " PP_BUILD, ACT_NONE, false);
+}
+
+void Game::openSettingsMenu() {
+    menu.id = MENU_PAUSE;
+    pauseSettings = true;
+    menu.selected = 0;
+    menu.count = 0;
+    snprintf(menu.title, sizeof(menu.title), "Settings   (Circle: back)");
     {
         char t[64];
         snprintf(t, sizeof(t), "Patrol car: %s%s", carChoice ? "Police utility" : "Police sedan", rank < 1 ? "  (more at Senior Officer)" : "");
@@ -745,11 +749,18 @@ void Game::openPauseMenu() {
         else snprintf(t, sizeof(t), "Paint: %s", liveryName(livery));
         addMenuItem(t, ACT_NEXT_LIVERY, rank >= 1);
     }
-    addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
-    addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
-    addMenuItem("Drive R2/L2  Circle lights  L3 siren  L1 pull over  R1 CAD", ACT_NONE, false);
-    addMenuItem("Triangle in/out  Cross talk  Select radio  Square cuff", ACT_NONE, false);
-    addMenuItem("Build: " PP_BUILD, ACT_NONE, false);
+    addMenuItem(partnerOn ? "Partner: riding with you" : "Partner: riding alone", ACT_TOGGLE_PARTNER, true);
+    {
+        char wx[48];
+        if (weather.mode == 0) snprintf(wx, sizeof(wx), "Weather: changes (now %s)", weatherName(weather.kind));
+        else snprintf(wx, sizeof(wx), "Weather: always %s", weatherName(weather.mode - 1));
+        addMenuItem(wx, ACT_WEATHER, true);
+    }
+    addMenuItem(musicOn ? "Music: ON" : "Music: off", ACT_TOGGLE_MUSIC, true);
+    addMenuItem(haptics.enabled ? "Vibration: ON" : "Vibration: off", ACT_TOGGLE_VIBRATION, true);
+    if (hasPerfOption) addMenuItem(perfMode ? "Display: smoother frame rate" : "Display: best detail", ACT_TOGGLE_PERF, true);
+    addMenuItem(cullFlip ? "Graphics fix: inside-out models (ON)" : "Graphics fix: inside-out models (off)", ACT_TOGGLE_CULL, true);
+    addMenuItem("Back", ACT_SETTINGS_BACK, true);
 }
 
 void Game::selectMenuAction(int action) {
@@ -771,6 +782,12 @@ void Game::handleMenu() {
             i = (i + dir + menu.count) % menu.count;
             if (menu.items[i].enabled) { menu.selected = i; break; }
         }
+    }
+    if (menu.id == MENU_PAUSE && pauseSettings && pressed(&Input::circle)) {   // settings: Circle goes back
+        inputEaten = true;
+        openPauseMenu();
+        selectMenuAction(ACT_SETTINGS);
+        return;
     }
     if (pressed(&Input::circle) || (menu.id == MENU_PAUSE && pressed(&Input::start))) {
         inputEaten = true;
@@ -952,17 +969,17 @@ void Game::doAction(int action) {
         return;
     case ACT_TOGGLE_CULL:
         cullFlip = !cullFlip;
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_CULL);
         return;
     case ACT_TOGGLE_VIBRATION:
         haptics.enabled = !haptics.enabled;
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_VIBRATION);
         return;
     case ACT_TOGGLE_MUSIC:
         musicOn = !musicOn;
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
         return;
     case ACT_SGT_BACKUP: {
@@ -1063,13 +1080,13 @@ void Game::doAction(int action) {
             do livery = (livery + 1) % LIVERIES; while (liveryRank(livery) > rank);
         }
         applyPatrolCar();
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(action);
         return;
     case ACT_TOGGLE_PARTNER:
         partnerOn = !partnerOn;
         if (partnerOn) spawnPartner(); else removePartner();
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_PARTNER);
         return;
     case ACT_PARTNER_PLATE:
@@ -1079,8 +1096,15 @@ void Game::doAction(int action) {
     case ACT_WEATHER:
         weather.mode = (weather.mode + 1) % (WX_KINDS + 1);   // changes, clear, overcast, rain, fog
         if (weather.mode == 0) weather.timer = 300.0f;
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_WEATHER);
+        return;
+    case ACT_SETTINGS:
+        openSettingsMenu();
+        return;
+    case ACT_SETTINGS_BACK:
+        openPauseMenu();
+        selectMenuAction(ACT_SETTINGS);
         return;
     case ACT_SHIFT_DAY:
     case ACT_SHIFT_NIGHT:
@@ -1091,7 +1115,7 @@ void Game::doAction(int action) {
         return;
     case ACT_TOGGLE_PERF:
         perfMode = !perfMode;
-        openPauseMenu();
+        openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_PERF);
         return;
     case ACT_RESPAWN: {

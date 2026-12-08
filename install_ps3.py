@@ -42,6 +42,8 @@ CONFIG = HERE / "install_ps3_config.txt"
 ASSET = "polypolice.pkg"
 PKG_DIR = "/dev_hdd0/packages"
 BUILD_FILE = PKG_DIR + "/polypolice_build.txt"   # which release build was last sent
+GAME_DIR = "/dev_hdd0/game/PPOL00027/USRDIR"
+LOGS = HERE / "ps3_logs"
 FTP_PORT = 21
 HTTP_PORT = 80
 
@@ -127,6 +129,11 @@ def main(argv):
     say("")
     say("[2/3] Sending it to your PS3 at %s" % ip)
     ftp = connect(ip, ftp_port)
+    # How did the game's last start go? (its boot log, next to EBOOT.BIN)
+    LOGS.mkdir(exist_ok=True)
+    if iv.fetch(ftp, GAME_DIR + "/boot_log.txt", LOGS / "boot_log.txt"):
+        say("  copied the game's boot log to ps3_logs")
+        iv.summarize_boot_log(LOGS / "boot_log.txt", "ps3_logs")
     _, new_sha = iv.build_line(ftp, BUILD_FILE, newest, "PS3")
     iv.make_dirs(ftp, PKG_DIR, set())
     remote = PKG_DIR + "/" + ASSET

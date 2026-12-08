@@ -25,7 +25,8 @@ void main
     out float  oDissolve : TEXCOORD6    // < 0: fading between a block's far and detailed versions
 )
 {
-    // Crash damage: push the body in where it was hit, with a ripple so the panels look crumpled
+    // Crash damage: push the body in where it was hit (a clean, smooth push: no ripple, so the
+    // boxy panels and the bumpers stay straight instead of looking warped)
     float fz = saturate((-position.z / dentBox.x - 0.45f) * 1.8f);
     float rz = saturate(( position.z / dentBox.x - 0.45f) * 1.8f);
     float lx = saturate((-position.x / dentBox.y - 0.35f) * 1.55f);
@@ -33,9 +34,9 @@ void main
     float crumple = dent.x * fz + dent.y * rz + dent.z * lx + dent.w * rx;
     // Side hits push the doors in most (the pillars and wheel arches hold), with a buckle in the panel
     float cz = saturate(1.0f - position.z * position.z / (dentBox.x * dentBox.x));
-    float sidePush = (0.22f + 0.2f * cz) * (1.0f + 0.25f * sin(position.z * 5.5f));
+    float sidePush = 0.22f + 0.2f * cz;
     float3 bent = position + float3(dent.z * lx * lx * sidePush - dent.w * rx * rx * sidePush,
-                                    -crumple * 0.05f * (1.0f + sin(position.x * 9.0f + position.z * 7.0f)),
+                                    -crumple * 0.04f,
                                     dent.x * fz * fz * 0.38f - dent.y * rz * rz * 0.32f);
     float4 p = float4(bent, 1.0f);
     oPosition = mul(mvp, p);
@@ -115,8 +116,8 @@ void main
         params.xyz = float3(0.12f, 10.0f, 0.0f);
         if (flash.w > 1.5f) { surface = 4.0f; base *= 1.0f - saturate(flash.w - 2.0f); }
     }
-    // Creases: crumpled panels catch less light, so dents read even on white and yellow paint
-    base *= 1.0f - saturate(crumple) * 0.34f * (0.55f + 0.45f * sin(position.x * 13.0f + position.z * 11.0f));
+    // Crushed panels catch less light, so dents read even on white and yellow paint
+    base *= 1.0f - saturate(crumple) * 0.22f;
     oBase = float4(base, alpha);
     oEmissive = float4(emissive, surface);
     oParams = params;

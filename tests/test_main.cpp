@@ -26,6 +26,13 @@ static void tap(bool Input::*b) {
     held.*b = false; run(1.0f / 60.0f);
 }
 static void selectAction(int action) {
+    // Settings live on their own page of the pause menu: go there first if that's where it is
+    bool here = false, settings = false;
+    for (int i = 0; i < G->menu.count; ++i) { if (G->menu.items[i].action == action) here = true; if (G->menu.items[i].action == ACT_SETTINGS) settings = true; }
+    if (!here && settings) {
+        for (int i = 0; i < 20 && G->menu.items[G->menu.selected].action != ACT_SETTINGS; ++i) tap(&Input::down);
+        tap(&Input::cross);
+    }
     for (int i = 0; i < 20 && G->menu.items[G->menu.selected].action != action; ++i) tap(&Input::down);
     tap(&Input::cross);
 }
@@ -1430,6 +1437,11 @@ static void testWeatherAndShifts() {
     // Night shift from the pause menu
     tap(&Input::start);
     CHECK(G->menu.id == MENU_PAUSE, "pause menu");
+    CHECK(G->menu.count <= 9 && strstr(G->menu.items[G->menu.count - 1].text, "Build:") != 0, "a short pause menu, the build on the last line");
+    selectAction(ACT_SETTINGS);
+    CHECK(G->menu.id == MENU_PAUSE && G->pauseSettings, "settings open on their own page (still paused)");
+    tap(&Input::circle);
+    CHECK(G->menu.id == MENU_PAUSE && !G->pauseSettings, "Circle goes back to the pause menu");
     selectAction(ACT_SHIFT_NIGHT);
     int m = G->gameMinutes() % 1440;
     printf("  night shift starts at %02d:%02d\n", m / 60, m % 60);

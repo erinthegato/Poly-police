@@ -53,7 +53,9 @@ HEN/CFW setups). Put `install_ps3.py`, `install_vita.py` and `INSTALL_PS3.bat` (
 asks for the PS3's IP (Settings → Network Settings → Settings and Connection Status List). It
 downloads the newest `polypolice.pkg`, sends it to `/dev_hdd0/packages` over FTP and asks webMAN
 to install it. If webMAN's web page can't be reached, install it from **Package Manager →
-Install Package Files → Standard** (it's already on the hard drive).
+Install Package Files → Standard** (it's already on the hard drive). It also copies the game's
+`boot_log.txt` (written next to EBOOT.BIN at every start) into `ps3_logs/` and says how the last
+start went, and lists what changed since the build on your PS3.
 
 If the world looks inside-out (you can see through walls, but not out of car windows),
 press **Start** and turn on **Graphics fix: inside-out models**. The RSX triangle winding
@@ -76,6 +78,8 @@ The same game on the Vita, built as `polypolice.vpk` (also on the release page).
 - **Buttons:** R = gas / sprint, L = brake / reverse, Circle = lights, Select = radio,
   Start = pause. Sticks, D-pad and the face buttons work as on the PS3. On a PS TV with a
   DualShock the PS3 layout and rumble are used.
+- A lighter world shader (half the instructions): plain building facades without window frames,
+  bricks, street wear or puddles; the same lighting otherwise.
 - Shorter draw distance and closer haze. The CPU and GPU are clocked up while the game runs.
 
 **One-click install / update (from a PC):** download `install_vita.py` plus `INSTALL_VITA.bat`

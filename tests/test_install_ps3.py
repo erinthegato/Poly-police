@@ -71,12 +71,16 @@ def main():
     pkg.write_bytes(b"\x7fPKG" + b"x" * 50000)
     args = ["--pkg", str(pkg), "--ip", "127.0.0.1", "--ftp-port", str(fport), "--http-port", str(hport)]
 
+    ip3.LOGS = tmp / "ps3_logs"
+    (root / "dev_hdd0/game/PPOL00027/USRDIR").mkdir(parents=True)
+    (root / "dev_hdd0/game/PPOL00027/USRDIR/boot_log.txt").write_text("    0.10 s  starting (build abc1234 2026-12-08)\n    1.20 s  building models\n")
     print("with webMAN")
     log = run(args)
     sent = root / "dev_hdd0/packages/polypolice.pkg"
     check(sent.exists() and sent.read_bytes() == pkg.read_bytes(), "the package lands in /dev_hdd0/packages")
     check(any(r.startswith("/install.ps3/dev_hdd0/packages/polypolice.pkg") for r in requests), "webMAN is asked to install it")
     check("webMAN is installing it" in log, "it says the PS3 is installing")
+    check((ip3.LOGS / "boot_log.txt").exists() and 'STOPPED at: "building models"' in log, "the PS3's boot log is copied and read")
 
     print("without webMAN's web page")
     WEBMAN[0] = False

@@ -21,3 +21,4 @@ vita_logs/
 install_ps3_config.txt
 install_ps3_log.txt
 source/game/BuildStamp.h
+ps3_logs/

@@ -201,7 +201,7 @@ enum MenuAction {
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
     ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2,
     ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP, ACT_IA_REP_TALK, ACT_DESK_CASE, ACT_DESK_FOOTAGE, ACT_DESK_UNIT,
-    ACT_APPEAL_A0, ACT_APPEAL_A1, ACT_APPEAL_A2
+    ACT_APPEAL_A0, ACT_APPEAL_A1, ACT_APPEAL_A2, ACT_SETTINGS, ACT_SETTINGS_BACK
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -596,6 +596,8 @@ public:
     float iaRepTimer;
     int iaRepPed;
     int iaReprimands;     // career total (saved)
+    bool pauseSettings = false;   // the pause menu is showing its settings page
+    int caseScroll = 0;           // CAD CASES tab: first case / appeal shown
     // ---- The Lieutenant's desk (rank 3+): hand cases to detectives, review footage, add a unit
     int extraUnits;
     float deskCaseTimer;
@@ -795,6 +797,7 @@ private:
     void openStopMenu();
     void openRadioMenu();
     void openPauseMenu();
+    void openSettingsMenu();      // the pause menu's settings page (still MENU_PAUSE: the game stays paused)
     void selectMenuAction(int action);   // highlight the menu line with this action
     void rebuildStopMenu();
     void handleMenu();

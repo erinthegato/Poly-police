@@ -1103,6 +1103,27 @@ int main(int argc, char** argv) {
             game.camPos = e; game.camTarget = tt; game.camRoll = 0;
             game.clipPlay = 3.5f;   // the replay starts a second before the event: 2.5 s after it
             shot(dir, "80_cad_dashcam");
+            // The CASES tab with a long docket and appeals, scrolled down a little
+            static const char* names[9] = {"Luis Ortega", "Dana Whitfield", "Marcus Bell", "Tina Kovac", "Andre Mills",
+                                           "Rosa Delgado", "Frank Russo", "Amy Chen", "Leon Price"};
+            game.courtCount = 6;
+            for (int i = 0; i < 6; ++i) {
+                Game::CourtCase& c = game.court[i];
+                snprintf(c.name, sizeof(c.name), "%s", names[i]);
+                c.idRan = i % 2 == 0; c.pc = i % Game::PC_KINDS; c.needsEvidence = i % 3 == 0; c.evidenceIn = i == 3;
+            }
+            game.appealCount = 3;
+            for (int i = 0; i < 3; ++i) {
+                Game::Appeal& a = game.appeals[i];
+                snprintf(a.name, sizeof(a.name), "%s", names[6 + i]);
+                a.kind = i == 1 ? Game::APPEAL_EVIDENCE : Game::APPEAL_WITNESS; a.ready = i == 0; a.evidenceIn = false; a.timer = 100.0f; a.pc = 0;
+            }
+            game.cadTab = CAD_CASES;
+            game.caseScroll = 2;
+            game.update(none, 1.0f / 60.0f);
+            game.camPos = e; game.camTarget = tt; game.camRoll = 0;
+            shot(dir, "84_cad_cases");
+            game.courtCount = 0; game.appealCount = 0; game.caseScroll = 0;
         }
     }
     loadingShot(dir);

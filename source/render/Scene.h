@@ -32,9 +32,9 @@ inline Vec3 dentVertex(const DrawItem& it, const Vec3& p) {
     float lx = clampf((-p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f), rx = clampf((p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f);
     float crumple = it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx;
     float cz = clampf(1.0f - p.z * p.z / (it.dentBox[0] * it.dentBox[0]), 0.0f, 1.0f);
-    float sidePush = (0.22f + 0.2f * cz) * (1.0f + 0.25f * sinf(p.z * 5.5f));
+    float sidePush = 0.22f + 0.2f * cz;
     return p + Vec3(it.dent[2] * lx * lx * sidePush - it.dent[3] * rx * rx * sidePush,
-                    -crumple * 0.05f * (1.0f + sinf(p.x * 9.0f + p.z * 7.0f)),
+                    -crumple * 0.04f,
                     it.dent[0] * fz * fz * 0.38f - it.dent[1] * rz * rz * 0.32f);
 }
 
@@ -43,7 +43,7 @@ inline float dentShade(const DrawItem& it, const Vec3& p) {
     float fz = clampf((-p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f), rz = clampf((p.z / it.dentBox[0] - 0.45f) * 1.8f, 0.0f, 1.0f);
     float lx = clampf((-p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f), rx = clampf((p.x / it.dentBox[1] - 0.35f) * 1.55f, 0.0f, 1.0f);
     float crumple = clampf(it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx, 0.0f, 1.0f);
-    return 1.0f - crumple * 0.34f * (0.55f + 0.45f * sinf(p.x * 13.0f + p.z * 11.0f));
+    return 1.0f - crumple * 0.22f;
 }
 
 struct HudVertex { float x, y, u, v; uint8_t r, g, b, a; };

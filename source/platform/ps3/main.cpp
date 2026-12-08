@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "../../game/Game.h"
+#include "../../game/Build.h"
 #include "../../game/Audio.h"
 #include "../../render/Scene.h"
 #include "Renderer.h"
@@ -246,31 +247,60 @@ static void writeSave() {
     fclose(f);
 }
 
+// ------------------------------------------------------------------ boot log
+// Each loading step goes to boot_log.txt next to EBOOT.BIN (opened and closed every time, so it
+// survives a hang); the PS3 installer copies it to ps3_logs/ on the PC.
+static char bootLogPath[300] = "/dev_hdd0/game/PPOL00027/USRDIR/boot_log.txt";
+static void bootStep(const char* step) {
+    printf("%s\n", step);
+    FILE* f = fopen(bootLogPath, "a");
+    if (!f) return;
+    fprintf(f, "%8.2f s  %s\n", sysGetSystemTime() / 1000000.0, step);
+    fclose(f);
+}
+
 // ------------------------------------------------------------------ main
 int main(int argc, const char* argv[]) {
-    printf("Poly Police starting\n");
-    if (!renderer.init()) return 1;
+    if (argc > 0 && argv[0] && argv[0][0] == '/') {   // the log lives next to EBOOT.BIN
+        strncpy(bootLogPath, argv[0], sizeof(bootLogPath) - 20);
+        bootLogPath[sizeof(bootLogPath) - 20] = 0;
+        char* slash = strrchr(bootLogPath, '/');
+        if (slash) strcpy(slash, "/boot_log.txt");
+    }
+    remove(bootLogPath);   // a fresh log every start
+    bootStep("starting (build " PP_BUILD ")");
+    if (!renderer.init()) { bootStep("renderer failed to start"); return 1; }
+    bootStep("renderer ready");
     ioPadInit(7);
     ioPadSetPortSetting(0, PAD_SETTINGS_PRESS_ON);   // pressure-sensitive R2/L2 throttle
     sysUtilRegisterCallback(0, onSysutilEvent, NULL);
+    bootStep("starting audio");
     initAudio();
     if (sounds.load(sounds_bin, sounds_bin_size)) mixer.setBank(&sounds);
+    bootStep("loading music and voices");
     loadMusic(argc > 0 ? argv[0] : 0);
 
+    bootStep("building Hudson City");
     game.init((uint32_t)(sysGetSystemTime() & 0xFFFFFFFF) | 1u);
+    bootStep("loading your save");
     loadSave(argc > 0 ? argv[0] : 0);
+    bootStep("building models");
     meshes.build(game.world);
     meshes.gpuManaged = true;
     // Build the neighbourhood around the precinct before the first frame (loading time).
+    bootStep("building the streets around you");
     meshes.streamSync(game.world, game.playerPos(), 40);
+    bootStep("sending models to the GPU");
     renderer.upload(meshes);
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c)
         if (meshes.chunkState[c] == MeshLibrary::CH_READY) { meshes.releaseChunkCpu(c); meshes.chunkState[c] = MeshLibrary::CH_ON_GPU; }
     meshes.releaseGeometry();   // the GPU has its own copy now
     sysThreadCreate(&workerId, chunkWorker, NULL, 1500, 256 * 1024, THREAD_JOINABLE, (char*)"chunks");
 
+    bootStep("starting the game");
     s64 last = sysGetSystemTime();
     Input input;
+    int frame = 0;
     while (running) {
         sysUtilCheckCallback();
         s64 now = sysGetSystemTime();
@@ -298,6 +328,8 @@ int main(int argc, const char* argv[]) {
         pumpAudio();
         renderer.flip();
         pumpAudio();
+        if (frame < 3) bootStep("frame shown");
+        ++frame;
     }
     writeSave();
     workerRunning = false;

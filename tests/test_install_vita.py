@@ -173,6 +173,9 @@ def main():
     (root / "ux0:/data/PolyPolice/installed_build.txt").write_text("build=2026-12-07T10:00:00Z\nsha=aaaaaaa0000\n")
     log = run_net()
     check("what's new since your build" in log and log.index("Newest change") < log.index("Older change"), "the changelog since the Vita's build, newest first")
+    iv.github_json = lambda path: None   # GitHub's API unreachable: no changelog, no error
+    log = run_net()
+    check("what's new" not in log and "Done" in log, "offline: the changelog is skipped quietly")
     iv.github_json = real_github
     iv.latest_asset, iv.download = real_latest, real_download
 
