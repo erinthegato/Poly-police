@@ -150,6 +150,12 @@ def main():
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(vpk.read_bytes())
     iv.download = fake_download
+    def fake_github(path):
+        if path.startswith("commits"):
+            return [{"sha": "bbbbbbb1111"}]
+        return {"commits": [{"commit": {"message": "Older change\n\nbody"}}, {"commit": {"message": "Newest change"}}]}
+    real_github = iv.github_json
+    iv.github_json = fake_github
     iv.DOWNLOADS = tmp / "dl"
     def run_net():
         out = io.StringIO(); old = sys.stdout; sys.stdout = out
@@ -160,9 +166,14 @@ def main():
         return out.getvalue()
     log = run_net()
     check("on your Vita: unknown" in log, "a Vita without the build file: unknown")
-    check((root / "ux0:/data/PolyPolice/installed_build.txt").read_text().strip() == "build=2026-12-08T15:20:11Z", "the installed build is written to the Vita")
+    check((root / "ux0:/data/PolyPolice/installed_build.txt").read_text().split() == ["build=2026-12-08T15:20:11Z", "sha=bbbbbbb1111"], "the installed build and its commit are written to the Vita")
     log = run_net()
     check("you're up to date" in log, "next time: the Vita's build matches the newest")
+    # An older build on the Vita: the changes since then are listed, newest first
+    (root / "ux0:/data/PolyPolice/installed_build.txt").write_text("build=2026-12-07T10:00:00Z\nsha=aaaaaaa0000\n")
+    log = run_net()
+    check("what's new since your build" in log and log.index("Newest change") < log.index("Older change"), "the changelog since the Vita's build, newest first")
+    iv.github_json = real_github
     iv.latest_asset, iv.download = real_latest, real_download
 
     print("bad VPK")

@@ -127,13 +127,13 @@ def main(argv):
     say("")
     say("[2/3] Sending it to your PS3 at %s" % ip)
     ftp = connect(ip, ftp_port)
-    iv.build_line(ftp, BUILD_FILE, newest, "PS3")
+    _, new_sha = iv.build_line(ftp, BUILD_FILE, newest, "PS3")
     iv.make_dirs(ftp, PKG_DIR, set())
     remote = PKG_DIR + "/" + ASSET
     with open(pkg, "rb") as f:
         iv.upload(ftp, f, pkg.stat().st_size, remote, ASSET)
     if newest:
-        iv.write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
+        iv.write_remote_text(ftp, BUILD_FILE, "build=%s\nsha=%s\n" % (newest, new_sha))
     try:
         ftp.quit()
     except Exception:

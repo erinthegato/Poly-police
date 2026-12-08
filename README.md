@@ -86,7 +86,8 @@ newest `polypolice.vpk` from the release page and sends it over Wi-Fi:
 - first time: the VPK goes to `ux0:data`; press Cross on it in VitaShell once to install.
 - after that: only the changed files are copied straight into `ux0:app/PPOL00027`, so updating
   is just double-clicking again (close the game on the Vita first).
-- it shows which build is on the Vita and which is newest (it leaves a note in
+- it shows which build is on the Vita and which is newest, and lists what changed since your
+  build (it leaves a note in
   `ux0:data/PolyPolice/installed_build.txt` each time it installs).
 - every run also copies the game's logs (`boot_log.txt`, `shader_log.txt`, `error.txt`) and the
   newest crash dump off the Vita into `vita_logs/`, says how the last start went, and writes a
@@ -97,6 +98,9 @@ It only needs Python 3 (from python.org, with "Add Python to PATH" ticked). Keep
 so you can read what happened. Before copying it checks the memory card has room, if VitaShell
 can tell it. Options: `--full` sends every file, `--vpk file.vpk` uses a VPK you
 already have, `--ip 192.168.1.23` skips the saved IP.
+
+**First start:** the shaders are compiled on the Vita the first time (the loading screen says
+so); after that they come from `ux0:data/shader_cache`, so later starts are quick.
 
 **If it won't start:** the game needs `ur0:data/libshacccg.suprx` (the installer warns if it's
 missing). If the shaders can't be compiled, the game goes back to the LiveArea and leaves

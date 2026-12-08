@@ -854,6 +854,14 @@ int main(int argc, char** argv) {
         me.pos = row + Vec2(0.0f, -12.0f);
         look(Vec3(row.x - 6.0f, 1.7f, row.z - 8.5f), Vec3(row.x + 8.0f, 0.7f, row.z));
         shot(dir, "60_damaged_cars");
+        if (a >= 0) {   // close on the crushed sedan's front corner: the bumper bends with the body
+            const Vehicle& v = game.vehicles[a];
+            Vec2 fw = v.forward(), sd(-fw.z, fw.x);
+            Vec2 nose = v.pos + fw * 2.3f;
+            Vec2 e = nose + fw * 2.2f - sd * 2.0f;
+            look(Vec3(e.x, 0.9f, e.z), Vec3(nose.x, 0.45f, nose.z));
+            shot(dir, "83_bumper_bend");
+        }
         look(Vec3(row.x + 10.0f, 1.2f, row.z - 4.5f), Vec3(row.x + 5.5f, 0.5f, row.z));
         shot(dir, "61_taxi_side_hit");
         look(Vec3(row.x + 9.0f, 1.6f, row.z - 7.0f), Vec3(row.x + 15.0f, 0.9f, row.z));

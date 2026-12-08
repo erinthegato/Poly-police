@@ -67,6 +67,7 @@ jobs:
           path: shaders/compiled
       - name: Build
         run: |
+          echo "#define PP_BUILD \"$(echo $GITHUB_SHA | cut -c1-7) $(date -u +%Y-%m-%d)\"" > source/game/BuildStamp.h
           export PS3DEV=/usr/local/ps3dev
           export PSL1GHT=$PS3DEV
           export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
@@ -85,6 +86,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp the build
+        run: echo "#define PP_BUILD \"$(echo $GITHUB_SHA | cut -c1-7) $(date -u +%Y-%m-%d)\"" > source/game/BuildStamp.h
       - name: Build
         run: docker run --rm -e VITAGL_FROM_SOURCE=1 -v "$PWD":/src -w /src vitasdk/vitasdk:latest sh tools/build_vita.sh
       - uses: actions/upload-artifact@v4

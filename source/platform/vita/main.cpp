@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "../../game/Game.h"
+#include "../../game/Build.h"
 #include "../../game/Audio.h"
 #include "../../render/Scene.h"
 #include "../../render/Touch.h"
@@ -266,7 +267,7 @@ int main() {
     // leave a note and go back to the LiveArea instead of crashing.
     sceIoMkdir("ux0:data/PolyPolice", 0777);
     sceIoRemove("ux0:data/PolyPolice/boot_log.txt");   // a fresh log every start
-    bootStep("starting", 0.0f);
+    bootStep("starting (build " PP_BUILD ")", 0.0f);
     SceIoStat st;
     if (sceIoGetstat("ur0:data/libshacccg.suprx", &st) < 0 && sceIoGetstat("ur0:data/external/libshacccg.suprx", &st) < 0) {
         sceIoMkdir("ux0:data/PolyPolice", 0777);
@@ -279,8 +280,17 @@ int main() {
         sceKernelExitProcess(0);
         return 0;
     }
+    Renderer::log = [](const char* step) { bootStep(step, 0.03f); };
     bootStep("compiling shaders", 0.02f);
-    if (!renderer.init()) {
+    bool shadersOk = renderer.initGL();
+    if (shadersOk) {
+        // The HUD shaders are up: our loading screen replaces vitaGL's splash while the big
+        // world shader compiles (the first start can take a while)
+        screenReady = true;
+        bootStep("compiling the world shader (the first start takes longest)", 0.04f);
+        shadersOk = renderer.initWorld();
+    }
+    if (!shadersOk) {
         // Don't crash with an error code: leave a note and go back to the LiveArea
         FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
         if (f) {
@@ -291,7 +301,6 @@ int main() {
         sceKernelExitProcess(0);
         return 0;
     }
-    screenReady = true;          // from here on the loading screen replaces vitaGL's splash
     bootStep("shaders ready", 0.05f);
     applyBudgets(false);
     meshes.ps1People = true;

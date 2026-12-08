@@ -5,7 +5,10 @@
 
 class Renderer {
 public:
-    bool init();                          // GPU, shaders, font texture
+    bool init() { return initGL() && initWorld(); }
+    bool initGL();                        // GPU, the small HUD shaders, font texture (enough for a loading screen)
+    bool initWorld();                     // the big world shader (the slow compile)
+    static void (*log)(const char* step); // where init reports each step (the boot log)
     void upload(const MeshLibrary& lib);  // every built mesh into GPU memory
     bool uploadMesh(const MeshLibrary& lib, int id);
     void retireMesh(int id);              // vitaGL frees it once the GPU is done with it

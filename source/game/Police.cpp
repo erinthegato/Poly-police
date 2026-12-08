@@ -1,5 +1,6 @@
 // Police work: traffic stops, questioning, dispatch checks, tickets, arrests,
 // pursuits, foot chases, backup, booking and dispatch callouts.
+#include "Build.h"
 #include "Game.h"
 #include <stdio.h>
 #include <string.h>
@@ -748,6 +749,7 @@ void Game::openPauseMenu() {
     addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
     addMenuItem("Drive R2/L2  Circle lights  L3 siren  L1 pull over  R1 CAD", ACT_NONE, false);
     addMenuItem("Triangle in/out  Cross talk  Select radio  Square cuff", ACT_NONE, false);
+    addMenuItem("Build: " PP_BUILD, ACT_NONE, false);
 }
 
 void Game::selectMenuAction(int action) {

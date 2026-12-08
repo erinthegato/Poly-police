@@ -14,7 +14,9 @@ vdpm taihen || true
 if [ ! -f "$VITASDK/arm-vita-eabi/lib/libvitaGL.a" ] || [ "$VITAGL_FROM_SOURCE" = "1" ]; then
   rm -rf /tmp/vitaGL
   git clone --depth 1 https://github.com/Rinnegatamante/vitaGL.git /tmp/vitaGL
-  make -C /tmp/vitaGL -j4 NO_DEBUG=1
+  # HAVE_SHADER_CACHE: compiled shaders are kept in ux0:data/shader_cache, so only the
+  # very first start compiles them on the Vita
+  make -C /tmp/vitaGL -j4 NO_DEBUG=1 HAVE_SHADER_CACHE=1
   make -C /tmp/vitaGL install
 fi
 python3 tools/make_vita_shaders.py

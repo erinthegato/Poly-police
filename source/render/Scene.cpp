@@ -1125,6 +1125,10 @@ void Scene::drawCad(const Game& g, float w, float h) {
         FIELD("MISTAKES", buf, bad > 0 ? red : white);
         snprintf(buf, sizeof(buf), "drawn %d  taser %d%s", g.shiftDrawn, g.shiftTased, g.shiftForceBad ? "  UNDER REVIEW" : "");
         FIELD("USE OF FORCE", buf, g.shiftForceBad ? red : white);
+        // Your IA file: reprimands on record (career) and where an open case stands
+        const char* ia = !g.iaPending ? "" : (g.iaRep == 1 || g.iaRep == 3 ? "  -  delegate on his way" : (g.iaRep == 2 ? "  -  delegate waiting" : "  -  IA WAITING"));
+        snprintf(buf, sizeof(buf), "%d reprimand%s on record%s", g.iaReprimands, g.iaReprimands == 1 ? "" : "s", ia);
+        FIELD("IA FILE", buf, g.iaPending ? red : (g.iaReprimands > 0 ? amber : white));
         snprintf(buf, sizeof(buf), "%+d", g.score - g.shiftStartScore);
         FIELD("POINTS", buf, green);
     } else if (g.cadTab == CAD_BODYCAM) {
@@ -1201,14 +1205,15 @@ void Scene::drawCad(const Game& g, float w, float h) {
         if (g.cadOpen && g.clipCount > 1) hint = "Up/Down  Older / newer clip";
     } else if (g.cadTab == CAD_CASES) {
         // The court docket: what you'll be asked about, straight from your arrest reports
-        if (g.courtCount == 0) {
+        if (g.courtCount == 0 && g.appealCount == 0) {
             text(cx, cy + 10, "No cases waiting for court", 0.65f, white);
             text(cx, cy + 44, "Book an arrest and it shows up here.", 0.48f, muted);
         } else {
             snprintf(buf, sizeof(buf), "%d case%s for Criminal Court", g.courtCount, g.courtCount == 1 ? "" : "s");
             text(cx, cy, buf, 0.6f, white);
             cy += 36;
-            for (int i = 0; i < g.courtCount && i < 5; ++i) {
+            int shown = g.appealCount > 0 ? 3 : 5;   // leave room for the appeals
+            for (int i = 0; i < g.courtCount && i < shown; ++i) {
                 const Game::CourtCase& c = g.court[i];
                 text(cx, cy, c.name, 0.5f, white);
                 const char* ev = !c.needsEvidence ? "no evidence seized" : (c.evidenceIn ? "evidence vouchered" : "EVIDENCE NOT VOUCHERED");
@@ -1217,6 +1222,29 @@ void Scene::drawCad(const Game& g, float w, float h) {
                 snprintf(buf, sizeof(buf), "ID %s.  PC: %s", c.idRan ? "run" : "not run", Game::pcText(c.pc));
                 text(cx + 12, cy, buf, 0.42f, muted);
                 cy += 28;
+            }
+            if (g.courtCount > shown) {
+                snprintf(buf, sizeof(buf), "+ %d more", g.courtCount - shown);
+                text(cx, cy, buf, 0.42f, muted);
+                cy += 24;
+            }
+            // Dismissed cases on appeal, and what each one is waiting for
+            if (g.appealCount > 0) {
+                cy += 6;
+                snprintf(buf, sizeof(buf), "APPEALS (%d)", g.appealCount);
+                text(cx, cy, buf, 0.5f, amber);
+                cy += 28;
+                for (int i = 0; i < g.appealCount; ++i) {
+                    const Game::Appeal& a = g.appeals[i];
+                    text(cx, cy, a.name, 0.5f, white);
+                    const char* st;
+                    uint32_t col;
+                    if (a.ready) { st = "READY - take the stand"; col = green; }
+                    else if (a.kind == Game::APPEAL_EVIDENCE) { st = "voucher the evidence"; col = amber; }
+                    else { st = "waiting for a witness"; col = muted; }
+                    text(cx + 250, cy, st, 0.42f, col);
+                    cy += 24;
+                }
             }
         }
     } else if (g.cadTab == CAD_PERSON) {

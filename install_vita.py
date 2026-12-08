@@ -373,17 +373,74 @@ def nice_date(iso):
         return iso or "?"
 
 
-def build_line(ftp, remote_file, newest, what):
-    """Says which build is on the console and which is newest; returns the console's build id."""
+def github_json(path):
+    try:
+        with http_get("https://api.github.com/repos/%s/%s" % (REPO, path)) as r:
+            return json.load(r)
+    except Exception:
+        return None
+
+
+def commit_at(iso):
+    """The commit the release build was made from: the newest one on main at that time."""
+    if not iso:
+        return ""
+    data = github_json("commits?sha=main&per_page=1&until=" + iso)
+    try:
+        return data[0]["sha"]
+    except (TypeError, KeyError, IndexError):
+        return ""
+
+
+def changelog(old_sha, new_sha, limit=10):
+    """First lines of the commit messages between two builds (newest first)."""
+    if not new_sha or not old_sha or new_sha.startswith(old_sha) or old_sha.startswith(new_sha):
+        return []
+    data = github_json("compare/%s...%s" % (old_sha, new_sha))
+    try:
+        commits = data["commits"]
+    except (TypeError, KeyError):
+        return []
+    lines = [c["commit"]["message"].splitlines()[0] for c in commits]
+    return list(reversed(lines))[:limit]
+
+
+def build_line(ftp, remote_file, newest, what, console_sha=""):
+    """Says which build is on the console and which is newest, and what changed in between.
+    Returns (the console's build date, the newest build's commit)."""
     text = read_remote_text(ftp, remote_file) or ""
     have = ""
     for line in text.splitlines():
         if line.startswith("build="):
             have = line[6:].strip()
-    say("  on your %s: %s" % (what, "build of " + nice_date(have) if have else "unknown (installed before this check)"))
+        if line.startswith("sha=") and not console_sha:
+            console_sha = line[4:].strip()
+    say("  on your %s: %s" % (what, "build of " + nice_date(have) if have else
+                                ("build " + console_sha[:7] if console_sha else "unknown (installed before this check)")))
+    new_sha = ""
     if newest:
-        say("  newest on GitHub: build of %s%s" % (nice_date(newest), "  -- you're up to date" if have == newest else ""))
-    return have
+        new_sha = commit_at(newest)
+        up_to_date = have == newest or (console_sha and new_sha and new_sha.startswith(console_sha))
+        say("  newest on GitHub: build of %s%s" % (nice_date(newest), "  -- you're up to date" if up_to_date else ""))
+        if not up_to_date:
+            changes = changelog(console_sha, new_sha)
+            if changes:
+                say("  what's new since your build:")
+                for c in changes:
+                    say("    - " + c)
+    return have, new_sha
+
+
+def console_build_from_log():
+    """The build the Vita last started (the game writes it on the first line of its boot log)."""
+    boot = LOGS / "boot_log.txt"
+    if boot.exists():
+        first = boot.read_text(encoding="utf-8", errors="replace").splitlines()[:1]
+        if first and "(build " in first[0]:
+            tag = first[0].split("(build ", 1)[1].split()[0].strip(")")
+            if tag and tag != "dev":
+                return tag
+    return ""
 
 
 def make_dirs(ftp, path, made):
@@ -544,9 +601,9 @@ def main(argv):
         say("            Get it once with the ShaRKF00D app, then start the game.")
     elif shaders:
         say("  shader compiler (libshacccg.suprx) found")
-    build_line(ftp, BUILD_FILE, newest, "Vita")
     # How did the game do last time? (before this update replaces anything)
     fetch_logs(ftp, vpk)
+    _, new_sha = build_line(ftp, BUILD_FILE, newest, "Vita", console_build_from_log())
 
     say("")
     if exists_dir(ftp, APP_DIR):
@@ -555,7 +612,7 @@ def main(argv):
         n = update_in_place(ftp, z, files, full)
         if newest:
             make_dirs(ftp, "/ux0:/data/PolyPolice", set())
-            write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
+            write_remote_text(ftp, BUILD_FILE, "build=%s\nsha=%s\n" % (newest, new_sha))
         say("")
         say("  Done! %s" % ("Start Poly Police from the LiveArea." if n else "You're up to date."))
     else:
@@ -563,7 +620,7 @@ def main(argv):
         first_install(ftp, vpk)
         if newest:
             make_dirs(ftp, "/ux0:/data/PolyPolice", set())
-            write_remote_text(ftp, BUILD_FILE, "build=%s\n" % newest)
+            write_remote_text(ftp, BUILD_FILE, "build=%s\nsha=%s\n" % (newest, new_sha))
     try:
         ftp.quit()
     except Exception:

@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+void (*Renderer::log)(const char*) = 0;
+static void initLog(const char* step) { if (Renderer::log) Renderer::log(step); }
+
 namespace {
 
 struct GpuMesh { GLuint vbo, ibo; GLsizei indexCount; };
@@ -53,6 +56,11 @@ GLuint compile(GLenum type, const char* path) {
     GLuint sh = glCreateShader(type == GL_VERTEX_SHADER ? GL_CG_VERTEX_SHADER_EXT : GL_CG_FRAGMENT_SHADER_EXT);
     GLint len = (GLint)strlen(src);
     glShaderSource(sh, 1, (const GLchar**)&src, &len);
+    {
+        char m[96];
+        snprintf(m, sizeof(m), "  compiling %s", path);
+        initLog(m);
+    }
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -72,6 +80,7 @@ GLuint link(const char* vs, const char* fs, bool world) {
     if (world) glBindAttribLocation(p, 1, "normal");
     glBindAttribLocation(p, 2, "texcoord");
     glBindAttribLocation(p, 3, "color");
+    initLog("  linking");
     glLinkProgram(p);
     return p;
 }
@@ -140,29 +149,15 @@ void drawCanvases(const Scene& s) {
 
 }   // namespace
 
-bool Renderer::init() {
+bool Renderer::initGL() {
     // 2x MSAA keeps the PS3 look without costing too much fill rate
+    initLog("vitaGL: starting");
     vglInitExtended(0, 960, 544, 16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_2X);
     glViewport(0, 0, 960, 544);
-
-    worldProg = link("app0:shaders/world_v.cg", "app0:shaders/world_f.cg", true);
+    initLog("vitaGL: started, compiling the HUD shaders");
     hudProg = link("app0:shaders/hud_v.cg", "app0:shaders/hud_f.cg", false);
-    if (!worldProg || !hudProg) return false;   // the reason is in ux0:data/PolyPolice/shader_log.txt
-    uMvp = glGetUniformLocation(worldProg, "mvp");
-    uModel = glGetUniformLocation(worldProg, "model");
-    uTint = glGetUniformLocation(worldProg, "tint");
-    uFlash = glGetUniformLocation(worldProg, "flash");
-    uDent = glGetUniformLocation(worldProg, "dent");
-    uDentBox = glGetUniformLocation(worldProg, "dentBox");
-    uSunDir = glGetUniformLocation(worldProg, "sunDir");
-    uSunColor = glGetUniformLocation(worldProg, "sunColor");
-    uSky = glGetUniformLocation(worldProg, "skyColor");
-    uHorizon = glGetUniformLocation(worldProg, "horizonColor");
-    uGround = glGetUniformLocation(worldProg, "groundColor");
-    uFogColor = glGetUniformLocation(worldProg, "fogColor");
-    uFogParams = glGetUniformLocation(worldProg, "fogParams");
-    uEye = glGetUniformLocation(worldProg, "eyePos");
-    uWeather = glGetUniformLocation(worldProg, "weather");
+    if (!hudProg) return false;   // the reason is in ux0:data/PolyPolice/shader_log.txt
+    initLog("HUD shaders ready");
     uHudMvp = glGetUniformLocation(hudProg, "mvp");
     uFontTex = glGetUniformLocation(hudProg, "fontTex");
 
@@ -189,7 +184,30 @@ bool Renderer::init() {
     }
     for (int a = 0; a < 4; ++a) glEnableVertexAttribArray(a);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    return worldProg != 0 && hudProg != 0;
+    return true;
+}
+
+bool Renderer::initWorld() {
+    initLog("compiling the world shader");
+    worldProg = link("app0:shaders/world_v.cg", "app0:shaders/world_f.cg", true);
+    if (!worldProg) return false;
+    initLog("world shader ready");
+    uMvp = glGetUniformLocation(worldProg, "mvp");
+    uModel = glGetUniformLocation(worldProg, "model");
+    uTint = glGetUniformLocation(worldProg, "tint");
+    uFlash = glGetUniformLocation(worldProg, "flash");
+    uDent = glGetUniformLocation(worldProg, "dent");
+    uDentBox = glGetUniformLocation(worldProg, "dentBox");
+    uSunDir = glGetUniformLocation(worldProg, "sunDir");
+    uSunColor = glGetUniformLocation(worldProg, "sunColor");
+    uSky = glGetUniformLocation(worldProg, "skyColor");
+    uHorizon = glGetUniformLocation(worldProg, "horizonColor");
+    uGround = glGetUniformLocation(worldProg, "groundColor");
+    uFogColor = glGetUniformLocation(worldProg, "fogColor");
+    uFogParams = glGetUniformLocation(worldProg, "fogParams");
+    uEye = glGetUniformLocation(worldProg, "eyePos");
+    uWeather = glGetUniformLocation(worldProg, "weather");
+    return true;
 }
 
 bool Renderer::uploadMesh(const MeshLibrary& lib, int i) {
@@ -228,6 +246,7 @@ void Renderer::draw(const Scene& s, bool cullFlip) {
     glClearColor(clampf(L.fogColor.x, 0, 1), clampf(L.fogColor.y, 0, 1), clampf(L.fogColor.z, 0, 1), 1.0f);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!worldProg) { drawCanvases(s); return; }   // loading screen while the world shader compiles
 
     glUseProgram(worldProg);
     glUniform3f(uSunDir, L.sunDir.x, L.sunDir.y, L.sunDir.z);
