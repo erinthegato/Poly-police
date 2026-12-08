@@ -2771,6 +2771,12 @@ static void testAccountability() {
         for (int i = 0; i < Game::MAX_VEHICLES; ++i)
             if (G->vehicles[i].active && i != G->playerCar && G->vehicles[i].driver >= 0 && !isPoliceModel(G->vehicles[i].model) &&
                 (G->vehicles[i].pos - G->playerPos()).len() < 60.0f) { v = i; break; }
+        if (v < 0)   // nobody close: bring a civilian car over
+            for (int i = 0; i < Game::MAX_VEHICLES; ++i)
+                if (G->vehicles[i].active && i != G->playerCar && G->vehicles[i].driver >= 0 && !isPoliceModel(G->vehicles[i].model)) {
+                    G->vehicles[i].pos = G->playerPos() + Vec2(12.0f, 0.0f); G->vehicles[i].vel = Vec2(0, 0); v = i; break; }
+        printf("  dashcam test car %d\n", v);
+        CHECK(v >= 0, "a car to chase");
         if (v >= 0) {
             G->startPursuit(v, -1);
             run(5.0f);
@@ -2779,6 +2785,11 @@ static void testAccountability() {
             bool cars = false;
             for (int f = 0; f < G->clips[0].frames; ++f) if (G->clips[0].f[f].cn > 0) cars = true;
             CHECK(cars, "the dashcam clip has the cars in it");
+            G->cadOpen = true; G->cadTab = CAD_BODYCAM;
+            run(1.0f);
+            printf("  replay clock %.2f (open %d)\n", G->clipPlay, (int)G->cadOpen);
+            CHECK(!G->cadOpen || (G->clipShown == 0 && G->clipPlay > 0.5f && G->clipPlay < 1.5f), "the replay starts when the clip comes up");
+            G->cadOpen = false;
             G->endPursuit(false);
         }
     }

@@ -217,6 +217,38 @@ def remote_size(ftp, path):
         return None
 
 
+def free_space(ftp, path):
+    """Free bytes on the Vita's memory card, or None if this FTP server can't say.
+    Asks with AVBL (an FTP extension for free space); servers without it just refuse."""
+    try:
+        reply = ftp.sendcmd("AVBL " + path)
+    except (ftplib.Error, OSError, EOFError):
+        return None
+    parts = reply.split()
+    if len(parts) >= 2 and parts[0] == "213" and parts[-1].isdigit():
+        return int(parts[-1])
+    return None
+
+
+def mb(n):
+    return "%.0f MB" % (n / 1048576.0) if n >= 1048576 else "%.1f MB" % (n / 1048576.0)
+
+
+def check_space(ftp, path, need):
+    """Stops before copying anything if the memory card is too full."""
+    need += 16 * 1048576   # leave some room for saves and VitaShell
+    free = free_space(ftp, path)
+    if free is None:
+        say("  (VitaShell didn't say how much space is free -- copying anyway)")
+        return
+    say("  free on ux0: %s, this needs about %s" % (mb(free), mb(need)))
+    if free < need:
+        fail("Your Vita's memory card is too full: %s free, about %s needed." % (mb(free), mb(need)), [
+            "Delete something you don't need (old .vpk files in ux0:data are a good start),",
+            "then run the installer again. Nothing was copied.",
+        ])
+
+
 def make_dirs(ftp, path, made):
     parts = path.strip("/").split("/")
     cur = ""
@@ -247,6 +279,10 @@ def upload(ftp, src_file, size, remote, label):
             return
         except (OSError, ftplib.Error) as e:
             say("")
+            code = str(e)[:3]
+            if code in ("452", "552"):   # the server's "no space left" replies
+                fail("The Vita ran out of space while copying %s." % label,
+                     ["Free some space on the memory card, then run the installer again."])
             if attempt == 2:
                 fail("Sending %s to the Vita failed (%s)." % (label, e),
                      ["Keep the Vita close to the router and awake, then run the installer again."])
@@ -272,6 +308,7 @@ def update_in_place(ftp, z, files, full=False):
         say("  your Vita already has this build -- nothing to copy")
         return 0
     say("  %d of %d files changed" % (len(todo), len(files)))
+    check_space(ftp, APP_DIR, sum(files[n][1] for n in todo))
     made = set()
     done = dict(old)
     # eboot.bin goes last: if anything fails part way, the old game still starts
@@ -290,6 +327,9 @@ def update_in_place(ftp, z, files, full=False):
 def first_install(ftp, vpk):
     """Not installed yet: drop the VPK in ux0:data for a one-time VitaShell install."""
     remote = DATA_DIR + "/" + ASSET
+    # The .vpk itself, plus room for VitaShell to unpack it when you install
+    unpacked = sum(size for crc, size in vpk_files(vpk)[1].values())
+    check_space(ftp, "/ux0:", vpk.stat().st_size + unpacked)
     make_dirs(ftp, DATA_DIR, set())
     with open(vpk, "rb") as f:
         upload(ftp, f, vpk.stat().st_size, remote, ASSET)
@@ -363,11 +403,26 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    code = 0
     try:
-        main(sys.argv[1:])
+        main([a for a in sys.argv[1:] if a != "--no-pause"])
     except KeyboardInterrupt:
         say("\n  Stopped.")
-        sys.exit(1)
+        code = 1
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else 1
+    except Exception:
+        # Anything unexpected: show it instead of closing the window
+        import traceback
+        say("")
+        say("  [FAIL] Something went wrong. Please send this to the developer:")
+        say("")
+        traceback.print_exc()
+        code = 1
     finally:
         if os.name == "nt" and "--no-pause" not in sys.argv:
-            input("Press Enter to close...")
+            try:
+                input("Press Enter to close...")
+            except EOFError:
+                pass
+    sys.exit(code)

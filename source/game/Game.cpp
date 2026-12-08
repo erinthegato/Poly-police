@@ -156,7 +156,7 @@ void Game::init(uint32_t seed) {
     for (int k = 0; k < 8; ++k) yardCar[k] = -1;
     lastInterior = -1; evidenceRemind = 0.0f;
     aiming = false; pistolDraw = 0.0f; coverTarget = -1; orderCooldown = 0.0f;
-    bodyHead = 0; bodyTimer = 0.0f; clipCount = 0; clipPick = 0; clipPending = -1;
+    bodyHead = 0; bodyTimer = 0.0f; clipCount = 0; clipPick = 0; clipPending = -1; clipPlay = 0.0f; clipShown = -1;
     iaPending = iaTold = false; iaPed = -1;
     medPed = medGuard = -1; medStage = 0; medTimer = 0.0f;
     yardTheftStage = 0; yardTheftTimer = 480.0f;
@@ -408,6 +408,13 @@ void Game::step(float dt) {
     if (menu.id != MENU_NONE) handleMenu();
     else if (pressed(&Input::select)) { cadOpen = false; openRadioMenu(); }
     updateCad();
+    {   // the CAM tab replay restarts at the event whenever a clip comes up
+        int shown = (cadOpen && cadTab == CAD_BODYCAM && clipCount > 0) ? clipPick : -1;
+        if (shown >= 0 && clips[clipPick].frames > 1 && clipPending < 0) {
+            if (shown != clipShown) { clipShown = shown; clipPlay = 0.0f; }
+            clipPlay += dt;
+        } else clipShown = -1;
+    }
 
     if (playerInCar()) updatePlayerInCar(dt);
     else updatePlayerOnFoot(dt);

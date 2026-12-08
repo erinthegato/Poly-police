@@ -215,27 +215,39 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
             add(MESH_RANK_MARK, PASS_OPAQUE, Mat4::translation(Vec3(sp.x, 0.16f + y, sp.z)) * Mat4::rotationY(atan2f(nx.z, nx.x)));
         }
     }
-    // Floodlights at night: warm pools of light on the impound yard and the precinct lot
+    // Floodlights at night: a beam from each pole head down to a warm pool on the yard and the precinct lot
     if (light.night > 0.3f) {
         float k = clampf((light.night - 0.3f) / 0.4f, 0.0f, 1.0f);
-        Vec2 pools[4];
+        Vec3 heads[4], aims[4];
         int np = 0;
         if (g.world.yard.valid) {
             const World::Yard& Y = g.world.yard;
-            pools[np++] = Vec2(Y.x0 + 6.0f, (Y.z0 + Y.z1) * 0.5f);
-            pools[np++] = Vec2(Y.x1 - 6.0f, (Y.z0 + Y.z1) * 0.5f);
+            float zm = (Y.z0 + Y.z1) * 0.5f;
+            heads[np] = Vec3(Y.x0 + 0.5f, 7.25f, zm); aims[np++] = Vec3(Y.x0 + 8.0f, 0.2f, zm);
+            heads[np] = Vec3(Y.x1 - 0.5f, 7.25f, zm); aims[np++] = Vec3(Y.x1 - 8.0f, 0.2f, zm);
         }
         if (g.world.lot.valid) {
             const World::Lot& L = g.world.lot;
-            pools[np++] = Vec2(L.x0 + 5.0f, L.z1 - 5.0f);
-            pools[np++] = Vec2(L.x1 - 5.0f, L.z1 - 5.0f);
+            heads[np] = Vec3(L.x0 + 0.5f, 6.25f, L.z1 - 0.85f); aims[np++] = Vec3(L.x0 + 6.5f, 0.18f, L.z1 - 7.0f);
+            heads[np] = Vec3(L.x1 - 0.5f, 6.25f, L.z1 - 0.85f); aims[np++] = Vec3(L.x1 - 6.5f, 0.18f, L.z1 - 7.0f);
         }
         for (int i = 0; i < np; ++i) {
-            if ((pools[i] - Vec2(eye.x, eye.z)).len() > 220.0f) continue;
-            DrawItem* pl = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(Vec3(pools[i].x, 0.2f, pools[i].z)) * Mat4::scale(Vec3(11.0f, 0.05f, 11.0f)));
-            if (pl) { pl->tint[0] = 1.0f; pl->tint[1] = 0.82f; pl->tint[2] = 0.55f; pl->tint[3] = 0.16f * k; }
-            DrawItem* cone = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(Vec3(pools[i].x, 3.6f, pools[i].z)) * Mat4::scale(Vec3(4.0f, 3.6f, 4.0f)));
-            if (cone) { cone->tint[0] = 1.0f; cone->tint[1] = 0.85f; cone->tint[2] = 0.6f; cone->tint[3] = 0.04f * k; }
+            if ((aims[i] - eye).len() > 220.0f) continue;
+            Vec3 dir = aims[i] - heads[i];
+            float Ln = dir.len();
+            Vec3 yAxis = dir * (-1.0f / Ln);
+            Vec3 xAxis = yAxis.cross(Vec3(0, 1, 0)).normalized();
+            Vec3 zAxis = xAxis.cross(yAxis).normalized();
+            float r = 6.5f;
+            Mat4 cone;
+            float X[3] = {xAxis.x, xAxis.y, xAxis.z}, Yv[3] = {yAxis.x, yAxis.y, yAxis.z}, Z[3] = {zAxis.x, zAxis.y, zAxis.z}, T[3] = {heads[i].x, heads[i].y, heads[i].z};
+            for (int j = 0; j < 3; ++j) { cone.at(j, 0) = X[j] * r; cone.at(j, 1) = Yv[j] * Ln; cone.at(j, 2) = Z[j] * r; cone.at(j, 3) = T[j]; }
+            DrawItem* c = add(MESH_SPOT_CONE, PASS_BLEND, cone);
+            if (c) { c->tint[0] = 1.0f; c->tint[1] = 0.86f; c->tint[2] = 0.62f; c->tint[3] = 0.11f * k; }
+            DrawItem* pl = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i]) * Mat4::scale(Vec3(9.5f, 0.05f, 9.5f)));
+            if (pl) { pl->tint[0] = 1.0f; pl->tint[1] = 0.82f; pl->tint[2] = 0.55f; pl->tint[3] = 0.2f * k; }
+            DrawItem* hot = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i] + Vec3(0, 0.01f, 0)) * Mat4::scale(Vec3(4.5f, 0.05f, 4.5f)));
+            if (hot) { hot->tint[0] = 1.0f; hot->tint[1] = 0.88f; hot->tint[2] = 0.66f; hot->tint[3] = 0.14f * k; }
         }
     }
     addVehicles(g);
@@ -1124,7 +1136,10 @@ void Scene::drawCad(const Game& g, float w, float h) {
             text(cx + 260, cy, c->caption, 0.44f, c->unjustified ? red : amber);
             float mx = cx, my = cy + 30, mw = w - 2 * pad, mh = h - (my - y) - 70;
             rect(mx, my, mw, mh, RGBA(12, 16, 22));
-            int fi = (int)fmodf(g.clock * 4.0f, (float)(c->frames + 8));   // a short hold at the end
+            // First pass: from a second before the event to the end; after that the whole clip loops
+            int start = c->eventFrame > 4 ? c->eventFrame - 4 : 0;
+            float t = g.clipPlay * 4.0f, first = (float)(c->frames - start + 8);
+            int fi = t < first ? start + (int)t : (int)fmodf(t - first, (float)(c->frames + 8));   // a short hold at the end
             if (fi >= c->frames) fi = c->frames - 1;
             const Game::BodyFrame& f = c->f[fi];
             const Game::BodyFrame& ev = c->f[c->eventFrame];

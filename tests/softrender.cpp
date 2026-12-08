@@ -886,6 +886,13 @@ int main(int argc, char** argv) {
         }
         look(Vec3(row.x - 9.0f, 2.0f, row.z - 8.0f), Vec3(row.x + 1.0f, 1.2f, row.z));
         shot(dir, "67_tow_truck");
+        if (t >= 0) {   // the cab from the front quarter: the darker glass, the driver behind it
+            Vehicle& tr = game.vehicles[t];
+            Vec2 fw = tr.forward(), sd(-fw.z, fw.x);
+            Vec2 e = tr.pos + fw * 8.5f - sd * 4.5f, at = tr.pos + fw * 2.4f;
+            look(Vec3(e.x, 1.6f, e.z), Vec3(at.x, 1.7f, at.z));
+            shot(dir, "81_tow_cab");
+        }
         if (t >= 0) game.vehicles[t].active = false;
         if (wk >= 0) game.vehicles[wk].active = false;
         // Sidearm up, covering a man on the sidewalk
@@ -1078,10 +1085,7 @@ int main(int argc, char** argv) {
             game.cadTab = CAD_BODYCAM;
             game.update(none, 1.0f / 60.0f);
             game.camPos = e; game.camTarget = tt; game.camRoll = 0;
-            {   // stop the replay on a frame with the suspect's car in it
-                float loop = (game.clips[0].frames + 8) / 4.0f;
-                game.clock = floorf(game.clock / loop) * loop + (game.clips[0].eventFrame + 10) / 4.0f + 0.01f;
-            }
+            game.clipPlay = 3.5f;   // the replay starts a second before the event: 2.5 s after it
             shot(dir, "80_cad_dashcam");
         }
     }

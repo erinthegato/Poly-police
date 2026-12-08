@@ -25,6 +25,20 @@ def check(ok, what):
         fails += 1
 
 
+FREE = [None]   # bytes the fake Vita reports as free (None = no AVBL, like a server without it)
+
+
+class VitaHandler(FTPHandler):
+    proto_cmds = dict(FTPHandler.proto_cmds)
+    proto_cmds["AVBL"] = dict(perm=None, auth=True, arg=None, help="Syntax: AVBL [<sp> path] (free space).")
+
+    def ftp_AVBL(self, line):
+        if FREE[0] is None:
+            self.respond("502 Command not implemented.")
+        else:
+            self.respond("213 %d" % FREE[0])
+
+
 def make_vpk(path, files):
     with zipfile.ZipFile(path, "w") as z:
         for name, data in files.items():
@@ -51,7 +65,7 @@ def main():
 
     auth = DummyAuthorizer()
     auth.add_anonymous(str(root), perm="elradfmwMT")
-    handler = FTPHandler
+    handler = VitaHandler
     handler.authorizer = auth
     server = FTPServer(("127.0.0.1", 0), handler)
     port = server.socket.getsockname()[1]
@@ -89,6 +103,20 @@ def main():
     (app / "voices.bin").unlink()
     log = run(vpk, port)
     check((app / "voices.bin").exists(), "a missing file is sent again")
+
+    print("free space")
+    FREE[0] = 5 * 1048576            # 5 MB free: not enough for the update
+    files["voices.bin"] = b"W" * 20000
+    make_vpk(vpk, files)
+    try:
+        run(vpk, port)
+        check(False, "a full memory card stops the update")
+    except SystemExit:
+        check((app / "voices.bin").read_bytes() != files["voices.bin"], "a full memory card stops the update before copying")
+    FREE[0] = 4000 * 1048576
+    log = run(vpk, port)
+    check("free on ux0" in log and (app / "voices.bin").read_bytes() == files["voices.bin"], "with room it copies, and says how much is free")
+    FREE[0] = None
 
     print("bad VPK")
     (tmp / "bad.vpk").write_bytes(b"not a zip")

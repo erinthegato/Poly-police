@@ -79,7 +79,10 @@ newest `polypolice.vpk` from the release page and sends it over Wi-Fi:
 - after that: only the changed files are copied straight into `ux0:app/PPOL00027`, so updating
   is just double-clicking again (close the game on the Vita first).
 
-It only needs Python 3. Options: `--full` sends every file, `--vpk file.vpk` uses a VPK you
+It only needs Python 3 (from python.org, with "Add Python to PATH" ticked). Keep
+`INSTALL_VITA.bat` and `install_vita.py` in the same folder. The window stays open at the end
+so you can read what happened. Before copying it checks the memory card has room, if VitaShell
+can tell it. Options: `--full` sends every file, `--vpk file.vpk` uses a VPK you
 already have, `--ip 192.168.1.23` skips the saved IP.
 
 **Install by hand:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
@@ -191,7 +194,8 @@ More of the station house:
   a clip. The CAD's **CAM** tab replays it as an overhead view (you, the subject, other officers and
   bystanders, the taser wires) with a timeline; D-pad up/down picks older clips.
 - **Dashcam**: the cruiser's camera saves a clip when a vehicle pursuit starts or you crash hard.
-  The CAD's *CAM* tab plays it back from above: cars as boxes with a nose, the suspect's car in red.
+  The CAD's *CAM* tab plays it back from above, starting a second before the event: cars as boxes
+  with a nose, the suspect's car in red.
 - **Hospital escapes**: leave a prisoner at the ER and drive far off, and he may slip out the door
   (rolled once per stay). That's a felony warrant and a foot pursuit.
 - **Internal Affairs**: after an unjustified use of force, IA waits for you in the precinct's

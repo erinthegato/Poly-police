@@ -559,6 +559,8 @@ public:
     float bodyTimer;
     struct BodyClip { BodyFrame f[CLIP_FRAMES]; int frames, eventFrame, subject; char caption[64]; int minutes; bool taser, unjustified, dash, reviewed; };
     BodyClip clips[BODY_CLIPS];
+    float clipPlay;      // seconds since this clip came up on the CAM tab (replay starts at the event)
+    int clipShown;       // clip + tab the replay was started for (-1: none)
     int clipCount, clipPick, clipPending;   // clipPending: frames still to record after the event (-1 none)
     void updateBodycam(float dt);
     void bodycamEvent(int subject, bool taser, bool unjustified, const char* caption);

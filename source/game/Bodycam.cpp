@@ -96,7 +96,7 @@ void Game::bodycamEvent(int subject, bool taser, bool unjustified, const char* c
     c.minutes = gameMinutes() % 1440;
     snprintf(c.caption, sizeof(c.caption), "%s", caption);
     if (clipCount < BODY_CLIPS) clipCount++;
-    clipPick = 0;
+    clipPick = 0; clipShown = -1;
     clipPending = 16;   // 4 more seconds
 }
 
