@@ -90,6 +90,12 @@ missing). If the shaders can't be compiled, the game goes back to the LiveArea a
 `ux0:data/PolyPolice/error.txt` and `shader_log.txt` explaining why. Each installer run is
 logged in `install_vita_log.txt` next to the installer.
 
+**Crash dumps:** if the Vita shows an error code, copy the newest
+`ux0:data/psp2core-*.psp2dmp` to the PC and run
+`python3 tools/read_vita_crash.py psp2core-....psp2dmp polypolice.vpk` (the .vpk of the same
+build). It shows why the game stopped, the call chain, and the system function it died in
+(`pip install capstone` for the instructions; `--db path/to/vita-headers/db/360` for every name).
+
 **Install by hand:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
 when the game starts, which needs `ur0:data/libshacccg.suprx`. Most vitaGL games need it too;
 if you don't have it, extract it once with ShaRKF00D.
@@ -364,6 +370,7 @@ speak their lines. All 74 lines are recorded and ship in `pkgfiles/USRDIR/voices
 make -f tests/Makefile.pc test      # plays through stops, arrests, pursuits, callouts, CAD
 make -f tests/Makefile.pc preview   # CPU-rendered screenshots into ./preview/
 python3 tests/test_install_vita.py  # the Vita installer against a fake VitaShell FTP (needs pyftpdlib)
+python3 tools/check_vita_shaders.py # Vita shaders: up to date, created as Cg, varyings line up, Cg syntax (with cgc)
 ```
 
 ## Project layout

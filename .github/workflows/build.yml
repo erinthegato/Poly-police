@@ -47,6 +47,8 @@ jobs:
           for f in shaders/*.vcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -v "$f" "shaders/compiled/$(basename "${f%.vcg}").vpo"; done
           for f in shaders/*.fcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -f "$f" "shaders/compiled/$(basename "${f%.fcg}").fpo"; done
           ls -l shaders/compiled
+      - name: Check the Vita shaders (Cg syntax, varyings, created as Cg in the renderer)
+        run: python3 tools/check_vita_shaders.py
       - uses: actions/upload-artifact@v4
         with:
           name: compiled-shaders

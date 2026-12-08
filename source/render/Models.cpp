@@ -134,15 +134,19 @@ static float halfWidthAt(const Station* st, int n, float z) {
 
 // Black arch band around each wheel opening.
 static void wheelArch(MeshBuilder& b, float hw, float z, float r) {
-    const int SEG = 10;
+    const int SEG = 12;
     float r0 = r + 0.025f, r1 = r + 0.085f, cy = r - 0.02f;
     b.color(12, 12, 14);
     for (int s = -1; s <= 1; s += 2) {
         float x = s * (hw + 0.004f);
         for (int i = 0; i < SEG; ++i) {
+            // A squared-off arch (superellipse): straight sides and a flat top, like the boxy bodies
             float a0 = PI * i / SEG, a1 = PI * (i + 1) / SEG;
-            Vec3 p0(x, cy + sinf(a0) * r0, z - cosf(a0) * r0), p1(x, cy + sinf(a1) * r0, z - cosf(a1) * r0);
-            Vec3 q0(x, cy + sinf(a0) * r1, z - cosf(a0) * r1), q1(x, cy + sinf(a1) * r1, z - cosf(a1) * r1);
+            float c0 = cosf(a0), c1 = cosf(a1), s0 = sqrtf(maxf(sinf(a0), 0.0f)), s1 = sqrtf(maxf(sinf(a1), 0.0f));
+            c0 = c0 < 0.0f ? -sqrtf(-c0) : sqrtf(c0);
+            c1 = c1 < 0.0f ? -sqrtf(-c1) : sqrtf(c1);
+            Vec3 p0(x, cy + s0 * r0, z - c0 * r0), p1(x, cy + s1 * r0, z - c1 * r0);
+            Vec3 q0(x, cy + s0 * r1, z - c0 * r1), q1(x, cy + s1 * r1, z - c1 * r1);
             if (s > 0) b.quad(p0, p1, q1, q0); else b.quad(q0, q1, p1, p0);
         }
     }
@@ -930,10 +934,12 @@ void buildCarModel(MeshData* m, int model) {
     }
     if (police) policeKit(b, st, n);
     else if (model == MODEL_TAXI) {
+        // Boxy roof sign: a flat-sided lit box on a black base, a slightly narrower top edge
         b.color(255, 236, 170, MAT_GLOW);
-        b.roundedBox(Vec3(-0.36f, 1.50f, 0.02f), Vec3(0.36f, 1.72f, 0.28f), 0.5f, 8);
+        b.box(Vec3(-0.38f, 1.50f, 0.03f), Vec3(0.38f, 1.70f, 0.27f));
+        b.box(Vec3(-0.34f, 1.70f, 0.05f), Vec3(0.34f, 1.73f, 0.25f));
         b.color(20, 20, 22);
-        b.roundedBox(Vec3(-0.40f, 1.46f, 0.0f), Vec3(0.40f, 1.51f, 0.30f), 0.6f, 8);
+        b.box(Vec3(-0.41f, 1.46f, 0.0f), Vec3(0.41f, 1.51f, 0.30f));
         for (int i = 0; i < 14; ++i) {
             float z = -1.6f + i * 0.25f;
             uint8_t c = i % 2 ? 20 : 235;
