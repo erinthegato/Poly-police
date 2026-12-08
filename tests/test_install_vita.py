@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Tests the Vita installer against a local FTP server laid out like VitaShell's.
+Needs pyftpdlib (pip install pyftpdlib). Run: python3 tests/test_install_vita.py"""
+import io
+import sys
+import tempfile
+import threading
+import zipfile
+from pathlib import Path
+
+from pyftpdlib.authorizers import DummyAuthorizer
+from pyftpdlib.handlers import FTPHandler
+from pyftpdlib.servers import FTPServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import install_vita as iv  # noqa: E402
+
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print(("  ok    " if ok else "  FAIL  ") + what)
+    if not ok:
+        fails += 1
+
+
+def make_vpk(path, files):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+
+
+def run(vpk, port):
+    out = io.StringIO()
+    old = sys.stdout
+    sys.stdout = out
+    try:
+        iv.main(["--vpk", str(vpk), "--ip", "127.0.0.1", "--port", str(port)])
+    finally:
+        sys.stdout = old
+    return out.getvalue()
+
+
+def main():
+    tmp = Path(tempfile.mkdtemp())
+    root = tmp / "vita"
+    (root / "ux0:" / "data").mkdir(parents=True)
+    iv.CONFIG = tmp / "cfg.txt"
+    iv.MANIFEST = tmp / "manifest.json"
+
+    auth = DummyAuthorizer()
+    auth.add_anonymous(str(root), perm="elradfmwMT")
+    handler = FTPHandler
+    handler.authorizer = auth
+    server = FTPServer(("127.0.0.1", 0), handler)
+    port = server.socket.getsockname()[1]
+    threading.Thread(target=server.serve_forever, kwargs={"timeout": 0.2}, daemon=True).start()
+
+    files = {"eboot.bin": b"E" * 5000, "sce_sys/param.sfo": b"SFO",
+             "sce_sys/livearea/contents/template.xml": b"<x/>", "voices.bin": b"V" * 20000}
+    vpk = tmp / "polypolice.vpk"
+    make_vpk(vpk, files)
+
+    print("first install (game not on the Vita yet)")
+    log = run(vpk, port)
+    check((root / "ux0:/data/polypolice.vpk").exists(), "the VPK lands in ux0:data")
+    check("One-time step" in log, "it explains the one-time VitaShell install")
+
+    print("update in place")
+    (root / "ux0:/app/PPOL00027").mkdir(parents=True)
+    log = run(vpk, port)
+    app = root / "ux0:/app/PPOL00027"
+    check(all((app / n).read_bytes() == d for n, d in files.items()), "every file copied into ux0:app/PPOL00027")
+    check("4 of 4 files changed" in log, "all 4 files were new")
+
+    print("nothing changed")
+    log = run(vpk, port)
+    check("already has this build" in log, "a second run copies nothing")
+
+    print("one file changed")
+    files["eboot.bin"] = b"F" * 5000          # same size, different content
+    make_vpk(vpk, files)
+    log = run(vpk, port)
+    check("1 of 4 files changed" in log and (app / "eboot.bin").read_bytes() == files["eboot.bin"],
+          "only the changed eboot.bin is sent")
+
+    print("file removed on the Vita")
+    (app / "voices.bin").unlink()
+    log = run(vpk, port)
+    check((app / "voices.bin").exists(), "a missing file is sent again")
+
+    print("bad VPK")
+    (tmp / "bad.vpk").write_bytes(b"not a zip")
+    try:
+        run(tmp / "bad.vpk", port)
+        check(False, "a damaged VPK stops the install")
+    except SystemExit:
+        check(True, "a damaged VPK stops the install")
+
+    print("Vita not reachable")
+    try:
+        iv.main(["--vpk", str(vpk), "--ip", "127.0.0.1", "--port", "1"])
+        check(False, "no Vita: clear error")
+    except SystemExit:
+        check(True, "no Vita: clear error")
+
+    server.close_all()
+    print("%d failures" % fails)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

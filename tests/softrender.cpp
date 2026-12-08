@@ -1015,6 +1015,25 @@ int main(int argc, char** argv) {
         look(Vec3(e.x, 1.7f, e.z), Vec3(t.x, 1.0f, t.z));
         shot(dir, "76_er_night");
     }
+    // Floodlights after dark: the impound yard and the precinct lot
+    if (w.yard.valid) {
+        const World::Yard& Y = w.yard;
+        Ped& me = game.peds[game.playerPed];
+        me.pos = Vec2((Y.gate0 + Y.gate1) * 0.5f, Y.z0 - 6.0f);
+        Input none;
+        for (int f = 0; f < 30; ++f) game.update(none, 1.0f / 60.0f);
+        look(Vec3(Y.x0 - 3.0f, 2.2f, Y.z0 - 10.0f), Vec3((Y.x0 + Y.x1) * 0.5f, 1.0f, (Y.z0 + Y.z1) * 0.5f));
+        shot(dir, "78_yard_night");
+    }
+    {
+        const World::Lot& L = w.lot;
+        Ped& me = game.peds[game.playerPed];
+        me.pos = Vec2((L.x0 + L.x1) * 0.5f, L.z0 - 5.0f);
+        Input none;
+        for (int f = 0; f < 30; ++f) game.update(none, 1.0f / 60.0f);
+        look(Vec3(L.gate1 + 2.0f, 2.2f, L.z0 - 6.0f), Vec3((L.x0 + L.x1) * 0.5f - 2.0f, 1.0f, L.z1 - 6.0f));
+        shot(dir, "79_lot_night");
+    }
     // The CAD's bodycam replay: a clip of the officer drawing on someone, seen on the laptop
     {
         Ped& me = game.peds[game.playerPed];
@@ -1045,6 +1064,26 @@ int main(int argc, char** argv) {
         Vec3 e = body.transformPoint(mid + n * 0.42f), tt = body.transformPoint(mid);
         game.camPos = e; game.camTarget = tt; game.camRoll = 0;
         shot(dir, "77_cad_bodycam");
+        // The dashcam: a car pulling away in front of the cruiser
+        Vehicle* other = 0;
+        for (int i = 0; i < Game::MAX_VEHICLES; ++i)
+            if (game.vehicles[i].active && i != game.playerCar && game.vehicles[i].driver >= 0 && !isPoliceModel(game.vehicles[i].model)) { other = &game.vehicles[i]; break; }
+        if (other) {
+            int ov = (int)(other - game.vehicles);
+            other->reset(other->model, car.pos + Vec2(9.0f, 0.0f), car.heading);
+            game.vehicles[ov].vel = Vec2(6.0f, 0.0f);
+            for (int f = 0; f < 60 * 3; ++f) { game.update(none, 1.0f / 60.0f); car.vel = Vec2(0, 0); }
+            game.dashcamEvent(ov, "Pursuit: sedan, plate HC 4471");
+            for (int f = 0; f < 60 * 5; ++f) { game.update(none, 1.0f / 60.0f); car.vel = Vec2(0, 0); }
+            game.cadTab = CAD_BODYCAM;
+            game.update(none, 1.0f / 60.0f);
+            game.camPos = e; game.camTarget = tt; game.camRoll = 0;
+            {   // stop the replay on a frame with the suspect's car in it
+                float loop = (game.clips[0].frames + 8) / 4.0f;
+                game.clock = floorf(game.clock / loop) * loop + (game.clips[0].eventFrame + 10) / 4.0f + 0.01f;
+            }
+            shot(dir, "80_cad_dashcam");
+        }
     }
     return 0;
 }

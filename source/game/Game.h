@@ -188,7 +188,7 @@ struct AiDriver {
 enum SgtOrder { ORD_NONE = 0, ORD_BACKUP, ORD_CALL, ORD_PERIMETER };
 
 // ---------------------------------------------------------------- UI
-enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT, MENU_IA };
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT, MENU_IA, MENU_DESK };
 
 enum MenuAction {
     ACT_NONE = 0,
@@ -200,7 +200,7 @@ enum MenuAction {
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
     ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2,
-    ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP
+    ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP, ACT_DESK_CASE, ACT_DESK_FOOTAGE, ACT_DESK_UNIT
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -551,16 +551,30 @@ public:
     int lastCovered;   // who the drawn weapon was last pointed at (counted once per draw)
     // ---- Bodycam: four frames a second of where everyone was around you; a use of force saves a
     // clip (10 s before, 4 s after) that the CAD's BODYCAM tab replays as an overhead view
-    struct BodyFrame { Vec2 me; float yaw; Vec2 p[6]; int id[6]; uint8_t kind[6]; uint8_t n; };
+    struct BodyFrame { Vec2 me; float yaw; Vec2 p[6]; int id[6]; uint8_t kind[6]; uint8_t n;
+                       Vec2 c[6]; float ch[6]; int cid[6]; uint8_t cn; };   // and the nearest cars (dashcam)
     static const int BODY_FRAMES = 64, BODY_CLIPS = 3, CLIP_FRAMES = 56;
     BodyFrame bodyRing[BODY_FRAMES];
     int bodyHead;
     float bodyTimer;
-    struct BodyClip { BodyFrame f[CLIP_FRAMES]; int frames, eventFrame, subject; char caption[64]; int minutes; bool taser, unjustified; };
+    struct BodyClip { BodyFrame f[CLIP_FRAMES]; int frames, eventFrame, subject; char caption[64]; int minutes; bool taser, unjustified, dash, reviewed; };
     BodyClip clips[BODY_CLIPS];
     int clipCount, clipPick, clipPending;   // clipPending: frames still to record after the event (-1 none)
     void updateBodycam(float dt);
     void bodycamEvent(int subject, bool taser, bool unjustified, const char* caption);
+    void dashcamEvent(int vehicle, const char* caption);   // the cruiser's camera: pursuits and crashes
+    float lastDashCrash;
+    // ---- Citizens at the precinct desk: a complaint or a thank-you after the way you handled them
+    int complaintsDue, thanksDue, citizenPed, citizenKind;
+    int seenWarnings, seenCitations, seenMistakes;
+    void manageCitizens(float dt);
+    // ---- The Lieutenant's desk (rank 3+): hand cases to detectives, review footage, add a unit
+    int extraUnits;
+    float deskCaseTimer;
+    void openLtDesk();
+    void ltDeskAction(int action);
+    // ---- A prisoner left at the ER may try to slip out
+    bool medEscapeRolled;
     // ---- Internal Affairs: an unjustified use of force means a sit-down at the precinct
     bool iaPending, iaTold;
     int iaPed;

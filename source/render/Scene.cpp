@@ -215,6 +215,29 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
             add(MESH_RANK_MARK, PASS_OPAQUE, Mat4::translation(Vec3(sp.x, 0.16f + y, sp.z)) * Mat4::rotationY(atan2f(nx.z, nx.x)));
         }
     }
+    // Floodlights at night: warm pools of light on the impound yard and the precinct lot
+    if (light.night > 0.3f) {
+        float k = clampf((light.night - 0.3f) / 0.4f, 0.0f, 1.0f);
+        Vec2 pools[4];
+        int np = 0;
+        if (g.world.yard.valid) {
+            const World::Yard& Y = g.world.yard;
+            pools[np++] = Vec2(Y.x0 + 6.0f, (Y.z0 + Y.z1) * 0.5f);
+            pools[np++] = Vec2(Y.x1 - 6.0f, (Y.z0 + Y.z1) * 0.5f);
+        }
+        if (g.world.lot.valid) {
+            const World::Lot& L = g.world.lot;
+            pools[np++] = Vec2(L.x0 + 5.0f, L.z1 - 5.0f);
+            pools[np++] = Vec2(L.x1 - 5.0f, L.z1 - 5.0f);
+        }
+        for (int i = 0; i < np; ++i) {
+            if ((pools[i] - Vec2(eye.x, eye.z)).len() > 220.0f) continue;
+            DrawItem* pl = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(Vec3(pools[i].x, 0.2f, pools[i].z)) * Mat4::scale(Vec3(11.0f, 0.05f, 11.0f)));
+            if (pl) { pl->tint[0] = 1.0f; pl->tint[1] = 0.82f; pl->tint[2] = 0.55f; pl->tint[3] = 0.16f * k; }
+            DrawItem* cone = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(Vec3(pools[i].x, 3.6f, pools[i].z)) * Mat4::scale(Vec3(4.0f, 3.6f, 4.0f)));
+            if (cone) { cone->tint[0] = 1.0f; cone->tint[1] = 0.85f; cone->tint[2] = 0.6f; cone->tint[3] = 0.04f * k; }
+        }
+    }
     addVehicles(g);
     addPeds(g);
     addSupportUnits(g);
@@ -1096,7 +1119,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
             text(cx, cy + 10, c ? "Clip still recording..." : "No bodycam clips this tour", 0.65f, white);
             text(cx, cy + 44, "Drawing a weapon or firing the taser saves a clip.", 0.48f, muted);
         } else {
-            snprintf(buf, sizeof(buf), "CLIP %d/%d  %02d:%02d", g.clipPick + 1, g.clipCount, c->minutes / 60, c->minutes % 60);
+            snprintf(buf, sizeof(buf), "%s %d/%d  %02d:%02d", c->dash ? "DASHCAM" : "BODYCAM", g.clipPick + 1, g.clipCount, c->minutes / 60, c->minutes % 60);
             text(cx, cy, buf, 0.5f, white);
             text(cx + 260, cy, c->caption, 0.44f, c->unjustified ? red : amber);
             float mx = cx, my = cy + 30, mw = w - 2 * pad, mh = h - (my - y) - 70;
@@ -1106,7 +1129,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
             const Game::BodyFrame& f = c->f[fi];
             const Game::BodyFrame& ev = c->f[c->eventFrame];
             Vec2 center = ev.me;
-            float sc = mh / 36.0f;   // ~36 m across
+            float sc = mh / (c->dash ? 60.0f : 30.0f);   // ~30 m across on foot, 60 m for the dashcam
             setClip(mx, my, mw, mh);
             for (int gl = -3; gl <= 3; ++gl) {   // a faint 6 m grid
                 rect(mx + mw * 0.5f + gl * 6.0f * sc, my, 1, mh, RGBA(26, 32, 42));
@@ -1114,25 +1137,36 @@ void Scene::drawCad(const Game& g, float w, float h) {
             }
 #define BX(P) (mx + mw * 0.5f + ((P).x - center.x) * sc)
 #define BY(P) (my + mh * 0.5f + ((P).z - center.z) * sc)
+            // Cars: grey boxes with a nose line (the dashcam's subject car in red)
+            for (int k = 0; k < f.cn; ++k) {
+                bool subj = c->dash && f.cid[k] == c->subject;
+                uint32_t col = subj ? RGBA(240, 70, 60) : RGBA(95, 100, 112);
+                rect(BX(f.c[k]) - 8, BY(f.c[k]) - 8, 16, 16, col);
+                Vec2 nose = f.c[k] + headingDir(f.ch[k]) * 3.0f;
+                rect(BX(nose) - 3, BY(nose) - 3, 6, 6, col);
+                if (subj) text(BX(f.c[k]) + 11, BY(f.c[k]) - 9, "SUSPECT", 0.4f, RGBA(255, 120, 110));
+            }
             for (int k = 0; k < f.n; ++k) {
-                bool subj = f.id[k] == c->subject;
+                bool subj = !c->dash && f.id[k] == c->subject;
                 uint32_t col = subj ? RGBA(240, 70, 60) : (f.kind[k] == 3 ? RGBA(80, 140, 240) : RGBA(150, 155, 165));
-                float r = subj ? 6.0f : 4.0f;
+                float r = subj ? 9.0f : 6.0f;
                 rect(BX(f.p[k]) - r, BY(f.p[k]) - r, r * 2, r * 2, col);
+                if (subj) text(BX(f.p[k]) + r + 3, BY(f.p[k]) - 9, "SUBJECT", 0.4f, RGBA(255, 120, 110));
                 if (subj && c->taser && fi >= c->eventFrame && fi < c->eventFrame + 6) {   // the probes
                     Vec2 a = f.me, b2 = f.p[k];
-                    for (int s2 = 0; s2 <= 10; ++s2) {
-                        Vec2 q = a + (b2 - a) * (s2 / 10.0f);
-                        rect(BX(q) - 1, BY(q) - 1, 2, 2, RGBA(250, 220, 80));
+                    for (int s2 = 0; s2 <= 14; ++s2) {
+                        Vec2 q = a + (b2 - a) * (s2 / 14.0f);
+                        rect(BX(q) - 2, BY(q) - 2, 4, 4, RGBA(250, 220, 80));
                     }
                 }
             }
             // The officer: a blue square with a line showing where they faced
-            rect(BX(f.me) - 6, BY(f.me) - 6, 12, 12, RGBA(60, 200, 255));
+            rect(BX(f.me) - 9, BY(f.me) - 9, 18, 18, RGBA(60, 200, 255));
+            text(BX(f.me) + 12, BY(f.me) + 2, c->dash ? "UNIT 27" : "YOU", 0.4f, RGBA(120, 220, 255));
             Vec2 look = f.me + headingDir(f.yaw) * 3.0f;
-            for (int s2 = 1; s2 <= 6; ++s2) {
-                Vec2 q = f.me + (look - f.me) * (s2 / 6.0f);
-                rect(BX(q) - 1, BY(q) - 1, 2, 2, RGBA(60, 200, 255));
+            for (int s2 = 1; s2 <= 8; ++s2) {
+                Vec2 q = f.me + (look - f.me) * (s2 / 8.0f);
+                rect(BX(q) - 2, BY(q) - 2, 4, 4, RGBA(60, 200, 255));
             }
 #undef BX
 #undef BY

@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""
+Poly Police one-click Vita installer.
+
+Double-click INSTALL_VITA.bat (Windows) or run ./install_vita.sh (Mac/Linux).
+
+The first time, it asks for your Vita's IP address (VitaShell shows it when
+you press SELECT to start the FTP server). It remembers it after that.
+
+What it does, in order:
+  1. asks GitHub for the newest Poly Police build (the "latest" release)
+  2. downloads polypolice.vpk (skipped if you already have that exact build)
+  3. connects to VitaShell's FTP server on your Vita
+  4. if Poly Police is already installed: copies only the changed files
+     straight into ux0:app/PPOL00027 -- nothing to do on the Vita
+     if it isn't installed yet: puts polypolice.vpk in ux0:data and tells
+     you how to install it once in VitaShell (after that, updates are 1 click)
+
+Only uses what comes with Python 3 -- nothing to pip install.
+"""
+import ftplib
+import io
+import json
+import os
+import socket
+import sys
+import time
+import urllib.request
+import zipfile
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIG = HERE / "install_vita_config.txt"
+MANIFEST = HERE / "install_vita_manifest.json"   # what's on the Vita, file -> crc
+DOWNLOADS = HERE / "downloads"
+
+REPO = "erinthegato/Poly-police"
+RELEASE_API = "https://api.github.com/repos/%s/releases/tags/latest" % REPO
+ASSET = "polypolice.vpk"
+TITLE_ID = "PPOL00027"
+APP_DIR = "/ux0:/app/" + TITLE_ID
+DATA_DIR = "/ux0:/data"
+DEFAULT_PORT = 1337
+
+
+def say(msg=""):
+    print(msg, flush=True)
+
+
+def fail(msg, hint=None):
+    say("")
+    say("  [FAIL] " + msg)
+    if hint:
+        for line in hint:
+            say("         " + line)
+    say("")
+    raise SystemExit(1)
+
+
+# ---------------------------------------------------------------- config
+
+def load_config():
+    cfg = {}
+    if CONFIG.exists():
+        for line in CONFIG.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.strip().startswith("#"):
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip()
+    return cfg
+
+
+def save_config(cfg):
+    lines = ["# Poly Police Vita installer settings. Delete this file to be asked again."]
+    lines += ["%s=%s" % (k, v) for k, v in sorted(cfg.items())]
+    CONFIG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def valid_ip(text):
+    parts = text.split(".")
+    return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+
+
+def ask_ip():
+    say("Your Vita's IP address:")
+    say("  On the Vita, open VitaShell and press SELECT. It shows something")
+    say("  like  ftp://192.168.1.23:1337  -- type the 192.168.1.23 part.")
+    while True:
+        text = input("  IP: ").strip()
+        if text.startswith("ftp://"):
+            text = text[6:]
+        port = None
+        if ":" in text:
+            text, p = text.split(":", 1)
+            port = int(p) if p.isdigit() else None
+        if valid_ip(text):
+            return text, port or DEFAULT_PORT
+        say("  That doesn't look like an IP address. Try again.")
+
+
+# ---------------------------------------------------------------- github
+
+def http_get(url, accept="application/vnd.github+json"):
+    req = urllib.request.Request(url, headers={"User-Agent": "poly-police-installer", "Accept": accept})
+    return urllib.request.urlopen(req, timeout=30)
+
+
+def latest_asset():
+    try:
+        with http_get(RELEASE_API) as r:
+            rel = json.load(r)
+    except Exception as e:
+        fail("Couldn't reach GitHub (%s)." % e, ["Check your internet connection and try again."])
+    for a in rel.get("assets", []):
+        if a.get("name") == ASSET:
+            return a
+    fail("The latest release has no %s yet." % ASSET,
+         ["The build may still be running on GitHub Actions. Try again in a few minutes."])
+
+
+def download(asset, dest):
+    stamp = "%s|%s" % (asset.get("updated_at"), asset.get("size"))
+    stamp_file = dest.with_suffix(".stamp")
+    if dest.exists() and stamp_file.exists() and stamp_file.read_text() == stamp \
+            and dest.stat().st_size == asset.get("size"):
+        say("  already have this build (%s)" % asset.get("updated_at"))
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+    total = asset.get("size") or 0
+    try:
+        with http_get(asset["browser_download_url"], accept="application/octet-stream") as r, open(tmp, "wb") as f:
+            got = 0
+            while True:
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                got += len(chunk)
+                bar(got, total)
+        say("")
+    except Exception as e:
+        fail("Download failed (%s)." % e, ["Try again. Your old download (if any) was kept."])
+    if total and tmp.stat().st_size != total:
+        fail("The download was cut short.", ["Try again."])
+    tmp.replace(dest)
+    stamp_file.write_text(stamp)
+
+
+_last_bar = [None]
+
+
+def bar(done, total, label=""):
+    if total <= 0:
+        return
+    key = (label, 100 * done // total)
+    if key == _last_bar[0]:
+        return               # only redraw when the percent changes
+    _last_bar[0] = key
+    n = int(30 * done / total)
+    sys.stdout.write("\r  [%s%s] %3d%%  %s" % ("#" * n, "." * (30 - n), 100 * done // total, label))
+    sys.stdout.flush()
+
+
+# ---------------------------------------------------------------- vpk
+
+def vpk_files(vpk):
+    """The VPK is a zip: returns {path: (crc, size)} for every file in it."""
+    try:
+        z = zipfile.ZipFile(vpk)
+    except zipfile.BadZipFile:
+        fail("%s is damaged." % vpk.name, ["Delete the downloads folder and run the installer again."])
+    files = {i.filename: (i.CRC, i.file_size) for i in z.infolist() if not i.is_dir()}
+    for need in ("eboot.bin", "sce_sys/param.sfo"):
+        if need not in files:
+            fail("%s is missing %s -- it isn't a Vita app." % (vpk.name, need))
+    return z, files
+
+
+# ---------------------------------------------------------------- ftp
+
+def connect(ip, port):
+    ftp = ftplib.FTP()
+    try:
+        ftp.connect(ip, port, timeout=10)
+        ftp.login()            # VitaShell takes any login
+    except (OSError, socket.timeout, ftplib.Error) as e:
+        fail("Couldn't connect to your Vita at %s:%d (%s)." % (ip, port, e), [
+            "- Is the Vita on the same Wi-Fi as this PC?",
+            "- Is VitaShell open with the FTP screen showing (press SELECT)?",
+            "- Did the IP change? Delete install_vita_config.txt to type it again.",
+            "- Keep the Vita awake while it copies (Settings > Power Save Settings).",
+        ])
+    ftp.set_pasv(True)
+    return ftp
+
+
+def exists_dir(ftp, path):
+    here = ftp.pwd()
+    try:
+        ftp.cwd(path)
+        return True
+    except ftplib.error_perm:
+        return False
+    finally:
+        try:
+            ftp.cwd(here)
+        except ftplib.Error:
+            ftp.cwd("/")
+
+
+def remote_size(ftp, path):
+    try:
+        ftp.voidcmd("TYPE I")
+        return ftp.size(path)
+    except (ftplib.Error, ValueError):
+        return None
+
+
+def make_dirs(ftp, path, made):
+    parts = path.strip("/").split("/")
+    cur = ""
+    for p in parts:
+        cur += "/" + p
+        if cur in made:
+            continue
+        if not exists_dir(ftp, cur):
+            try:
+                ftp.mkd(cur)
+            except ftplib.error_perm as e:
+                fail("Couldn't make the folder %s on the Vita (%s)." % (cur, e))
+        made.add(cur)
+
+
+def upload(ftp, src_file, size, remote, label):
+    sent = [0]
+
+    def tick(block):
+        sent[0] += len(block)
+        bar(sent[0], size, label)
+    for attempt in range(3):
+        try:
+            src_file.seek(0)
+            sent[0] = 0
+            ftp.storbinary("STOR " + remote, src_file, blocksize=1 << 16, callback=tick)
+            say("")
+            return
+        except (OSError, ftplib.Error) as e:
+            say("")
+            if attempt == 2:
+                fail("Sending %s to the Vita failed (%s)." % (label, e),
+                     ["Keep the Vita close to the router and awake, then run the installer again."])
+            say("  connection hiccup, trying again...")
+            time.sleep(2)
+
+
+# ---------------------------------------------------------------- steps
+
+def update_in_place(ftp, z, files, full=False):
+    """Poly Police is installed: copy only what changed into ux0:app/PPOL00027."""
+    try:
+        old = json.loads(MANIFEST.read_text()) if MANIFEST.exists() and not full else {}
+    except ValueError:
+        old = {}
+    todo = []
+    for name, (crc, size) in sorted(files.items()):
+        remote = APP_DIR + "/" + name
+        if old.get(name) == crc and remote_size(ftp, remote) == size:
+            continue
+        todo.append(name)
+    if not todo:
+        say("  your Vita already has this build -- nothing to copy")
+        return 0
+    say("  %d of %d files changed" % (len(todo), len(files)))
+    made = set()
+    done = dict(old)
+    # eboot.bin goes last: if anything fails part way, the old game still starts
+    todo.sort(key=lambda n: n == "eboot.bin")
+    for name in todo:
+        remote = APP_DIR + "/" + name
+        make_dirs(ftp, remote.rsplit("/", 1)[0], made)
+        with z.open(name) as f:
+            data = f.read()
+        upload(ftp, io.BytesIO(data), len(data), remote, name)
+        done[name] = files[name][0]
+        MANIFEST.write_text(json.dumps(done, indent=1, sort_keys=True))
+    return len(todo)
+
+
+def first_install(ftp, vpk):
+    """Not installed yet: drop the VPK in ux0:data for a one-time VitaShell install."""
+    remote = DATA_DIR + "/" + ASSET
+    make_dirs(ftp, DATA_DIR, set())
+    with open(vpk, "rb") as f:
+        upload(ftp, f, vpk.stat().st_size, remote, ASSET)
+    if MANIFEST.exists():
+        MANIFEST.unlink()
+    say("")
+    say("  One-time step on the Vita (only this first time):")
+    say("    1. In VitaShell press CIRCLE to close the FTP screen")
+    say("    2. Go to ux0: > data and press CROSS on polypolice.vpk")
+    say("    3. Choose Yes to install, then you can delete the .vpk")
+    say("  From now on, this installer updates the game by itself.")
+
+
+def main(argv):
+    full = "--full" in argv          # re-send every file
+    local = None
+    ip_arg = port_arg = None
+    for i, a in enumerate(argv):
+        if a == "--vpk" and i + 1 < len(argv):
+            local = Path(argv[i + 1])          # use a VPK you already have
+        if a == "--ip" and i + 1 < len(argv):
+            ip_arg = argv[i + 1]
+        if a == "--port" and i + 1 < len(argv):
+            port_arg = int(argv[i + 1])
+
+    say("=" * 56)
+    say("  Poly Police -- one-click Vita install")
+    say("=" * 56)
+    cfg = load_config()
+    if ip_arg:
+        cfg["vita_ip"], cfg["vita_port"] = ip_arg, str(port_arg or DEFAULT_PORT)
+    if not cfg.get("vita_ip"):
+        ip, port = ask_ip()
+        cfg["vita_ip"], cfg["vita_port"] = ip, str(port)
+        save_config(cfg)
+    ip, port = cfg["vita_ip"], int(cfg.get("vita_port") or DEFAULT_PORT)
+
+    say("")
+    if local:
+        say("[1/3] Using %s" % local)
+        if not local.exists():
+            fail("%s doesn't exist." % local)
+        vpk = local
+    else:
+        say("[1/3] Getting the newest build from GitHub")
+        asset = latest_asset()
+        vpk = DOWNLOADS / ASSET
+        download(asset, vpk)
+    z, files = vpk_files(vpk)
+
+    say("")
+    say("[2/3] Connecting to your Vita at %s:%d" % (ip, port))
+    ftp = connect(ip, port)
+    say("  connected")
+
+    say("")
+    if exists_dir(ftp, APP_DIR):
+        say("[3/3] Poly Police is installed -- updating it")
+        say("  (close the game on the Vita first if it's running)")
+        n = update_in_place(ftp, z, files, full)
+        say("")
+        say("  Done! %s" % ("Start Poly Police from the LiveArea." if n else "You're up to date."))
+    else:
+        say("[3/3] First install -- sending %s to ux0:data" % ASSET)
+        first_install(ftp, vpk)
+    try:
+        ftp.quit()
+    except Exception:
+        pass
+    say("")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except KeyboardInterrupt:
+        say("\n  Stopped.")
+        sys.exit(1)
+    finally:
+        if os.name == "nt" and "--no-pause" not in sys.argv:
+            input("Press Enter to close...")

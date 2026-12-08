@@ -146,6 +146,11 @@ void Game::startPursuit(int v, int pedIdx) {
         char col[16];
         colorName(vehicles[v].color, col, sizeof(col));
         addCadLog(2, "#%d PURSUIT plate %s", incidentNumber, vehicles[v].plate);
+        {
+            char cap[64];
+            snprintf(cap, sizeof(cap), "Pursuit: %s, plate %s", modelName(vehicles[v].model), vehicles[v].plate);
+            dashcamEvent(v, cap);
+        }
         notice(1, "Dispatch: All units, Unit 27 in pursuit of a %s %s, plate %s!", col,
                modelName(vehicles[v].model), vehicles[v].plate);
         snprintf(objective, sizeof(objective), "Stop the fleeing car: PIT it or box it in. (Select: backup)");
@@ -792,6 +797,7 @@ void Game::doAction(int action) {
     }
     if (action >= ACT_COURT_A0 && action <= ACT_COURT_A2) { courtAnswerPick(action - ACT_COURT_A0); return; }
     if (action == ACT_IA_HONEST || action == ACT_IA_DEFEND || action == ACT_IA_REP) { iaAnswer(action); return; }
+    if (action == ACT_DESK_CASE || action == ACT_DESK_FOOTAGE || action == ACT_DESK_UNIT) { ltDeskAction(action); return; }
     if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
     if (action == ACT_REPORT_SIGN_OFF) {
         // Sign off and come back for the next tour (day after night, night after day)
@@ -1585,7 +1591,7 @@ void Game::managePatrols(float dt) {
         }
     }
     // Keep a couple of units on patrol in the district
-    if (count >= PATROL_UNITS + (rank >= 2 ? 1 : 0)) return;   // a sergeant has one more unit on the street
+    if (count >= PATROL_UNITS + (rank >= 2 ? 1 : 0) + extraUnits) return;   // a sergeant has one more unit on the street
     Vec2 me = playerPos();
     for (int tries = 0; tries < 10; ++tries) {
         Node from, to;

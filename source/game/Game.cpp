@@ -160,6 +160,11 @@ void Game::init(uint32_t seed) {
     iaPending = iaTold = false; iaPed = -1;
     medPed = medGuard = -1; medStage = 0; medTimer = 0.0f;
     yardTheftStage = 0; yardTheftTimer = 480.0f;
+    lastDashCrash = 0.0f;
+    complaintsDue = thanksDue = 0; citizenPed = -1; citizenKind = 0;
+    seenWarnings = seenCitations = seenMistakes = 0;
+    extraUnits = 0; deskCaseTimer = 0.0f;
+    medEscapeRolled = false;
     lastCovered = -1; weapon = 0; taserCartridges = TASER_SHOTS; taserWire = 0.0f; taserAt = Vec2(0, 0);
     healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
@@ -462,6 +467,7 @@ void Game::step(float dt) {
     manageIA(dt);
     manageMedical(dt);
     manageYardTheft(dt);
+    manageCitizens(dt);
     updateCombat(dt);
     manageReminders(dt);
     updatePartner(dt);

@@ -33,6 +33,34 @@ void Game::updateBodycam(float dt) {
         f.id[slot] = i;
         f.kind[slot] = (uint8_t)(p.isCop ? 3 : (i == pursuitPed || i == stopPed || i == calloutPed || i == coverTarget ? 1 : 2));
     }
+    // The nearest cars (for the dashcam view)
+    f.cn = 0;
+    float cd[6];
+    for (int v = 0; v < MAX_VEHICLES; ++v) {
+        const Vehicle& c = vehicles[v];
+        if (!c.active || (playerInCar() && v == playerCar) || c.carriedBy >= 0) continue;
+        float d = (c.pos - f.me).len();
+        if (d > 60.0f) continue;
+        int slot = f.cn < 6 ? f.cn++ : -1;
+        if (slot < 0) {
+            int far = 0;
+            for (int k = 1; k < 6; ++k) if (cd[k] > cd[far]) far = k;
+            if (cd[far] <= d) continue;
+            slot = far;
+        }
+        cd[slot] = d;
+        f.c[slot] = c.pos; f.ch[slot] = c.heading; f.cid[slot] = v;
+    }
+    // A hard hit in the cruiser starts a dashcam clip
+    lastDashCrash = maxf(0.0f, lastDashCrash - 0.25f);
+    if (playerInCar() && events.crash > 10.0f && lastDashCrash <= 0.0f && (events.crashPos - vehicles[playerCar].pos).len() < 6.0f) {
+        lastDashCrash = 20.0f;
+        int other = -1;
+        float best = 8.0f;
+        for (int v = 0; v < MAX_VEHICLES; ++v)
+            if (vehicles[v].active && v != playerCar && (vehicles[v].pos - events.crashPos).len() < best) { best = (vehicles[v].pos - events.crashPos).len(); other = v; }
+        dashcamEvent(other, other >= 0 ? "Collision with another vehicle" : "Collision");
+    }
     bodyHead++;
     // Finish a clip: copy the last frames once the 4 seconds after the event are in
     if (clipPending >= 0 && --clipPending < 0) {
@@ -43,6 +71,12 @@ void Game::updateBodycam(float dt) {
         c.eventFrame = n - 1 - 16;
         if (c.eventFrame < 0) c.eventFrame = 0;
     }
+}
+
+void Game::dashcamEvent(int vehicle, const char* caption) {
+    if (clipPending >= 0) return;   // already recording
+    bodycamEvent(vehicle, false, false, caption);
+    clips[0].dash = true;
 }
 
 void Game::bodycamEvent(int subject, bool taser, bool unjustified, const char* caption) {
@@ -57,6 +91,8 @@ void Game::bodycamEvent(int subject, bool taser, bool unjustified, const char* c
     c.subject = subject;
     c.taser = taser;
     c.unjustified = unjustified;
+    c.dash = false;
+    c.reviewed = false;
     c.minutes = gameMinutes() % 1440;
     snprintf(c.caption, sizeof(c.caption), "%s", caption);
     if (clipCount < BODY_CLIPS) clipCount++;
@@ -205,6 +241,7 @@ void Game::manageMedical(float dt) {
         }
         medStage = 1;
         medTimer = 25.0f;
+        medEscapeRolled = false;
         say("Hospital police: \"We've got him, officer. Give the doc a few minutes.\"");
         notice(1, "Your prisoner is being treated at Hudson General. Collect him in the ER when he's cleared.");
         snprintf(objective, sizeof(objective), "Wait for your prisoner to be cleared, then collect him in the ER.");
@@ -212,6 +249,32 @@ void Game::manageMedical(float dt) {
         return;
     }
     if (medPed < 0 || !peds[medPed].active) { medStage = 0; medPed = -1; if (medGuard >= 0) { peds[medGuard].active = false; medGuard = -1; } return; }
+    // Left alone at the ER for long, a prisoner may slip past the hospital cop
+    if (!medEscapeRolled && (playerPos() - world.hospitalDoor).len() > 90.0f) {
+        medEscapeRolled = true;
+        if (rng.chance(0.3f)) {
+            Ped& p = peds[medPed];
+            p.state = PED_FLEEING;
+            p.pose = 0;
+            p.interior = -1;
+            p.pos = world.hospitalDoor + world.hospitalOut * 2.0f;
+            p.stamina = 1.0f;
+            p.resisted = true;
+            p.needsMedical = false;
+            p.profile.warrant = WARRANT_FELONY;   // escape from custody
+            if (medGuard >= 0) { peds[medGuard].active = false; medGuard = -1; }
+            medPed = -1;
+            medStage = 0;
+            events.radioChirps++;
+            notice(3, "Hospital police: \"Twenty-seven, your prisoner just ran out of the ER! Heading for the street!\"");
+            addCadLog(2, "Prisoner escaped from Hudson General ER");
+            objective[0] = 0;
+            int idx = -1;
+            for (int i = 0; i < MAX_PEDS; ++i) if (&peds[i] == &p) idx = i;
+            if (idx >= 0) { startPursuit(-1, idx); hasWaypoint = true; waypoint = world.hospitalDoor; }
+            return;
+        }
+    }
     if (medStage == 1) {
         medTimer -= dt;
         if (medTimer <= 0.0f) {
@@ -300,4 +363,132 @@ void Game::manageYardTheft(float dt) {
         startPursuit(v, -1);
         yardTheftStage = 0;
     }
+}
+
+// ================================================================== citizens at the desk
+// How you treated people comes back: a warning instead of a ticket now and then earns a thank-you,
+// a ticket sometimes a complaint, a bad arrest or an unjustified use of force always a complaint.
+void Game::manageCitizens(float dt) {
+    (void)dt;
+    if (warnings > seenWarnings) { for (int k = seenWarnings; k < warnings; ++k) if (rng.chance(0.3f)) thanksDue++; seenWarnings = warnings; }
+    if (citations > seenCitations) { for (int k = seenCitations; k < citations; ++k) if (rng.chance(0.12f)) complaintsDue++; seenCitations = citations; }
+    if (mistakes > seenMistakes) { for (int k = seenMistakes; k < mistakes; ++k) if (rng.chance(0.5f)) complaintsDue++; seenMistakes = mistakes; }
+    if (thanksDue > 3) thanksDue = 3;
+    if (complaintsDue > 3) complaintsDue = 3;
+    int pr = world.precinctInterior;
+    if (pr < 0) return;
+    const Interior& room = world.interiors[pr];
+    float d = (playerPos() - room.doorPos()).len();
+    if (citizenPed >= 0 && !peds[citizenPed].active) citizenPed = -1;
+    if (citizenPed >= 0 && d > 110.0f) { peds[citizenPed].active = false; citizenPed = -1; }
+    if (citizenPed < 0 && d < 60.0f && (complaintsDue + thanksDue) > 0) {
+        Vec2 at = precinctPoint(world.deskU - 2.6f, world.deskD - 0.6f);   // waiting at the front of the desk
+        int p = spawnPed(at, 0.0f, 0.0f);
+        if (p >= 0) {
+            Ped& s = peds[p];
+            s.state = PED_STAFF;
+            s.interior = pr;
+            s.target = at;
+            s.pose = 0;
+            s.interview = 2;
+            s.homeHeading = s.heading = dirHeading(room.inward);
+            citizenKind = complaintsDue > 0 ? 1 : 2;
+            if (citizenKind == 1) complaintsDue--; else thanksDue--;
+            citizenPed = p;
+        }
+    }
+    if (citizenPed >= 0 && playerInterior == pr && !playerInCar() && menu.id == MENU_NONE && !prompt[0] &&
+        (peds[playerPed].pos - peds[citizenPed].pos).len() < 2.2f) {
+        snprintf(prompt, sizeof(prompt), "Cross: Talk to the citizen at the desk");
+        if (pressed(&Input::cross)) {
+            inputEaten = true;
+            if (citizenKind == 1) {
+                static const char* L[3] = {"Citizen: \"You're the one who stopped me. I'm filing a complaint, officer. Badge number?\"",
+                                           "Citizen: \"I want to talk to a supervisor about how I was treated out there.\"",
+                                           "Citizen: \"Unbelievable. I'm calling my councilman.\""};
+                say("%s", L[rng.next() % 3]);
+                score = score > 15 ? score - 15 : 0;
+                notice(3, "A civilian complaint was filed against you (-15).");
+                addCadLog(2, "Civilian complaint filed");
+            } else {
+                static const char* L[3] = {"Citizen: \"You let me off with a warning last night. Thank you. I wrote to your lieutenant.\"",
+                                           "Citizen: \"I just wanted to say thanks. You were decent to me.\"",
+                                           "Citizen: \"My son says you were kind to him. I brought you guys some coffee.\""};
+                say("%s", L[rng.next() % 3]);
+                score += 20;
+                notice(2, "A citizen's thank-you letter goes in your file (+20).");
+                addCadLog(1, "Citizen commendation");
+            }
+            peds[citizenPed].state = PED_STANDING;   // done: leaves when you go
+            peds[citizenPed].interior = -1;
+            int c = citizenPed;
+            citizenPed = -1;
+            peds[c].active = false;
+        }
+    }
+    // ---- The Lieutenant's desk at the podium (after roll call, rank 3+)
+    if (rank >= 3 && briefingStage >= 4 && playerInterior == pr && !playerInCar() && menu.id == MENU_NONE && !prompt[0] &&
+        (peds[playerPed].pos - precinctPoint(world.podiumU, world.podiumD)).len() < 2.0f) {
+        snprintf(prompt, sizeof(prompt), "Cross: Lieutenant's desk (cases, footage, the squad)");
+        if (pressed(&Input::cross)) { inputEaten = true; openLtDesk(); }
+    }
+    if (deskCaseTimer > 0.0f) {
+        deskCaseTimer -= dt;
+        if (deskCaseTimer <= 0.0f) {
+            if (rng.chance(0.7f)) {
+                score += 100;
+                shiftCases++;
+                notice(2, "Detectives: the case you handed us is closed. Arrest made. +100");
+                addCadLog(1, "Detectives closed the case");
+            } else {
+                notice(1, "Detectives: the case went cold. We'll keep the file open.");
+                addCadLog(1, "Case went cold (detectives)");
+            }
+        }
+    }
+}
+
+void Game::openLtDesk() {
+    menu.id = MENU_DESK;
+    menu.selected = 0;
+    menu.count = 0;
+    snprintf(menu.title, sizeof(menu.title), "Lieutenant's desk - 27th Precinct");
+    addMenuItem(caseStage != 0 ? "Hand the open case to the detectives" : (deskCaseTimer > 0.0f ? "Detectives are working your case" : "No open case"),
+                ACT_DESK_CASE, caseStage != 0 && deskCaseTimer <= 0.0f);
+    int pending = 0;
+    for (int k = 0; k < clipCount; ++k) if (!clips[k].reviewed && clips[k].frames > 0) pending++;
+    char t[64];
+    snprintf(t, sizeof(t), "Review the tour's footage (%d clip%s)", pending, pending == 1 ? "" : "s");
+    addMenuItem(t, ACT_DESK_FOOTAGE, pending > 0);
+    snprintf(t, sizeof(t), "Put another unit on the street (%d extra)", extraUnits);
+    addMenuItem(t, ACT_DESK_UNIT, extraUnits < 2);
+    addMenuItem("Close", ACT_CLOSE, true);
+}
+
+void Game::ltDeskAction(int action) {
+    if (action == ACT_DESK_CASE && caseStage != 0) {
+        if (casePed >= 0 && peds[casePed].active && peds[casePed].state != PED_CUFFED && peds[casePed].state != PED_IN_CUSTODY) peds[casePed].active = false;
+        caseStage = 0;
+        casePed = caseCar = -1;
+        hasWaypoint = false;
+        objective[0] = 0;
+        deskCaseTimer = 90.0f;
+        say("You: \"Detective Ramos, it's yours. Keep me posted.\"");
+        notice(1, "Case handed to the detectives. They'll report back.");
+    } else if (action == ACT_DESK_FOOTAGE) {
+        int ok = 0, bad = 0;
+        for (int k = 0; k < clipCount; ++k) {
+            if (clips[k].reviewed || clips[k].frames == 0) continue;
+            clips[k].reviewed = true;
+            if (clips[k].unjustified) bad++; else ok++;
+        }
+        score += ok * 10;
+        say("You review %d clip%s: %d by the book%s", ok + bad, ok + bad == 1 ? "" : "s", ok, bad ? ", and one that goes to Internal Affairs." : ".");
+        addCadLog(1, "Footage reviewed: %d justified, %d to IA", ok, bad);
+        if (bad) iaPending = true;
+    } else if (action == ACT_DESK_UNIT && extraUnits < 2) {
+        extraUnits++;
+        notice(1, "Another unit goes out on patrol in your district.");
+    }
+    openLtDesk();
 }

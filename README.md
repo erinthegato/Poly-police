@@ -70,7 +70,19 @@ The same game on the Vita, built as `polypolice.vpk` (also on the release page).
   DualShock the PS3 layout and rumble are used.
 - Shorter draw distance and closer haze. The CPU and GPU are clocked up while the game runs.
 
-**Install:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
+**One-click install / update (from a PC):** download `install_vita.py` plus `INSTALL_VITA.bat`
+(Windows) or `install_vita.sh` (Mac/Linux) from this repo, start VitaShell's FTP (press SELECT),
+then double-click `INSTALL_VITA.bat`. The first time it asks for the Vita's IP. It downloads the
+newest `polypolice.vpk` from the release page and sends it over Wi-Fi:
+
+- first time: the VPK goes to `ux0:data`; press Cross on it in VitaShell once to install.
+- after that: only the changed files are copied straight into `ux0:app/PPOL00027`, so updating
+  is just double-clicking again (close the game on the Vita first).
+
+It only needs Python 3. Options: `--full` sends every file, `--vpk file.vpk` uses a VPK you
+already have, `--ip 192.168.1.23` skips the saved IP.
+
+**Install by hand:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
 when the game starts, which needs `ur0:data/libshacccg.suprx`. Most vitaGL games need it too;
 if you don't have it, extract it once with ShaRKF00D.
 
@@ -178,6 +190,10 @@ More of the station house:
 - **Bodycam**: your camera keeps the last few seconds; drawing on someone or firing the taser saves
   a clip. The CAD's **CAM** tab replays it as an overhead view (you, the subject, other officers and
   bystanders, the taser wires) with a timeline; D-pad up/down picks older clips.
+- **Dashcam**: the cruiser's camera saves a clip when a vehicle pursuit starts or you crash hard.
+  The CAD's *CAM* tab plays it back from above: cars as boxes with a nose, the suspect's car in red.
+- **Hospital escapes**: leave a prisoner at the ER and drive far off, and he may slip out the door
+  (rolled once per stay). That's a felony warrant and a foot pursuit.
 - **Internal Affairs**: after an unjustified use of force, IA waits for you in the precinct's
   interview room with your bodycam footage. Tell it straight (a reprimand, -50), defend it (the
   footage says otherwise: suspended for the rest of the tour, -200), or ask for your union rep first.
@@ -270,6 +286,15 @@ Points and arrests carry over between shifts. Make rank: **Police Officer**, **S
 utility and Highway navy paint, then Ghost grey, Midnight black and Heritage cream. The CAD shows
 your rank and what the next one takes.
 
+**Lieutenant's desk**: from Lieutenant up, the podium in the squad room is your desk after roll
+call. Hand your open case to the detectives (they close it in about 90 s, usually +100), review
+the shift's camera footage (+10 for each justified clip; an unjustified one goes to IA) or put
+another unit on the street (up to two).
+
+**Citizens at the front desk**: people you dealt with come back. A warning sometimes earns a
+thank-you visit (+20), a citation or a mistake can bring a complaint (-15). They wait at the
+front desk; press Cross to hear them out.
+
 **Sergeant mode**: from Sergeant up, an extra unit patrols your district and the radio has orders
 for them: **back me up** (the nearest free unit drives to you and stays a while), **take this
 call** (hand an offered call to a unit, +5) and, in a pursuit, **set a perimeter** (units park on
@@ -329,6 +354,7 @@ speak their lines. All 74 lines are recorded and ship in `pkgfiles/USRDIR/voices
 ```sh
 make -f tests/Makefile.pc test      # plays through stops, arrests, pursuits, callouts, CAD
 make -f tests/Makefile.pc preview   # CPU-rendered screenshots into ./preview/
+python3 tests/test_install_vita.py  # the Vita installer against a fake VitaShell FTP (needs pyftpdlib)
 ```
 
 ## Project layout
@@ -346,6 +372,7 @@ source/platform/ps3 RSX renderer, controller, audio output, main loop
 source/platform/vita vitaGL renderer, touchscreen, audio thread, main loop (Vita edition)
 source/render/Touch.cpp  touchscreen controls (shared, tested on PC)
 shaders/vita/       Vita copies of the shaders (tools/make_vita_shaders.py)
+install_vita.py     one-click Vita install over FTP (INSTALL_VITA.bat / install_vita.sh)
 vita/sce_sys/       Vita icon and LiveArea
 shaders/            Cg shaders (world lighting, HUD/screens)
 tests/              PC tests and the preview renderer

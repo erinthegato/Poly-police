@@ -2741,12 +2741,84 @@ static void testAccountability() {
             G->custodyPed = -1;
             G->peds[pz].active = false;
         }
+        // Left at the ER while you're far away, a prisoner may run (rolled once per stay)
+        int px = G->spawnPed(G->hospitalBay(), 0.0f, 0.5f);
+        if (px >= 0) {
+            Vehicle& car2 = G->vehicles[G->playerCar];
+            if (!G->playerInCar()) { me.pos = car2.driverDoorPos(); tap(&Input::triangle); run(0.3f); }
+            car2.pos = G->hospitalBay() + Vec2(-6.0f, 0.0f); car2.vel = Vec2(0, 0);
+            Ped& p = G->peds[px];
+            p.state = PED_IN_CUSTODY; p.vehicle = G->playerCar; p.needsMedical = true;
+            car2.rearPassenger = px; G->custodyPed = px;
+            run(0.3f);
+            tap(&Input::cross);
+            CHECK(G->medStage == 1, "second prisoner at the ER");
+            car2.pos = G->hospitalBay() + Vec2(300.0f, 0.0f);
+            run(1.0f);
+            CHECK(G->medEscapeRolled, "away from the ER: the escape is rolled");
+            printf("  prisoner %s\n", G->medStage == 0 ? "ran (foot pursuit)" : "stayed put");
+            CHECK(G->medStage != 0 || G->pursuitPed == px, "if he runs, it's a foot pursuit");
+            if (G->pursuit) G->endPursuit(false);
+            if (G->medGuard >= 0) G->peds[G->medGuard].active = false;
+            G->medStage = 0; G->medPed = G->medGuard = -1;
+            p.active = false; G->custodyPed = -1;
+        }
+    }
+    // Dashcam: a vehicle pursuit saves a clip with the cars in it
+    {
+        int before = G->clipCount;
+        int v = -1;
+        for (int i = 0; i < Game::MAX_VEHICLES; ++i)
+            if (G->vehicles[i].active && i != G->playerCar && G->vehicles[i].driver >= 0 && !isPoliceModel(G->vehicles[i].model) &&
+                (G->vehicles[i].pos - G->playerPos()).len() < 60.0f) { v = i; break; }
+        if (v >= 0) {
+            G->startPursuit(v, -1);
+            run(5.0f);
+            CHECK(G->clipCount > before || G->clipCount == Game::BODY_CLIPS, "a pursuit starts a dashcam clip");
+            CHECK(G->clips[0].dash && G->clips[0].frames > 0, "the clip is a dashcam clip");
+            bool cars = false;
+            for (int f = 0; f < G->clips[0].frames; ++f) if (G->clips[0].f[f].cn > 0) cars = true;
+            CHECK(cars, "the dashcam clip has the cars in it");
+            G->endPursuit(false);
+        }
+    }
+    // Citizens at the desk: a warning earns a thank-you visit; the Lieutenant's desk at rank 3
+    if (w.precinctInterior >= 0) {
+        const Interior& pr = w.interiors[w.precinctInterior];
+        if (G->playerInCar()) { G->vehicles[G->playerCar].vel = Vec2(0, 0); tap(&Input::triangle); run(0.3f); }
+        G->thanksDue = 1; G->complaintsDue = 0;
+        me.pos = pr.toWorld(w.deskU, w.deskD - 2.0f);
+        run(1.0f);
+        CHECK(G->citizenPed >= 0, "a citizen waits at the desk");
+        if (G->citizenPed >= 0) {
+            me.pos = G->peds[G->citizenPed].pos + Vec2(0.0f, 0.0f) + pr.inward * -1.0f;
+            run(0.3f);
+            CHECK(strstr(G->prompt, "citizen") != 0, "you can talk to the citizen");
+            int sc = G->score;
+            tap(&Input::cross);
+            CHECK(G->score > sc, "a thank-you goes in your file");
+        }
+        G->rank = 3;
+        G->briefingStage = 4;
+        G->caseStage = 1; G->casePed = -1; G->caseCar = -1;
+        me.pos = pr.toWorld(w.podiumU, w.podiumD) + pr.inward * 0.8f;
+        run(0.3f);
+        CHECK(strstr(G->prompt, "Lieutenant") != 0, "a Lieutenant has a desk at the podium");
+        tap(&Input::cross);
+        CHECK(G->menu.id == MENU_DESK, "the desk menu opens");
+        selectAction(ACT_DESK_CASE);
+        CHECK(G->caseStage == 0 && G->deskCaseTimer > 0.0f, "the case goes to the detectives");
+        selectAction(ACT_DESK_UNIT);
+        CHECK(G->extraUnits == 1, "another unit on the street");
+        G->menu.id = MENU_NONE;
+        G->rank = 0;
     }
     // Night alarm at the impound yard: a car rams out through the gate
     if (w.yard.valid) {
         G->startShift(23 * 60);
         me.pos = Vec2((w.yard.gate0 + w.yard.gate1) * 0.5f, w.yard.z0 - 10.0f);
         run(1.0f);
+        G->calloutState = CO_IDLE; G->nextCalloutIn = 999.0f; G->calloutTimer = 0.0f;   // keep other calls away
         G->yardTheftTimer = 0.0f;
         run(0.2f);
         CHECK(G->yardTheftStage == 1 || G->pursuit, "dispatch: alarm at the impound yard");

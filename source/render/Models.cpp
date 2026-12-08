@@ -43,6 +43,7 @@ static void profile(const Station& s, Vec3 P[9]) {
     }
 }
 
+static uint8_t glassShade = 20;   // the side and windshield glass (the tow truck's cab is lighter)
 static void loftCar(MeshBuilder& b, const Station* st, int n) {
     int start = b.mark();
     for (int i = 0; i + 1 < n; ++i) {
@@ -55,7 +56,7 @@ static void loftCar(MeshBuilder& b, const Station* st, int n) {
                 if (st[i].glass && st[i + 1].glass) { if (st[i].pillar) trim = true; else glass = true; }
             }
             if (k >= 6 && st[i].high != st[i + 1].high) glass = st[i].glass || st[i + 1].glass;
-            if (glass) b.color(20, 25, 32, MAT_GLASS);
+            if (glass) b.color(glassShade, (uint8_t)(glassShade + 5 + glassShade / 4), (uint8_t)(glassShade + 12 + glassShade / 3), MAT_GLASS);
             else if (trim) b.color(14, 14, 16);
             else b.color(255, 255, 255, MAT_PAINT);
             b.quad(P[k], P[k + 1], Q[k + 1], Q[k]);
@@ -751,7 +752,9 @@ void buildCarModel(MeshData* m, int model) {
         default: USE(FULLSIZE); break;
     }
 #undef USE
+    glassShade = model == MODEL_TOW ? 78 : 20;   // see-through cab glass on the tow truck
     loftCar(b, st, n);
+    glassShade = 20;
     const CarShape& cs = carShape(model);
     const Station& F = st[0];
     const Station& R = st[n - 1];

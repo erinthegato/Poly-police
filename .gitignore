@@ -12,3 +12,7 @@ build-vita/
 eboot.bin
 param.sfo
 *.vpk
+install_vita_config.txt
+install_vita_manifest.json
+downloads/
+__pycache__/
