@@ -3,7 +3,7 @@
 
 TouchControls::TouchControls()
     : down(false), finger(-1), startX(0), startY(0), lastX(0), lastY(0), frames(0), dragged(false),
-      target(T_NONE), targetIndex(-1), targetU(0), targetV(0), glanceTime(0), tapCount(0) {}
+      target(T_NONE), targetIndex(-1), targetU(0), targetV(0), glanceTime(0), tapCount(0), scrollAcc(0) {}
 
 TouchControls::Target TouchControls::hitTest(const Scene& s, const Game& g, float x, float y, int* index, float* u, float* v) const {
     *index = -1;
@@ -101,6 +101,7 @@ void TouchControls::update(const TouchPoint* pts, int count, const Scene& s, con
         startX = lastX = p->x;
         startY = lastY = p->y;
         frames = 0;
+        scrollAcc = 0.0f;
         dragged = false;
         target = hitTest(s, g, p->x, p->y, &targetIndex, &targetU, &targetV);
     }
@@ -109,6 +110,13 @@ void TouchControls::update(const TouchPoint* pts, int count, const Scene& s, con
         float dx = p->x - startX, dy = p->y - startY;
         if (dx * dx + dy * dy > 0.03f * 0.03f) dragged = true;
         if (target == T_CONSOLE && targetIndex == 3) in.r3 = true;   // HORN while the finger is on it
+        if (target == T_LAPTOP && dragged && g.cadOpen) {
+            // Drag the CAD page like a phone: finger up scrolls the list down, a line per ~5% of the screen
+            glanceTime = 4.0f;
+            scrollAcc += (lastY - p->y) / 0.05f;
+            while (scrollAcc >= 1.0f) { in.cadScroll++; scrollAcc -= 1.0f; }
+            while (scrollAcc <= -1.0f) { in.cadScroll--; scrollAcc += 1.0f; }
+        }
         if (target == T_VIEW && dragged) {
             if (g.playerInCar()) {
                 // Turn the head: the further you drag, the further you look

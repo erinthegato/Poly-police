@@ -971,16 +971,19 @@ void Game::doAction(int action) {
         cullFlip = !cullFlip;
         openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_CULL);
+        lastSettingsAction = ACT_TOGGLE_CULL;
         return;
     case ACT_TOGGLE_VIBRATION:
         haptics.enabled = !haptics.enabled;
         openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_VIBRATION);
+        lastSettingsAction = ACT_TOGGLE_VIBRATION;
         return;
     case ACT_TOGGLE_MUSIC:
         musicOn = !musicOn;
         openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_MUSIC);
+        lastSettingsAction = ACT_TOGGLE_MUSIC;
         return;
     case ACT_SGT_BACKUP: {
         int v = freePatrolUnit(playerPos());
@@ -1082,12 +1085,14 @@ void Game::doAction(int action) {
         applyPatrolCar();
         openSettingsMenu();
         selectMenuAction(action);
+        lastSettingsAction = action;
         return;
     case ACT_TOGGLE_PARTNER:
         partnerOn = !partnerOn;
         if (partnerOn) spawnPartner(); else removePartner();
         openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_PARTNER);
+        lastSettingsAction = ACT_TOGGLE_PARTNER;
         return;
     case ACT_PARTNER_PLATE:
         say("%s: \"I'll run it. Give me a sec.\"", partnerPed >= 0 && peds[partnerPed].female ? "Reyes" : "Kowalski");
@@ -1098,9 +1103,11 @@ void Game::doAction(int action) {
         if (weather.mode == 0) weather.timer = 300.0f;
         openSettingsMenu();
         selectMenuAction(ACT_WEATHER);
+        lastSettingsAction = ACT_WEATHER;
         return;
     case ACT_SETTINGS:
         openSettingsMenu();
+        if (lastSettingsAction) selectMenuAction(lastSettingsAction);
         return;
     case ACT_SETTINGS_BACK:
         openPauseMenu();
@@ -1117,6 +1124,7 @@ void Game::doAction(int action) {
         perfMode = !perfMode;
         openSettingsMenu();
         selectMenuAction(ACT_TOGGLE_PERF);
+        lastSettingsAction = ACT_TOGGLE_PERF;
         return;
     case ACT_RESPAWN: {
         respawnAtPrecinct();
@@ -1413,13 +1421,22 @@ void Game::startCallout() {
         vehicles[b].heading += 0.6f;   // knocked sideways
         vehicles[a].health = rng.range(5.0f, 25.0f);
         vehicles[b].health = 0.0f;
-        // T-bone: the car at fault has a caved-in nose, the other a crushed door side
-        vehicles[b].dent[Vehicle::DENT_FRONT] = rng.range(0.6f, 0.9f);
-        vehicles[b].brokenLights = 3;
-        vehicles[b].windshieldCracked = true;
-        vehicles[a].dent[rng.chance(0.5f) ? Vehicle::DENT_LEFT : Vehicle::DENT_RIGHT] = rng.range(0.5f, 0.8f);
-        vehicles[a].dent[Vehicle::DENT_FRONT] = rng.range(0.1f, 0.3f);
-        if (rng.chance(0.5f)) vehicles[a].flatTires = rng.chance(0.5f) ? 1 : 2;
+        // Three kinds of wreck: a T-bone (caved-in nose into a door side), a rear-end
+        // (nose into the trunk) or a rollover (the other car only clipped)
+        int scene = (int)(rng.next() % 3);
+        if (scene == 0) {
+            vehicles[b].applyCrash(Vehicle::CRASH_HEAD_ON, rng.range(0.4f, 1.0f), rng.next());
+            vehicles[a].applyCrash(rng.chance(0.5f) ? Vehicle::CRASH_T_BONED_LEFT : Vehicle::CRASH_T_BONED_RIGHT, rng.range(0.2f, 0.8f), rng.next());
+            vehicles[a].dent[Vehicle::DENT_FRONT] = rng.range(0.1f, 0.3f);
+        } else if (scene == 1) {
+            vehicles[b].applyCrash(Vehicle::CRASH_HEAD_ON, rng.range(0.3f, 0.8f), rng.next());
+            vehicles[a].applyCrash(Vehicle::CRASH_REAR_ENDED, rng.range(0.4f, 1.0f), rng.next());
+        } else {
+            vehicles[b].applyCrash(Vehicle::CRASH_ROLLED, rng.range(0.4f, 1.0f), rng.next());
+            vehicles[a].applyCrash(Vehicle::CRASH_HEAD_ON, rng.range(0.0f, 0.3f), rng.next());
+        }
+        vehicles[a].health = rng.range(5.0f, 25.0f);
+        vehicles[b].health = 0.0f;
         ai[a].mode = ai[b].mode = DRIVE_PARKED;
         int hurt = vehicles[a].driver, other = vehicles[b].driver;
         exitVehicle(hurt);

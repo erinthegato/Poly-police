@@ -87,6 +87,8 @@ void Game::updateCad() {
         int total = courtCount + appealCount;
         if (pressed(&Input::down) && caseScroll < total - 1) caseScroll++;
         if (pressed(&Input::up) && caseScroll > 0) caseScroll--;
+        caseScroll += cur.cadScroll;   // Vita: a drag on the page
+        if (caseScroll < 0) caseScroll = 0;
         if (caseScroll > (total > 0 ? total - 1 : 0)) caseScroll = total > 0 ? total - 1 : 0;
     }
     if (cadTab == CAD_BODYCAM && clipCount > 0) {   // D-pad up / down: older and newer clips

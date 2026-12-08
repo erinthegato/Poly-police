@@ -75,6 +75,7 @@ The same game on the Vita, built as `polypolice.vpk` (also on the release page).
   - GPS: tap the map to set a route there.
   - Menus (traffic stops, radio, pause): tap a line to choose it.
   - Drag on the view to look around. On foot, tap to do what the prompt says.
+  - Drag the laptop page up or down to scroll the CASES tab.
 - **Buttons:** R = gas / sprint, L = brake / reverse, Circle = lights, Select = radio,
   Start = pause. Sticks, D-pad and the face buttons work as on the PS3. On a PS TV with a
   DualShock the PS3 layout and rumble are used.
@@ -205,6 +206,9 @@ More of the station house:
 - **Repairs**: park in the lot's paint bay and press Cross on foot (dents, tires, glass, lights).
   Out on the street with a wrecked car, pick **Request a spare car** on the radio: an officer
   drives a fresh cruiser to you, parks it and walks off. Get in and it's your car.
+- **Crash scenes** come in three kinds: a T-bone (a caved-in nose into a crushed door side), a
+  rear-end (nose into the trunk, tail lights smashed) or a rollover (the roof pushed down, glass
+  cracked, scraped all round).
 - **Tow trucks**: a yellow Hudson Towing flatbed comes for your old wreck after a spare, or for
   any car that can't drive when you pick **Request a tow truck** on the radio. It pulls up, winches
   the wreck onto its bed (the flatbed tips into a ramp) and drives off with it. Towed cars end up

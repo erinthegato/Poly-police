@@ -343,6 +343,8 @@ void Scene::addVehicles(const Game& g) {
         for (int k = 0; k < 4; ++k) it->dent[k] = car.dent[k];
         it->dentBox[0] = car.spec().length * 0.5f;
         it->dentBox[1] = car.spec().width * 0.5f;
+        it->dentBox[2] = car.roofCrush;         // roof pushed down (a rolled car)
+        it->dentBox[3] = car.spec().height;
         bool occupied = car.driver >= 0;
         float night = light.night;
         if (car.lightsOn) {
@@ -632,7 +634,8 @@ void Scene::addPeds(const Game& g) {
         if ((p.state == PED_STAFF && p.pose == 1) || (p.state == PED_COMMUTER && p.pose == 1) || rider) hipY = 0.52f;
         Mat4 base = Mat4::trs(Vec3(p.pos, ground), heading) * Mat4::scale(Vec3(p.height, p.height, p.height));
         if (rider) {
-            base = vehicleBody(g.vehicles[p.vehicle]) * Mat4::translation(Vec3(0.44f, 0.08f, 0.06f)) *
+            // Toward the door side of the seat, so nothing reaches the laptop on its console mount
+            base = vehicleBody(g.vehicles[p.vehicle]) * Mat4::translation(Vec3(0.50f, 0.08f, 0.10f)) *
                    Mat4::scale(Vec3(p.height, p.height, p.height));
             walk = run = 0.0f;
         }
@@ -761,6 +764,10 @@ void Scene::addPeds(const Game& g) {
                     upper = shoulder * Mat4::rotationX(0.35f) * Mat4::rotationZ(s * 0.15f);
                     fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.25f + strum) * Mat4::rotationZ(-s * 0.95f);
                 }
+            } else if (rider) {
+                // Riding along: hands resting on the thighs, elbows in, clear of the laptop
+                upper = shoulder * Mat4::rotationX(0.28f) * Mat4::rotationZ(s * 0.05f);
+                fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(0.95f) * Mat4::rotationZ(-s * 0.15f);
             } else if (seated) {
                 upper = shoulder * Mat4::rotationX(0.45f) * Mat4::rotationZ(s * 0.10f);
                 fore = upper * Mat4::translation(Vec3(0, -0.30f, 0)) * Mat4::rotationX(1.15f) * Mat4::rotationZ(-s * 0.25f);

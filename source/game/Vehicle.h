@@ -73,6 +73,10 @@ struct Vehicle {
     uint8_t flatTires;      // bits: 1 front-left, 2 front-right, 4 rear-left, 8 rear-right
     uint8_t brokenLights;   // bits: 1 left headlight, 2 right headlight, 4 left taillight, 8 right taillight
     bool windshieldCracked;
+    float roofCrush;        // 0..1: the roof pushed down (a rolled car)
+    // Ready-made crash looks for scenes (callouts, previews): severity 0..1
+    enum { CRASH_HEAD_ON = 0, CRASH_REAR_ENDED, CRASH_T_BONED_LEFT, CRASH_T_BONED_RIGHT, CRASH_ROLLED, CRASH_KINDS };
+    void applyCrash(int kind, float severity, uint32_t rnd);
     float fireTimer;        // > 0: the wreck is burning
     int carriedBy;          // on a tow truck's bed (that truck's index): no physics, no collisions; -1 = on the road
     float rpm;         // 0..1 engine sound

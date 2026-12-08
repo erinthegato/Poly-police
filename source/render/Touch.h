@@ -29,6 +29,7 @@ private:
     float targetU, targetV;
     float glanceTime;     // seconds left looking down at the controls
     int tapCount;
+    float scrollAcc;      // drag on the CAD page, not yet turned into whole lines
     Target hitTest(const Scene& s, const Game& g, float x, float y, int* index, float* u, float* v) const;
     void tap(const Scene& s, const Game& g, Input& in);
 };

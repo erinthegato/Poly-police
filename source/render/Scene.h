@@ -23,7 +23,7 @@ struct DrawItem {
     float tint[4];    // paint / clothing color, alpha for blended items
     float flash[4];   // x red bar, y blue bar, z headlights/lamps, w brake lights (people: skin color)
     float dent[4];    // cars: crumple of the front, rear, left, right (0..1)
-    float dentBox[4]; // cars: half length, half width (large for everything else)
+    float dentBox[4]; // cars: half length, half width, roof crush, height (large for everything else)
 };
 
 // The same bend the world vertex shader applies (used by the CPU preview renderer)
@@ -33,8 +33,10 @@ inline Vec3 dentVertex(const DrawItem& it, const Vec3& p) {
     float crumple = it.dent[0] * fz + it.dent[1] * rz + it.dent[2] * lx + it.dent[3] * rx;
     float cz = clampf(1.0f - p.z * p.z / (it.dentBox[0] * it.dentBox[0]), 0.0f, 1.0f);
     float sidePush = 0.22f + 0.2f * cz;
+    float hoodK = clampf((p.y - 0.55f) * 2.9f, 0.0f, 1.0f);
+    float roofK = clampf((p.y - it.dentBox[3] * 0.62f) / maxf(it.dentBox[3] * 0.38f, 0.01f), 0.0f, 1.0f) * cz;
     return p + Vec3(it.dent[2] * lx * lx * sidePush - it.dent[3] * rx * rx * sidePush,
-                    -crumple * 0.04f,
+                    -crumple * 0.04f - (it.dent[0] * fz * fz * 0.14f + it.dent[1] * rz * rz * 0.1f) * hoodK - it.dentBox[2] * roofK * 0.42f,
                     it.dent[0] * fz * fz * 0.38f - it.dent[1] * rz * rz * 0.32f);
 }
 

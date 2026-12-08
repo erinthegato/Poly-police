@@ -35,8 +35,12 @@ void main
     // Side hits push the doors in most (the pillars and wheel arches hold), with a buckle in the panel
     float cz = saturate(1.0f - position.z * position.z / (dentBox.x * dentBox.x));
     float sidePush = 0.22f + 0.2f * cz;
+    // A crushed nose: the hood folds DOWN at the front (not up toward the glass); the same for the
+    // trunk lid at the back. A rolled car's roof is pushed down over the cabin.
+    float hoodK = saturate((position.y - 0.55f) * 2.9f);
+    float roofK = saturate((position.y - dentBox.w * 0.62f) / max(dentBox.w * 0.38f, 0.01f)) * cz;
     float3 bent = position + float3(dent.z * lx * lx * sidePush - dent.w * rx * rx * sidePush,
-                                    -crumple * 0.04f,
+                                    -crumple * 0.04f - (dent.x * fz * fz * 0.14f + dent.y * rz * rz * 0.1f) * hoodK - dentBox.z * roofK * 0.42f,
                                     dent.x * fz * fz * 0.38f - dent.y * rz * rz * 0.32f);
     float4 p = float4(bent, 1.0f);
     oPosition = mul(mvp, p);

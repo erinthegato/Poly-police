@@ -252,6 +252,29 @@ int main() {
         canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * 0.875f, 54.0f, &sx, &sy);
         tapAt(game, scene, lib, sx, sy);
         CHECK(game.cadTab == CAD_TABS - 1, "touch: CAD tabs");
+        // The CASES tab with a long docket: drag the page up to scroll down (Vita)
+        game.courtCount = 6;
+        for (int i = 0; i < 6; ++i) { snprintf(game.court[i].name, sizeof(game.court[i].name), "Case %d", i); game.court[i].pc = 0; }
+        canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * (CAD_CASES + 0.5f) / CAD_TABS, 54.0f, &sx, &sy);
+        tapAt(game, scene, lib, sx, sy);
+        CHECK(game.cadTab == CAD_CASES, "touch: the CASES tab");
+        {
+            float ax, ay, bx2, by2;
+            canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * 0.5f, lap.canvasH * 0.85f, &ax, &ay);
+            canvasToScreen(scene, scene.screenCanvas[cabin::LAPTOP], lap.canvasW * 0.5f, lap.canvasH * 0.35f, &bx2, &by2);
+            int before = game.caseScroll;
+            for (int f = 0; f <= 12; ++f) {   // finger down, slides up, lifts
+                Input in;
+                float t = f / 10.0f;
+                TouchPoint tp = {9, ax + (bx2 - ax) * minf(t, 1.0f), ay + (by2 - ay) * minf(t, 1.0f)};
+                touch.update(&tp, f < 12 ? 1 : 0, scene, game, in);
+                game.update(in, 1.0f / 60.0f);
+                scene.build(game, lib, 16.0f / 9.0f);
+            }
+            printf("touch: dragged the CASES page, scroll %d -> %d\n", before, game.caseScroll);
+            CHECK(game.caseScroll > before && game.cadOpen, "touch: dragging the page up scrolls the docket");
+        }
+        game.courtCount = 0; game.caseScroll = 0;
         tapAt(game, scene, lib, 0.5f, 0.2f);
         settle(game, scene, lib);
         const cabin::Screen& gps = cabin::screen(cabin::GPS);

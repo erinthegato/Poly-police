@@ -862,6 +862,17 @@ int main(int argc, char** argv) {
             look(Vec3(e.x, 0.9f, e.z), Vec3(nose.x, 0.45f, nose.z));
             shot(dir, "83_bumper_bend");
         }
+        {   // The crash looks side by side: head-on, rear-ended, T-boned, rolled
+            Vec2 row2 = row + Vec2(60.0f, 0.0f);
+            clearArea(row2 + Vec2(12.0f, 0.0f), 30.0f);
+            const int kinds[4] = {Vehicle::CRASH_HEAD_ON, Vehicle::CRASH_REAR_ENDED, Vehicle::CRASH_T_BONED_RIGHT, Vehicle::CRASH_ROLLED};
+            for (int k = 0; k < 4; ++k) {
+                int v = placeCar(MODEL_SEDAN, row2 + Vec2(k * 7.0f, 0.0f), PI * 0.5f, k == 3 ? 40 : 200, k == 3 ? 90 : 200, k == 3 ? 60 : 205);
+                if (v >= 0) game.vehicles[v].applyCrash(kinds[k], 0.9f, 0x5a5a5u * (k + 1));
+            }
+            look(Vec3(row2.x + 10.5f, 2.0f, row2.z - 12.0f), Vec3(row2.x + 10.5f, 0.7f, row2.z));
+            shot(dir, "85_crash_presets");
+        }
         look(Vec3(row.x + 10.0f, 1.2f, row.z - 4.5f), Vec3(row.x + 5.5f, 0.5f, row.z));
         shot(dir, "61_taxi_side_hit");
         look(Vec3(row.x + 9.0f, 1.6f, row.z - 7.0f), Vec3(row.x + 15.0f, 0.9f, row.z));

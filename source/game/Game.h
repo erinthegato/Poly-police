@@ -20,6 +20,7 @@ struct Input {
     // Touchscreen events (Vita): last for one frame, applied by the first step only
     int menuPick;       // choose this menu line (-1 = none)
     int cadTabPick;     // switch the CAD to this tab (-1 = none)
+    int cadScroll;      // drag on the CAD page: lines to scroll (+ down, - up, 0 none)
     int sirenPick;      // SIREN_WAIL / SIREN_YELP pressed on the controller (-1 = none)
     bool waypointSet;   // a route was tapped on the GPS
     bool glance;        // touch: the driver looks down at the laptop and light controller
@@ -27,7 +28,7 @@ struct Input {
     Vec2 waypointPos;
     Input() { clear(); }
     void clear();
-    void clearTouchEvents() { menuPick = cadTabPick = sirenPick = -1; waypointSet = false; wiperToggle = false; }
+    void clearTouchEvents() { menuPick = cadTabPick = sirenPick = -1; cadScroll = 0; waypointSet = false; wiperToggle = false; }
 };
 
 // ---------------------------------------------------------------- people
@@ -597,6 +598,7 @@ public:
     int iaRepPed;
     int iaReprimands;     // career total (saved)
     bool pauseSettings = false;   // the pause menu is showing its settings page
+    int lastSettingsAction = 0;   // reopen Settings on the item you last changed
     int caseScroll = 0;           // CAD CASES tab: first case / appeal shown
     // ---- The Lieutenant's desk (rank 3+): hand cases to detectives, review footage, add a unit
     int extraUnits;

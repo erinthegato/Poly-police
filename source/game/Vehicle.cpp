@@ -55,11 +55,47 @@ void Vehicle::reset(int model_, const Vec2& p, float heading_) {
     lastImpact = 0;
 }
 
+void Vehicle::applyCrash(int kind, float severity, uint32_t rnd) {
+    float k = clampf(severity, 0.0f, 1.0f);
+    switch (kind) {
+    case CRASH_HEAD_ON:        // nose caved in, both headlights out, the glass cracked
+        dent[DENT_FRONT] = maxf(dent[DENT_FRONT], 0.5f + 0.45f * k);
+        brokenLights |= 3;
+        if (k > 0.3f) windshieldCracked = true;
+        if (rnd & 1) flatTires |= (rnd & 2) ? 1 : 2;
+        break;
+    case CRASH_REAR_ENDED:     // trunk pushed in, tail lights smashed
+        dent[DENT_REAR] = maxf(dent[DENT_REAR], 0.45f + 0.45f * k);
+        brokenLights |= 4 | 8;
+        if (k > 0.7f && (rnd & 1)) flatTires |= (rnd & 2) ? 4 : 8;
+        break;
+    case CRASH_T_BONED_LEFT:   // the doors on one side crushed, that side's tires blown
+    case CRASH_T_BONED_RIGHT: {
+        bool left = kind == CRASH_T_BONED_LEFT;
+        dent[left ? DENT_LEFT : DENT_RIGHT] = maxf(dent[left ? DENT_LEFT : DENT_RIGHT], 0.55f + 0.4f * k);
+        if (k > 0.4f) flatTires |= left ? 1 : 2;
+        if (k > 0.7f) flatTires |= left ? 4 : 8;
+        if (k > 0.5f) windshieldCracked = true;
+        break;
+    }
+    case CRASH_ROLLED:         // roof pushed down, scraped all round, glass gone, lights out
+        roofCrush = maxf(roofCrush, 0.5f + 0.45f * k);
+        for (int z = 0; z < 4; ++z) dent[z] = maxf(dent[z], 0.15f + 0.25f * k * (((rnd >> (z * 3)) & 7) / 7.0f));
+        windshieldCracked = true;
+        brokenLights |= (uint8_t)(rnd & 15) | 1;
+        flatTires |= (uint8_t)((rnd >> 8) & 15);
+        break;
+    default: break;
+    }
+    health = minf(health, 25.0f * (1.0f - k));
+}
+
 void Vehicle::repair() {
     health = 100.0f;
     for (int k = 0; k < 4; ++k) dent[k] = 0.0f;
     flatTires = brokenLights = 0;
     windshieldCracked = false;
+    roofCrush = 0.0f;
     fireTimer = 0.0f;
 }
 

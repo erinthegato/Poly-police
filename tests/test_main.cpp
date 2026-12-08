@@ -1442,6 +1442,16 @@ static void testWeatherAndShifts() {
     CHECK(G->menu.id == MENU_PAUSE && G->pauseSettings, "settings open on their own page (still paused)");
     tap(&Input::circle);
     CHECK(G->menu.id == MENU_PAUSE && !G->pauseSettings, "Circle goes back to the pause menu");
+    {   // Settings reopen on the item you last changed
+        bool music = G->musicOn;
+        selectAction(ACT_TOGGLE_MUSIC);
+        tap(&Input::circle);
+        selectAction(ACT_SETTINGS);
+        CHECK(G->pauseSettings && G->menu.items[G->menu.selected].action == ACT_TOGGLE_MUSIC, "Settings reopen on the last item changed");
+        selectAction(ACT_TOGGLE_MUSIC);   // put it back
+        CHECK(G->musicOn == music, "music back as it was");
+        tap(&Input::circle);
+    }
     selectAction(ACT_SHIFT_NIGHT);
     int m = G->gameMinutes() % 1440;
     printf("  night shift starts at %02d:%02d\n", m / 60, m % 60);
@@ -2229,6 +2239,19 @@ static void testBridgeTraffic() {
 
 // ---- Car damage (dents, tires, lights, repair, spare car) and officer health (body + vest)
 static void testDamage() {
+    {   // Ready-made crash looks
+        Vehicle v;
+        v.reset(MODEL_SEDAN, Vec2(0, 0), 0.0f);
+        v.applyCrash(Vehicle::CRASH_ROLLED, 1.0f, 12345);
+        CHECK(v.roofCrush > 0.9f && v.windshieldCracked && v.health <= 0.0f, "rolled: roof crushed, glass cracked, a write-off");
+        v.reset(MODEL_SEDAN, Vec2(0, 0), 0.0f);
+        CHECK(v.roofCrush == 0.0f, "a fresh car has its roof back");
+        v.applyCrash(Vehicle::CRASH_REAR_ENDED, 0.6f, 2);
+        CHECK(v.dent[Vehicle::DENT_REAR] > 0.6f && (v.brokenLights & 12) == 12 && v.dent[Vehicle::DENT_FRONT] == 0.0f, "rear-ended: trunk in, tail lights out");
+        v.reset(MODEL_SEDAN, Vec2(0, 0), 0.0f);
+        v.applyCrash(Vehicle::CRASH_T_BONED_RIGHT, 0.8f, 0);
+        CHECK(v.dent[Vehicle::DENT_RIGHT] > 0.8f && (v.flatTires & 10) == 10, "T-boned: the door side crushed, its tires blown");
+    }
     printf("[car damage & officer health]\n");
     startFresh(7);
     tap(&Input::triangle);

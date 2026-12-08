@@ -962,8 +962,11 @@ void buildCarModel(MeshData* m, int model) {
             float z = -1.6f + i * 0.25f;
             uint8_t c = i % 2 ? 20 : 235;
             b.color(c, c, c);
-            b.box(Vec3(0.962f, 0.74f, z), Vec3(0.975f, 0.8f, z + 0.25f), false);
-            b.box(Vec3(-0.975f, 0.74f, z), Vec3(-0.962f, 0.8f, z + 0.25f), false);
+            // On the body's surface (the boxy sides are a little wider than the old round ones), so a
+            // dent moves the stripe with the panel instead of leaving it floating or buried
+            float sx = halfWidthAt(st, n, z + 0.125f) + 0.002f;
+            b.box(Vec3(sx, 0.74f, z), Vec3(sx + 0.012f, 0.8f, z + 0.25f), false);
+            b.box(Vec3(-sx - 0.012f, 0.74f, z), Vec3(-sx, 0.8f, z + 0.25f), false);
         }
     }
     b.finish();
