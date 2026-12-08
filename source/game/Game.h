@@ -73,6 +73,7 @@ struct Ped {
     float animPhase;      // walk cycle
     float stamina;        // running from police drains this
     bool resisted;        // fled or fought: arrest is justified
+    bool needsMedical;    // tased or hit by a car: Hudson General clears them before booking
     bool arrestJustified; // decided when the cuffs go on
     int prevState;        // state to return to after being knocked down
     Vec2 fallDir;         // direction they were thrown
@@ -187,7 +188,7 @@ struct AiDriver {
 enum SgtOrder { ORD_NONE = 0, ORD_BACKUP, ORD_CALL, ORD_PERIMETER };
 
 // ---------------------------------------------------------------- UI
-enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT };
+enum MenuId { MENU_NONE = 0, MENU_STOP, MENU_RADIO, MENU_PAUSE, MENU_INTERVIEW, MENU_REPORT, MENU_COURT, MENU_IA };
 
 enum MenuAction {
     ACT_NONE = 0,
@@ -198,7 +199,8 @@ enum MenuAction {
     ACT_TOGGLE_PERF, ACT_WEATHER, ACT_SHIFT_DAY, ACT_SHIFT_NIGHT, ACT_REQUEST_EMS,
     ACT_TOGGLE_PARTNER, ACT_PARTNER_PLATE, ACT_NEXT_CAR, ACT_NEXT_LIVERY, ACT_REQUEST_AIR, ACT_REQUEST_K9,
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
-    ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2
+    ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2,
+    ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -226,7 +228,7 @@ inline bool isNorthportCallout(int t) { return t == CALLOUT_WAREHOUSE || t == CA
 enum CalloutState { CO_IDLE = 0, CO_OFFERED, CO_ACTIVE };
 
 // ---------------------------------------------------------------- CAD (in-car computer)
-enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_SHIFT, CAD_CASES, CAD_TABS };
+enum CadTab { CAD_CALL = 0, CAD_PERSON, CAD_VEHICLE, CAD_LOG, CAD_SHIFT, CAD_CASES, CAD_BODYCAM, CAD_TABS };
 enum UnitStatus { UNIT_AVAILABLE = 0, UNIT_ENROUTE, UNIT_ONSCENE, UNIT_PURSUIT, UNIT_TRANSPORT };
 
 struct CadPerson {
@@ -413,7 +415,7 @@ public:
     int yardClerk;
     // Owners come to collect their cars: walk in to the clerk, show papers (you can check them),
     // then drive out through the gate. Now and then the papers are forged.
-    int yardOwner, yardOwnerSlot, yardOwnerStage;
+    int yardOwner, yardOwnerSlot, yardOwnerStage, yardOwnerStep;
     float yardOwnerTimer;
     bool yardOwnerBad, yardOwnerChecked;
     uint8_t yardReleased;   // slots whose car has gone home this visit
@@ -479,7 +481,7 @@ public:
     int erStory;
     float erPatientTimer;
     void manageHospital(float dt);
-    Vec2 hospitalBay() const { return world.hospitalCurb - Vec2(17.0f, 0.0f); }   // the ER ambulance bay at the curb
+    Vec2 hospitalBay() const { return Vec2(world.hospitalDoor.x - 1.0f, world.hospitalCurb.z); }   // the curb right at the ER doors
     int erNight[3];                         // the night ER: a guard and two more people waiting
     float erAmbulanceTimer;
     int nightDrunk;                         // late at night a drunk sleeps it off in cell B (-1 = none)
@@ -547,6 +549,33 @@ public:
     // Use of force this tour: weapons pointed at someone, taser hits, the unjustified ones
     int shiftDrawn, shiftTased, shiftForceBad;
     int lastCovered;   // who the drawn weapon was last pointed at (counted once per draw)
+    // ---- Bodycam: four frames a second of where everyone was around you; a use of force saves a
+    // clip (10 s before, 4 s after) that the CAD's BODYCAM tab replays as an overhead view
+    struct BodyFrame { Vec2 me; float yaw; Vec2 p[6]; int id[6]; uint8_t kind[6]; uint8_t n; };
+    static const int BODY_FRAMES = 64, BODY_CLIPS = 3, CLIP_FRAMES = 56;
+    BodyFrame bodyRing[BODY_FRAMES];
+    int bodyHead;
+    float bodyTimer;
+    struct BodyClip { BodyFrame f[CLIP_FRAMES]; int frames, eventFrame, subject; char caption[64]; int minutes; bool taser, unjustified; };
+    BodyClip clips[BODY_CLIPS];
+    int clipCount, clipPick, clipPending;   // clipPending: frames still to record after the event (-1 none)
+    void updateBodycam(float dt);
+    void bodycamEvent(int subject, bool taser, bool unjustified, const char* caption);
+    // ---- Internal Affairs: an unjustified use of force means a sit-down at the precinct
+    bool iaPending, iaTold;
+    int iaPed;
+    void manageIA(float dt);
+    void openIA();
+    void iaAnswer(int action);
+    // ---- Hurt prisoners go to Hudson General first; the hospital police watch them on a bed
+    int medPed, medGuard, medStage;   // stage 1 being treated, 2 cleared and waiting for you
+    float medTimer;
+    bool prisonerNeedsMedical() const;
+    void manageMedical(float dt);
+    // ---- Night theft at the impound yard: an alarm, then a car rams out through the gate
+    int yardTheftStage;
+    float yardTheftTimer;
+    void manageYardTheft(float dt);
     void beginShiftStats();
     void openReport();
     int briefingStage;                      // 0 not yet this shift, 1..3 talking, 4 done

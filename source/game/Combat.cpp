@@ -311,6 +311,7 @@ void Game::updateSidearm(float dt) {
         lastCovered = coverTarget;
         shiftDrawn++;
         addCadLog(1, "Use of force: %s drawn", weapon ? "taser" : "sidearm");
+        bodycamEvent(coverTarget, false, false, weapon ? "Taser drawn on a subject" : "Sidearm drawn on a subject");
     }
     // The taser: R2 fires the probes at whoever is in the sights (7.5 m reach, two cartridges)
     if (weapon == 1 && aiming && pistolDraw > 0.8f && cur.r2 > 0.5f && prevInput.r2 <= 0.5f && orderCooldown <= 0.0f) {
@@ -333,6 +334,11 @@ void Game::updateSidearm(float dt) {
             events.tackles++;
             say("*Click-click-click* Suspect: \"Aaagh!\"");
             shiftTased++;
+            s.needsMedical = true;   // probes in the skin: the ER clears them before booking
+            char cap[64];
+            snprintf(cap, sizeof(cap), "Taser fired, %.1f m, %s", d, justified ? "subject resisting" : "subject compliant");
+            bodycamEvent(t, true, !justified, cap);
+            if (!justified) iaPending = true;
             if (justified) {
                 s.resisted = true;
                 notice(2, "Taser hit. They're down: cuff them (hold Square).");

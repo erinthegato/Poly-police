@@ -358,6 +358,18 @@ static void shot(const char* dir, const char* name) {
     render(scene, lib, path);
 }
 
+// A camera spot on the sidewalk that isn't inside a street tree's canopy
+static float treeFreeX(const World& w, float x, float z) {
+    static const float tries[6] = {0.0f, -4.0f, 4.0f, -8.0f, 8.0f, -12.0f};
+    for (int k = 0; k < 6; ++k) {
+        bool clear = true;
+        for (int i = 0; i < w.treeCount && clear; ++i)
+            if ((w.trees[i].pos - Vec2(x + tries[k] + 3.0f, z)).len() < 5.5f) clear = false;   // (looking along +x)
+        if (clear) return x + tries[k];
+    }
+    return x;
+}
+
 static void clearArea(const Vec2& c, float r) {
     for (int v = 0; v < Game::MAX_VEHICLES; ++v)
         if (v != game.playerCar && game.vehicles[v].active && (game.vehicles[v].pos - c).len() < r) {
@@ -413,7 +425,7 @@ int main(int argc, char** argv) {
     // 1) Street level on a cross street, looking down the block
     Vec2 corner = w.nodePos(Node{1, 2});
     clearArea(corner + Vec2(80, 0), 120.0f);
-    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    look(Vec3(treeFreeX(w, corner.x + 14.0f, corner.z + World::ROAD_HALF + 2.0f), 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
     shot(dir, "1_street");
 
     // 2) Car lineup at the curb
@@ -717,14 +729,14 @@ int main(int argc, char** argv) {
     // 5) Night: same street, 3.5 hours later
     in.triangle = true; game.update(in, 1.0f / 60.0f); in.triangle = false;
     game.clock += 30.0f * 60.0f * 3.6f;
-    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    look(Vec3(treeFreeX(w, corner.x + 14.0f, corner.z + World::ROAD_HALF + 2.0f), 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
     shot(dir, "6_night");
 
     // Weather: a rainy evening and a foggy morning on the same street
     game.weather.mode = 1 + WX_RAIN; game.weather.kind = WX_RAIN;
     game.weather.cloud = 1.0f; game.weather.rain = 1.0f; game.weather.wetness = 1.0f; game.weather.fog = 0.0f;
     game.clock -= 30.0f * 60.0f * 2.6f;   // back to about 6 PM
-    look(Vec3(corner.x + 14.0f, 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
+    look(Vec3(treeFreeX(w, corner.x + 14.0f, corner.z + World::ROAD_HALF + 2.0f), 1.7f, corner.z + World::ROAD_HALF + 2.0f), Vec3(corner.x + 60.0f, 6.0f, corner.z - 2.0f));
     shot(dir, "21_rain");
     game.clock += 30.0f * 60.0f * 3.6f;   // night rain
     shot(dir, "22_rain_night");
@@ -848,8 +860,9 @@ int main(int argc, char** argv) {
         mine.reset(mine.model, row + Vec2(-25.0f, 0.0f), PI * 0.5f);
         mine.windshieldCracked = true; mine.flatTires = 1; mine.brokenLights = 1; mine.health = 40.0f;
         me.pos = mine.driverDoorPos();
-        Input t; t.triangle = true; game.update(t, 1.0f / 60.0f);
+        Input t; t.triangle = true;
         Input none;
+        for (int k = 0; k < 4 && !game.playerInCar(); ++k) { me.pos = mine.driverDoorPos(); game.update(none, 1.0f / 60.0f); game.update(t, 1.0f / 60.0f); }
         for (int f = 0; f < 20; ++f) game.update(none, 1.0f / 60.0f);
         shot(dir, "63_cracked_windshield");
         mine.repair();
@@ -1001,6 +1014,37 @@ int main(int argc, char** argv) {
         Vec2 e = r.toWorld(r.width - 1.0f, 0.8f), t = r.toWorld(r.width * 0.35f, r.depth * 0.45f);
         look(Vec3(e.x, 1.7f, e.z), Vec3(t.x, 1.0f, t.z));
         shot(dir, "76_er_night");
+    }
+    // The CAD's bodycam replay: a clip of the officer drawing on someone, seen on the laptop
+    {
+        Ped& me = game.peds[game.playerPed];
+        Vehicle& car = game.vehicles[game.playerCar];
+        me.underground = false;
+        Vec2 spot = w.nodePos(Node{2, 5}) + Vec2(30.0f, World::CURB_OFFSET + 6.0f);
+        clearArea(spot, 40.0f);
+        me.pos = spot;
+        Look guy = {false, false, OUTFIT_HOODIE, HAIR_SHORT, SHOES_SNEAKER, {50, 50, 56}, {40, 40, 50}, 1, {30, 22, 18}};
+        int gp = placePed(spot + Vec2(6.0f, 1.0f), PI, PED_FLEEING, guy);
+        Input none;
+        for (int f = 0; f < 60 * 11; ++f) { game.update(none, 1.0f / 60.0f); if (gp >= 0) game.peds[gp].pos = spot + Vec2(6.0f + (f % 240) * 0.02f, 1.0f); }
+        game.bodycamEvent(gp, true, false, "Taser fired, 5.2 m, subject resisting");
+        for (int f = 0; f < 60 * 5; ++f) game.update(none, 1.0f / 60.0f);
+        if (gp >= 0) game.peds[gp].active = false;
+        car.reset(car.model, spot + Vec2(0.0f, -6.0f), PI * 0.5f);
+        game.applyPatrolCar();
+        me.pos = car.driverDoorPos();
+        Input t; t.triangle = true;
+        for (int k = 0; k < 3 && !game.playerInCar(); ++k) { game.update(none, 1.0f / 60.0f); game.update(t, 1.0f / 60.0f); }
+        game.cadTab = CAD_BODYCAM;
+        game.update(none, 1.0f / 60.0f);
+        Mat4 body = Mat4::trs(Vec3(car.pos, car.groundY + 0.05f), car.heading);
+        Vec3 o, r, d, n;
+        cabin::screenBasis(cabin::LAPTOP, &o, &r, &d, &n);
+        const cabin::Screen& sc2 = cabin::screen(cabin::LAPTOP);
+        Vec3 mid = o + r * (sc2.w * 0.5f) + d * (sc2.h * 0.5f);
+        Vec3 e = body.transformPoint(mid + n * 0.42f), tt = body.transformPoint(mid);
+        game.camPos = e; game.camTarget = tt; game.camRoll = 0;
+        shot(dir, "77_cad_bodycam");
     }
     return 0;
 }

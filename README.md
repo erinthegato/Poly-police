@@ -163,6 +163,8 @@ More of the station house:
   impounded cars, with your wrecks in the first row; the clerk at the trailer reads you the log.
   Owners come in now and then to collect their cars: check their release papers at the window
   (Cross). Most check out and they drive off through the gate; now and then the papers are forged.
+  At night the yard's alarm goes off now and then: get there and someone rams an impounded car out
+  through the gate.
 - **Your sidearm**: on foot, hold **L2** to draw and aim (you walk slowly, no sprinting). Put
   the sights on an armed suspect and press **Cross** to order "Police! Drop the weapon!", or on a
   runner "Show me your hands!". They may comply (hands up, the gun on the ground counts as
@@ -173,6 +175,15 @@ More of the station house:
   enough to cuff them. Two cartridges; fresh ones are in your locker. Tasing someone who wasn't a
   threat is an unjustified use of force (-30). Every time you point a weapon at someone and every
   taser hit goes into the **use-of-force** log: the CAD's Shift tab and your end-of-tour report.
+- **Bodycam**: your camera keeps the last few seconds; drawing on someone or firing the taser saves
+  a clip. The CAD's **CAM** tab replays it as an overhead view (you, the subject, other officers and
+  bystanders, the taser wires) with a timeline; D-pad up/down picks older clips.
+- **Internal Affairs**: after an unjustified use of force, IA waits for you in the precinct's
+  interview room with your bodycam footage. Tell it straight (a reprimand, -50), defend it (the
+  footage says otherwise: suspended for the rest of the tour, -200), or ask for your union rep first.
+- **Hurt prisoners** (tased, or hit by a car) can't be booked until Hudson General clears them:
+  the GPS sends you to the ER bay; stop there and hand them over (Cross). A hospital cop watches
+  them on a bed; when the doctor clears them, collect them inside and take them to the 27th.
 - **Officer health**: on foot you have two bars at the lower right, **HP** (green) and the
   **VEST** (blue); they fade away when you're unhurt with a full vest. Armed suspects shoot back while they run (and a cornered gunman may fire and
   bolt); the vest stops most chest hits until it's spent. Cornered hostile suspects may throw
@@ -385,3 +396,4 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Taser, the ER inside the hospital, the impound yard, vests on officers; desk sergeant, Lt. Moran,
       judge and second dispatcher voiced
 - [x] Use-of-force log, impound releases, ambulance runs to the ER, the night ER
+- [x] Bodycam replays, Internal Affairs, hurt prisoners checked at the ER, the yard alarm

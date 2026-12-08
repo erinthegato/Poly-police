@@ -503,7 +503,11 @@ void Game::updatePolice(float dt) {
                   (partnerCustodyPed >= 0 && peds[partnerCustodyPed].state == PED_IN_CUSTODY);
     bool walking = (custodyPed >= 0 && peds[custodyPed].state == PED_CUFFED) ||
                    (partnerCustodyPed >= 0 && peds[partnerCustodyPed].state == PED_CUFFED);
-    if (seated && !walking) {
+    if (seated && !walking && prisonerNeedsMedical() && world.hospitalInterior >= 0) {
+        // Hurt in the arrest: Hudson General first (manageMedical takes it from the ER bay)
+        hasWaypoint = true;
+        waypoint = hospitalBay();
+    } else if (seated && !walking) {
         hasWaypoint = true;
         waypoint = world.precinctDropoff();
         if (playerInCar() && peds[playerPed].vehicle == playerCar) {
@@ -787,6 +791,7 @@ void Game::doAction(int action) {
         return;
     }
     if (action >= ACT_COURT_A0 && action <= ACT_COURT_A2) { courtAnswerPick(action - ACT_COURT_A0); return; }
+    if (action == ACT_IA_HONEST || action == ACT_IA_DEFEND || action == ACT_IA_REP) { iaAnswer(action); return; }
     if (action == ACT_REPORT_SAVE) { saveRequested = true; menu.id = MENU_NONE; notice(1, "Report filed. Career saved."); return; }
     if (action == ACT_REPORT_SIGN_OFF) {
         // Sign off and come back for the next tour (day after night, night after day)

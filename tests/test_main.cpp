@@ -2658,9 +2658,107 @@ static void testSergeantAndNight() {
     }
 }
 
+// ---- Accountability and aftercare: bodycam clips, Internal Affairs, hurt prisoners, the yard alarm
+static void testAccountability() {
+    printf("[bodycam, IA, hurt prisoners, yard theft]\n");
+    startFresh(31);
+    run(1.0f);
+    Ped& me = G->peds[G->playerPed];
+    if (G->partnerPed >= 0) G->peds[G->partnerPed].pos = me.pos + Vec2(0.0f, 80.0f);
+    // Tase a calm bystander: unjustified, a bodycam clip, Internal Affairs
+    int b = G->spawnPed(me.pos + headingDir(G->camYaw) * 4.0f, 0.0f, 0.0f);
+    CHECK(b >= 0, "a bystander");
+    if (b < 0) return;
+    G->peds[b].state = PED_STANDING;
+    G->peds[b].profile.attitude = ATT_CALM;
+    for (int i = 0; i < Game::MAX_PEDS; ++i)
+        if (i != b && i != G->playerPed && i != G->partnerPed && G->peds[i].active && G->peds[i].vehicle < 0 && (G->peds[i].pos - me.pos).len() < 20.0f) G->peds[i].active = false;
+    tap(&Input::right);
+    held.l2 = 1.0f;
+    run(0.7f);
+    bool hit = false;
+    for (int k = 0; k < 2 && !hit; ++k) {
+        G->camYaw = dirHeading(G->peds[b].pos - me.pos);
+        run(1.0f / 60.0f);
+        held.r2 = 1.0f; run(1.0f / 60.0f); held.r2 = 0.0f; run(1.1f);
+        hit = G->peds[b].state == PED_TACKLED;
+    }
+    held.l2 = 0.0f;
+    CHECK(hit && G->iaPending && G->shiftForceBad > 0, "tasing a calm bystander: unjustified, IA wants a word");
+    CHECK(G->peds[b].needsMedical, "the tased person needs a doctor");
+    run(5.0f);
+    CHECK(G->clipCount >= 1 && G->clips[0].frames > 20 && G->clips[0].taser && G->clips[0].unjustified, "the bodycam saved the clip");
+    bool subjectInClip = false;
+    for (int f = 0; f < G->clips[0].frames; ++f)
+        for (int k = 0; k < G->clips[0].f[f].n; ++k) if (G->clips[0].f[f].id[k] == b) subjectInClip = true;
+    CHECK(subjectInClip, "the subject is in the replay");
+    // Internal Affairs at the precinct
+    const World& w = G->world;
+    if (w.precinctInterior >= 0) {
+        const Interior& pr = w.interiors[w.precinctInterior];
+        me.pos = pr.toWorld(w.deskU, w.deskD);
+        run(1.0f);
+        CHECK(G->iaPed >= 0, "the IA investigator waits in the interview room");
+        me.pos = pr.toWorld(w.interviewU, w.interviewD);
+        run(0.3f);
+        CHECK(strstr(G->prompt, "Internal Affairs") != 0, "you can sit down with IA");
+        tap(&Input::cross);
+        CHECK(G->menu.id == MENU_IA, "the IA interview opens");
+        int sc = G->score;
+        selectAction(ACT_IA_HONEST);
+        CHECK(!G->iaPending && G->score <= sc && G->menu.id == MENU_NONE, "telling it straight: a reprimand");
+        run(0.5f);
+    }
+    // A hurt prisoner: the ER first
+    if (w.hospitalInterior >= 0) {
+        Vehicle& car = G->vehicles[G->playerCar];
+        int pz = G->spawnPed(car.pos, 0.0f, 0.5f);
+        if (pz >= 0) {
+            Ped& p = G->peds[pz];
+            p.state = PED_IN_CUSTODY; p.vehicle = G->playerCar; p.needsMedical = true;
+            car.rearPassenger = pz;
+            G->custodyPed = pz;
+            car.pos = G->hospitalBay() + Vec2(-6.0f, 0.0f);
+            car.heading = dirHeading(Vec2(1, 0)); car.vel = Vec2(0, 0);
+            me.pos = car.driverDoorPos();
+            tap(&Input::triangle);
+            run(0.5f);
+            CHECK(G->playerInCar(), "in the car with a hurt prisoner");
+            CHECK(G->hasWaypoint && (G->waypoint - G->hospitalBay()).len() < 1.0f, "the GPS sends you to Hudson General first");
+            run(0.2f);
+            CHECK(strstr(G->prompt, "ER") != 0, "at the ER bay you can hand him over");
+            tap(&Input::cross);
+            CHECK(G->medStage == 1 && G->peds[pz].state == PED_STAFF && G->medGuard >= 0, "he's on a bed with a hospital cop beside him");
+            run(27.0f);
+            CHECK(G->medStage == 2 && !G->peds[pz].needsMedical, "cleared by the doctor");
+            tap(&Input::triangle);
+            run(0.5f);
+            me.pos = G->peds[pz].pos + Vec2(0.8f, 0.8f);
+            run(0.2f);
+            CHECK(strstr(G->prompt, "prisoner back") != 0, "collect him at the bed");
+            tap(&Input::cross);
+            CHECK(G->custodyPed == pz && G->peds[pz].state == PED_CUFFED && G->medStage == 0, "back in your custody");
+            G->custodyPed = -1;
+            G->peds[pz].active = false;
+        }
+    }
+    // Night alarm at the impound yard: a car rams out through the gate
+    if (w.yard.valid) {
+        G->startShift(23 * 60);
+        me.pos = Vec2((w.yard.gate0 + w.yard.gate1) * 0.5f, w.yard.z0 - 10.0f);
+        run(1.0f);
+        G->yardTheftTimer = 0.0f;
+        run(0.2f);
+        CHECK(G->yardTheftStage == 1 || G->pursuit, "dispatch: alarm at the impound yard");
+        run(1.0f);
+        CHECK(G->pursuit && G->pursuitVehicle >= 0, "he rams out through the gate: pursuit");
+        if (G->pursuit) G->endPursuit(false);
+    }
+}
+
 int main(int argc, char** argv) {
     // "pc_tests interiors" runs just one group while working on it
-    if (argc > 1 && !strcmp(argv[1], "damage")) { testDamage(); testSidearm(); testSergeantAndNight(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
+    if (argc > 1 && !strcmp(argv[1], "damage")) { testDamage(); testSidearm(); testAccountability(); testSergeantAndNight(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     if (argc > 1 && !strcmp(argv[1], "interiors")) { testInteriors(); testPrecinctExtras(); printf("\n%d checks, %d failures\n", checks, failures); return failures ? 1 : 0; }
     testStartAndDrive();
     testHandlingAndCrash();
@@ -2699,6 +2797,7 @@ int main(int argc, char** argv) {
     testBridgeTraffic();
     testDamage();
     testSidearm();
+    testAccountability();
     testSergeantAndNight();
     testRandomSoak();
     printf("\n%d checks, %d failures\n", checks, failures);

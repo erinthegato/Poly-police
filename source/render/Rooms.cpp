@@ -506,6 +506,23 @@ static void musterChairs(RoomBuilder& R, const Prop& p) {
         }
 }
 
+// ER waiting chairs: rows of linked seats on a steel beam, facing the nurses' station (+d).
+// Seat centers: u = u0 + 0.25 + 0.5 i, d = d0 + 0.35 + 0.8 j (people sit there).
+static void waitingChairs(RoomBuilder& R, const Prop& p) {
+    MeshBuilder& b = R.b;
+    for (float d = p.d0 + 0.35f; d < p.d1; d += 0.8f) {
+        b.color(110, 112, 116, MAT_CHROME);
+        R.box(p.u0 + 0.05f, p.u1 - 0.05f, d - 0.03f, d + 0.03f, 0.3f, 0.34f);   // the beam
+        for (float u = p.u0 + 0.25f; u < p.u1 - 0.1f; u += 0.5f) {
+            b.color(40, 70, 120, MAT_INDOOR);
+            R.box(u - 0.2f, u + 0.2f, d - 0.18f, d + 0.18f, 0.40f, 0.45f);                 // seat
+            R.box(u - 0.2f, u + 0.2f, d - 0.22f, d - 0.18f, 0.45f, 0.82f);                 // back (toward the door)
+            b.color(110, 112, 116, MAT_CHROME);
+            R.box(u - 0.02f, u + 0.02f, d - 0.02f, d + 0.02f, 0.0f, 0.3f);                  // leg
+        }
+    }
+}
+
 // Podium with the sector map and the BOLO board on the wall behind it
 static void podium(RoomBuilder& R, const Prop& p) {
     MeshBuilder& b = R.b;
@@ -1018,7 +1035,7 @@ void buildRoom(MeshBuilder& b, const World& w, int index) {
             case PROP_RANK_BOARD: rankBoard(R, p); break;
             case PROP_BOOKING: bookingStation(R, p); break;
             case PROP_INTERVIEW: interviewTable(R, p); break;
-            case PROP_MUSTER: musterChairs(R, p); break;
+            case PROP_MUSTER: if (r.type == INT_HOSPITAL) waitingChairs(R, p); else musterChairs(R, p); break;
             case PROP_PODIUM: podium(R, p); break;
             case PROP_EVIDENCE: evidenceWindow(R, p); break;
             case PROP_JUDGE: judgeBench(R, p); break;

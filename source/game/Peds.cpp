@@ -53,6 +53,7 @@ void Game::movePed(Ped& p, const Vec2& wishDir, float speed, float dt) {
                     p.vel = vehicles[v].vel * 0.75f + n * (1.5f + closing * 0.2f);
                     p.fallDir = p.vel.normalized();
                     if (closing * 0.5f > events.crash) { events.crash = closing * 0.5f; events.crashPos = p.pos; }
+                    if (!p.isPlayer && (p.state == PED_CUFFED || p.state == PED_FLEEING || p.state == PED_HANDS_UP)) p.needsMedical = true;
                     if (p.isPlayer) { say("*You're hit by a car!*"); hurtOfficer(closing * 3.2f, HURT_CAR, vehicles[v].pos); }
                 }
             }

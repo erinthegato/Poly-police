@@ -152,10 +152,14 @@ void Game::init(uint32_t seed) {
     emsUnit = fireUnit = spareUnit = spareCar = -1;
     towTruck = towWreck = -1; towStage = 0; towTimer = 0.0f; towTilt = 0.0f;
     towedCount = 0; yardClerk = -1;
-    yardOwner = yardOwnerSlot = -1; yardOwnerStage = 0; yardOwnerTimer = 60.0f; yardOwnerBad = yardOwnerChecked = false; yardReleased = 0;
+    yardOwner = yardOwnerSlot = -1; yardOwnerStage = yardOwnerStep = 0; yardOwnerTimer = 60.0f; yardOwnerBad = yardOwnerChecked = false; yardReleased = 0;
     for (int k = 0; k < 8; ++k) yardCar[k] = -1;
     lastInterior = -1; evidenceRemind = 0.0f;
     aiming = false; pistolDraw = 0.0f; coverTarget = -1; orderCooldown = 0.0f;
+    bodyHead = 0; bodyTimer = 0.0f; clipCount = 0; clipPick = 0; clipPending = -1;
+    iaPending = iaTold = false; iaPed = -1;
+    medPed = medGuard = -1; medStage = 0; medTimer = 0.0f;
+    yardTheftStage = 0; yardTheftTimer = 480.0f;
     lastCovered = -1; weapon = 0; taserCartridges = TASER_SHOTS; taserWire = 0.0f; taserAt = Vec2(0, 0);
     healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
@@ -454,6 +458,10 @@ void Game::step(float dt) {
     manageTow(dt);
     manageYard(dt);
     updateSidearm(dt);
+    updateBodycam(dt);
+    manageIA(dt);
+    manageMedical(dt);
+    manageYardTheft(dt);
     updateCombat(dt);
     manageReminders(dt);
     updatePartner(dt);
@@ -1040,6 +1048,36 @@ void Game::manageEmergencyUnits(float dt) {
                 notice(1, "Officer: \"Here's your spare, twenty-seven. Keys are in it.\"");
                 hasWaypoint = true;
                 waypoint = car.pos;
+            }
+            continue;
+        }
+        // Ambulance at Hudson General: pull in to the curb at the ER doors, wheel the patient in, leave
+        if (d.toHospital && d.mode == DRIVE_RESPOND && (car.pos - d.respondPos).len() < 32.0f) {
+            Vec2 bay = hospitalBay(), out = world.hospitalOut;
+            float laneZ = bay.z + out.z * (World::CURB_OFFSET - World::LANE_OFFSET);   // the lane next to the curb
+            float dirX = car.forward().x >= 0.0f ? 1.0f : -1.0f;
+            d.mode = DRIVE_LOT;
+            d.lotPath[0] = Vec2(bay.x - dirX * 12.0f, laneZ);
+            d.lotPath[1] = Vec2(bay.x - dirX * 4.0f, bay.z + out.z * 0.8f);
+            d.lotPath[2] = bay;
+            d.lotCount = 3; d.lotStep = (car.pos - d.lotPath[0]).dot(Vec2(dirX, 0.0f)) > 0.0f ? 1 : 0;
+            d.lotExit = false;
+            car.siren = SIREN_OFF;
+            d.sceneTimer = 0.0f;
+        }
+        if (d.toHospital && d.mode == DRIVE_PARKED) {
+            car.lightsOn = false;
+            d.sceneTimer += dt;
+            if (d.sceneTimer > 18.0f) {   // back in service: into the lane and away
+                Node n = world.nearestNode(car.pos);
+                Node a = n, b = n;
+                float dirX = car.forward().x >= 0.0f ? 1.0f : -1.0f;
+                if (world.nodePos(n).x > car.pos.x) a.a--; else b.a++;
+                if (dirX < 0.0f) { Node t = a; a = b; b = t; }
+                if (world.linkExists(a, b)) initAiOnLane(v, a, b);
+                else { d.mode = DRIVE_CRUISE; d.next = pickNextNode(v, d.from, d.to); }
+                ai[v].role = ROLE_CIVILIAN;
+                ai[v].toHospital = false;
             }
             continue;
         }

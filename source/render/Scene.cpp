@@ -986,7 +986,7 @@ void Scene::drawCad(const Game& g, float w, float h) {
     text(tx - 14 - bw + 9, y + 9, unitStatusText(st), 0.42f, white);
     text(tx - 30 - bw - textWidth("UNIT 27", 0.45f), y + 10, "UNIT 27", 0.45f, white);
 
-    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG", "SHIFT", "CASES"};
+    static const char* tabs[CAD_TABS] = {"CALL", "PERSON", "VEHICLE", "LOG", "SHIFT", "CASES", "CAM"};
     float tw = w / CAD_TABS, ty = y + 38;
     rect(x, ty, w, 32, RGBA(18, 24, 34));
     for (int i = 0; i < CAD_TABS; ++i) {
@@ -1089,6 +1089,64 @@ void Scene::drawCad(const Game& g, float w, float h) {
         FIELD("USE OF FORCE", buf, g.shiftForceBad ? red : white);
         snprintf(buf, sizeof(buf), "%+d", g.score - g.shiftStartScore);
         FIELD("POINTS", buf, green);
+    } else if (g.cadTab == CAD_BODYCAM) {
+        // Bodycam replay: an overhead view of the clip, looping, with the moment of the event marked
+        const Game::BodyClip* c = g.clipCount > 0 ? &g.clips[g.clipPick] : 0;
+        if (!c || c->frames < 2) {
+            text(cx, cy + 10, c ? "Clip still recording..." : "No bodycam clips this tour", 0.65f, white);
+            text(cx, cy + 44, "Drawing a weapon or firing the taser saves a clip.", 0.48f, muted);
+        } else {
+            snprintf(buf, sizeof(buf), "CLIP %d/%d  %02d:%02d", g.clipPick + 1, g.clipCount, c->minutes / 60, c->minutes % 60);
+            text(cx, cy, buf, 0.5f, white);
+            text(cx + 260, cy, c->caption, 0.44f, c->unjustified ? red : amber);
+            float mx = cx, my = cy + 30, mw = w - 2 * pad, mh = h - (my - y) - 70;
+            rect(mx, my, mw, mh, RGBA(12, 16, 22));
+            int fi = (int)fmodf(g.clock * 4.0f, (float)(c->frames + 8));   // a short hold at the end
+            if (fi >= c->frames) fi = c->frames - 1;
+            const Game::BodyFrame& f = c->f[fi];
+            const Game::BodyFrame& ev = c->f[c->eventFrame];
+            Vec2 center = ev.me;
+            float sc = mh / 36.0f;   // ~36 m across
+            setClip(mx, my, mw, mh);
+            for (int gl = -3; gl <= 3; ++gl) {   // a faint 6 m grid
+                rect(mx + mw * 0.5f + gl * 6.0f * sc, my, 1, mh, RGBA(26, 32, 42));
+                rect(mx, my + mh * 0.5f + gl * 6.0f * sc, mw, 1, RGBA(26, 32, 42));
+            }
+#define BX(P) (mx + mw * 0.5f + ((P).x - center.x) * sc)
+#define BY(P) (my + mh * 0.5f + ((P).z - center.z) * sc)
+            for (int k = 0; k < f.n; ++k) {
+                bool subj = f.id[k] == c->subject;
+                uint32_t col = subj ? RGBA(240, 70, 60) : (f.kind[k] == 3 ? RGBA(80, 140, 240) : RGBA(150, 155, 165));
+                float r = subj ? 6.0f : 4.0f;
+                rect(BX(f.p[k]) - r, BY(f.p[k]) - r, r * 2, r * 2, col);
+                if (subj && c->taser && fi >= c->eventFrame && fi < c->eventFrame + 6) {   // the probes
+                    Vec2 a = f.me, b2 = f.p[k];
+                    for (int s2 = 0; s2 <= 10; ++s2) {
+                        Vec2 q = a + (b2 - a) * (s2 / 10.0f);
+                        rect(BX(q) - 1, BY(q) - 1, 2, 2, RGBA(250, 220, 80));
+                    }
+                }
+            }
+            // The officer: a blue square with a line showing where they faced
+            rect(BX(f.me) - 6, BY(f.me) - 6, 12, 12, RGBA(60, 200, 255));
+            Vec2 look = f.me + headingDir(f.yaw) * 3.0f;
+            for (int s2 = 1; s2 <= 6; ++s2) {
+                Vec2 q = f.me + (look - f.me) * (s2 / 6.0f);
+                rect(BX(q) - 1, BY(q) - 1, 2, 2, RGBA(60, 200, 255));
+            }
+#undef BX
+#undef BY
+            clearClip();
+            // Timeline with the event marked
+            float ty2 = my + mh + 10, tw2 = mw;
+            rect(mx, ty2, tw2, 6, RGBA(30, 38, 50));
+            rect(mx, ty2, tw2 * (fi + 1) / (float)c->frames, 6, RGBA(80, 140, 220));
+            rect(mx + tw2 * c->eventFrame / (float)c->frames - 2, ty2 - 4, 4, 14, c->unjustified ? red : amber);
+            snprintf(buf, sizeof(buf), "%+.1f s", (fi - c->eventFrame) * 0.25f);
+            text(mx, ty2 + 12, buf, 0.42f, muted);
+            text(mx + 90, ty2 + 12, "You (blue)   Subject (red)   Officers (dark blue)   Others (grey)", 0.38f, muted);
+        }
+        if (g.cadOpen && g.clipCount > 1) hint = "Up/Down  Older / newer clip";
     } else if (g.cadTab == CAD_CASES) {
         // The court docket: what you'll be asked about, straight from your arrest reports
         if (g.courtCount == 0) {

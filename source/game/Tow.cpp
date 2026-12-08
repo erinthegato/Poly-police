@@ -267,13 +267,25 @@ void Game::manageYardOwner(float dt) {
         }
         if (yardOwnerTimer <= 0.0f && !(near && !yardOwnerChecked && yardOwnerBad)) {
             yardOwnerStage = 3;
-            o.state = PED_WALK_TO_CAR;
+            yardOwnerStep = 0;
+            o.state = PED_GOTO;
         }
         return;
     }
     if (yardOwnerStage == 3) {
         int v = o.homeCar;
         if (v < 0 || !vehicles[v].active) { yardOwnerStage = 5; return; }
+        // Down the middle aisle between the rows, then across to the driver's door (not through cars)
+        if (o.state == PED_GOTO) {
+            float aisleZ = (Y.slot[0].z + Y.slot[4].z) * 0.5f;
+            Vec2 pts[2] = {Vec2(Y.x0 + 12.0f, aisleZ), Vec2(vehicles[v].pos.x, aisleZ)};
+            if (yardOwnerStep < 2) {
+                o.target = pts[yardOwnerStep];
+                if ((o.pos - o.target).len() < 0.6f) yardOwnerStep++;
+                return;
+            }
+            o.state = PED_WALK_TO_CAR;
+        }
         if (vehicles[v].driver == yardOwner) {
             // Out through the gate and into the eastbound lane
             AiDriver& a = ai[v];

@@ -83,6 +83,10 @@ void Game::updateCad() {
     if (pressed(&Input::circle)) { cadOpen = false; return; }
     if (pressed(&Input::right)) cadTab = (cadTab + 1) % CAD_TABS;
     if (pressed(&Input::left)) cadTab = (cadTab + CAD_TABS - 1) % CAD_TABS;
+    if (cadTab == CAD_BODYCAM && clipCount > 0) {   // D-pad up / down: older and newer clips
+        if (pressed(&Input::down)) clipPick = (clipPick + 1) % clipCount;
+        if (pressed(&Input::up)) clipPick = (clipPick + clipCount - 1) % clipCount;
+    }
     if (pressed(&Input::cross)) {
         if (cadTab == CAD_CALL && calloutState == CO_OFFERED) {
             startCallout();

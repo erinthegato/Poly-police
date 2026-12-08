@@ -130,7 +130,7 @@ void Game::manageInteriors(float dt) {
                     else say("Rank board: %s. Next, %s: %d / %d points, %d / %d arrests.", rankName(rank), rankName(next),
                              score, rankPoints(next), arrests, rankArrests(next));
                 }
-            } else if ((me - precinctPoint(world.interviewU, world.interviewD)).len() < 1.4f) {
+            } else if ((me - precinctPoint(world.interviewU, world.interviewD)).len() < 1.4f && !iaPending) {
                 // A prisoner in the cells who hasn't been interviewed yet
                 int who = -1;
                 for (int c = 0; c < World::CELLS; ++c) {
@@ -205,7 +205,11 @@ void Game::managePrecinct(float dt) {
     // Booking on foot: walk the cuffed suspect up to the sergeant's desk.
     if (onFoot && playerInterior == pr && custodyPed >= 0 && peds[custodyPed].state == PED_CUFFED &&
         world.interiorAt(peds[custodyPed].pos) == pr) {
-        if ((me - precinctPoint(world.deskU, world.deskD)).len() < 3.0f) bookSuspect();
+        if ((me - precinctPoint(world.deskU, world.deskD)).len() < 3.0f) {
+            if (peds[custodyPed].needsMedical && world.hospitalInterior >= 0) {
+                if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Desk Sgt.: \"He's hurt. Hudson General clears him first.\"");
+            } else bookSuspect();
+        }
         else if (!prompt[0]) snprintf(prompt, sizeof(prompt), "Take your prisoner to the sergeant's desk");
     }
 
@@ -450,8 +454,9 @@ void Game::manageHospital(float dt) {
         if (e >= 0 && (!peds[e].active || peds[e].state != PED_STAFF)) e = -1;
         if (!night && e >= 0) { peds[e].active = false; e = -1; continue; }
         if (night && e < 0) {
-            static const float U[3] = {-1.6f, 0.0f, 0.0f}, Dd[3] = {1.3f, 2.1f, 2.7f};
-            float u = k == 0 ? room.doorU + U[0] : (k == 1 ? 1.6f : room.width - 2.2f);
+            // Seat centers of the waiting chairs (World::furnish / Rooms.cpp waitingChairs)
+            static const float U[3] = {-1.6f, 0.0f, 0.0f}, Dd[3] = {1.3f, 1.6f + 0.35f + 0.8f, 1.6f + 0.35f};
+            float u = k == 0 ? room.doorU + U[0] : (k == 1 ? 0.8f + 0.25f + 0.5f * 6 : room.width - 4.6f + 0.25f + 0.5f * 4);
             Vec2 at = room.toWorld(u, Dd[k]);
             int p = spawnPed(at, 0.0f, 0.2f);
             if (p < 0) continue;

@@ -427,7 +427,7 @@ void World::furnish(Interior& r, Rng& rng) {
         }
         addStaff(r, c, 6.45f, 0, -1, 0);           // the triage nurse behind the station
         addStaff(r, c + 3.5f, D - 4.0f, -1, 0, 0); // the ER doctor, between the bays
-        addStaff(r, 2.0f, 2.0f, 0, -1, 1);         // somebody waiting with an ice pack
+        addStaff(r, 0.8f + 0.25f + 0.5f * 2, 1.6f + 0.35f, 0, 1, 1);   // somebody waiting with an ice pack (on a seat)
         break;
     }
     case INT_PIZZA: {
