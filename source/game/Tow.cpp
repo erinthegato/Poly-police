@@ -131,6 +131,8 @@ void Game::manageYard(float dt) {
     if (d > 200.0f) {
         for (int k = 0; k < 8; ++k) if (yardCar[k] >= 0) { int v = yardCar[k]; yardCar[k] = -1; despawnVehicle(v); }
         if (yardClerk >= 0) { peds[yardClerk].active = false; yardClerk = -1; }
+        if (yardOwner >= 0 && yardOwnerStage < 4 && yardOwner != custodyPed && yardOwner != stopPed) peds[yardOwner].active = false;
+        yardOwner = -1; yardOwnerStage = 0; yardReleased = 0;
         return;
     }
     if (d < 150.0f) {
@@ -141,7 +143,7 @@ void Game::manageYard(float dt) {
             int m = MODELS[r.next() % 6];
             const uint8_t* c = PAINT[r.next() % 6];
             float jitter = r.range(-0.15f, 0.15f);
-            if (yardCar[k] >= 0) continue;
+            if (yardCar[k] >= 0 || (yardReleased & (1 << k))) continue;
             bool taken = false;
             for (int v = 0; v < MAX_VEHICLES; ++v) if (vehicles[v].active && (vehicles[v].pos - Y.slot[k]).len() < 2.5f) taken = true;
             if (taken) continue;
@@ -181,6 +183,7 @@ void Game::manageYard(float dt) {
             }
         }
     }
+    manageYardOwner(dt);
     if (yardClerk >= 0 && !playerInCar() && menu.id == MENU_NONE && !prompt[0] && (peds[playerPed].pos - peds[yardClerk].pos).len() < 2.2f) {
         snprintf(prompt, sizeof(prompt), "Cross: Talk to the impound clerk");
         if (pressed(&Input::cross)) {
@@ -196,4 +199,98 @@ void Game::manageYard(float dt) {
             }
         }
     }
+}
+
+// An owner collecting a car: 1 walking in through the gate, 2 at the clerk with the papers,
+// 3 walking to the car, 4 driving out through the gate (then they're just traffic).
+void Game::manageYardOwner(float dt) {
+    const World::Yard& Y = world.yard;
+    Vec2 mid((Y.x0 + Y.x1) * 0.5f, (Y.z0 + Y.z1) * 0.5f);
+    float gx = (Y.gate0 + Y.gate1) * 0.5f;
+    Vec2 gateOut(gx, Y.z0 - 2.0f), gateIn(gx, Y.z0 + 2.5f), atClerk = Y.clerk + Vec2(0.0f, -1.3f);
+    if (yardOwner >= 0 && !peds[yardOwner].active) { yardOwner = -1; yardOwnerStage = 0; }
+    if (yardOwnerStage == 0) {
+        yardOwnerTimer -= dt;
+        if (yardOwnerTimer > 0.0f || (playerPos() - mid).len() > 110.0f) return;
+        yardOwnerTimer = rng.range(80.0f, 150.0f);
+        // Pick an impounded car (not one of yours)
+        int slot = -1;
+        for (int k = 7; k >= towedCount; --k) if (yardCar[k] >= 0 && vehicles[yardCar[k]].driver < 0 && !vehicles[yardCar[k]].disabled()) { slot = k; break; }
+        if (slot < 0) return;
+        int p = spawnPed(gateOut + Vec2(-4.0f, -0.5f), 0.0f, 0.4f);
+        if (p < 0) return;
+        Ped& o = peds[p];
+        o.state = PED_GOTO;
+        o.target = gateOut;
+        o.homeCar = yardCar[slot];
+        yardOwner = p; yardOwnerSlot = slot; yardOwnerStage = 1;
+        yardOwnerBad = rng.chance(0.22f);
+        yardOwnerChecked = false;
+        if (yardOwnerBad) { o.profile.warrant = WARRANT_FELONY; o.profile.attitude = ATT_NERVOUS; o.profile.fleeChance = 0.45f; }
+        else { o.profile.warrant = WARRANT_NONE; o.profile.fleeChance = 0.0f; }
+        return;
+    }
+    Ped& o = peds[yardOwner];
+    if (yardOwnerStage == 1) {
+        if ((o.pos - o.target).len() < 0.5f) {
+            if ((o.target - gateOut).len() < 0.1f) o.target = gateIn;
+            else if ((o.target - gateIn).len() < 0.1f) o.target = atClerk;
+            else { yardOwnerStage = 2; yardOwnerTimer = 14.0f; o.state = PED_STANDING; o.heading = dirHeading(Y.clerk - o.pos); }
+        }
+        return;
+    }
+    if (yardOwnerStage == 2) {
+        // At the window: the officer can check the papers; otherwise the clerk signs them out
+        if (o.state != PED_STANDING) { yardOwnerStage = 5; return; }   // ran, or you took over
+        yardOwnerTimer -= dt;
+        bool near = !playerInCar() && (peds[playerPed].pos - o.pos).len() < 2.4f;
+        if (near && menu.id == MENU_NONE && !prompt[0] && !yardOwnerChecked) {
+            snprintf(prompt, sizeof(prompt), "Cross: Check the owner's release papers");
+            if (pressed(&Input::cross)) {
+                inputEaten = true;
+                yardOwnerChecked = true;
+                const Vehicle& car = vehicles[o.homeCar];
+                if (yardOwnerBad) {
+                    say("Clerk: \"Officer, the registration on these doesn't match plate %s. Somebody's been busy with a printer.\"", car.plate);
+                    notice(1, "Forged release papers. Run the man's ID (talk to him) and decide.");
+                    stopPed = yardOwner; stopVehicle = -1; stopStage = STOP_STOPPED;
+                    o.profile.idChecked = false;
+                    yardOwnerStage = 5;
+                    score += 10;
+                    return;
+                }
+                say("Owner: \"Here's the registration and the release form. Two hundred bucks to get my own car back...\"");
+                notice(2, "Papers check out (+5). He's free to go.");
+                score += 5;
+                yardOwnerTimer = 0.0f;
+            }
+        }
+        if (yardOwnerTimer <= 0.0f && !(near && !yardOwnerChecked && yardOwnerBad)) {
+            yardOwnerStage = 3;
+            o.state = PED_WALK_TO_CAR;
+        }
+        return;
+    }
+    if (yardOwnerStage == 3) {
+        int v = o.homeCar;
+        if (v < 0 || !vehicles[v].active) { yardOwnerStage = 5; return; }
+        if (vehicles[v].driver == yardOwner) {
+            // Out through the gate and into the eastbound lane
+            AiDriver& a = ai[v];
+            a = AiDriver();
+            a.mode = DRIVE_LOT;
+            float laneZ = Y.z0 - World::ROAD_HALF - World::SIDEWALK + World::LANE_OFFSET;   // the street in front
+            a.lotPath[0] = Vec2(gx, (Y.z0 + Y.z1) * 0.5f);
+            a.lotPath[1] = gateIn;
+            a.lotPath[2] = Vec2(gx, laneZ + 1.0f);
+            a.lotPath[3] = Vec2(gx + 9.0f, laneZ);
+            a.lotCount = 4; a.lotStep = 0; a.lotExit = true;
+            int s = (int)floorf((laneZ) / World::STREET_SPACING + 0.5f), aa = World::RIVER_COL + 2;
+            a.exitFrom = Node{aa, s}; a.exitTo = Node{aa + 1, s};
+            for (int k = 0; k < 8; ++k) if (yardCar[k] == v) { yardCar[k] = -1; yardReleased |= (uint8_t)(1 << k); }
+            yardOwnerStage = 4;
+        }
+        return;
+    }
+    if (yardOwnerStage == 4 || yardOwnerStage == 5) { yardOwner = -1; yardOwnerStage = 0; }
 }

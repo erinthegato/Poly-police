@@ -762,6 +762,7 @@ void Game::beginShiftStats() {
     shiftStartMinutes = gameMinutesF();
     shiftCases = shiftBolos = shiftLeads = 0;
     shiftConvictions = shiftDismissed = 0;
+    shiftDrawn = shiftTased = shiftForceBad = 0;
 }
 
 void Game::openReport() {
@@ -782,10 +783,17 @@ void Game::openReport() {
     addMenuItem(t, ACT_REPORT_INFO, false);
     snprintf(t, sizeof(t), "Points this tour: %+d", pts);
     addMenuItem(t, ACT_REPORT_INFO, false);
+    // Use of force: every time a weapon was pointed at someone, every taser hit
+    if (shiftDrawn + shiftTased > 0) {
+        snprintf(t, sizeof(t), "Use of force: drawn %d, taser %d %s", shiftDrawn % 1000, shiftTased % 1000,
+                 shiftForceBad ? "(review)" : "(justified)");
+        addMenuItem(t, ACT_REPORT_INFO, false);
+    }
     // The lieutenant's word on it
     const char* word;
     int ltLine = -1;
-    if (bad >= 2) { word = "Lt.: \"Too many bad collars. Slow down, get it right.\""; ltLine = VO_LT_BAD; }
+    if (shiftForceBad > 0) word = "Lt.: \"Internal Affairs wants to see you about that taser. Don't make it a habit.\"";
+    else if (bad >= 2) { word = "Lt.: \"Too many bad collars. Slow down, get it right.\""; ltLine = VO_LT_BAD; }
     else if (pts >= 800 || shiftCases > 0) { word = "Lt.: \"Outstanding tour. That goes in your file.\""; ltLine = VO_LT_OUTSTANDING; }
     else if (pts >= 300) { word = "Lt.: \"Solid work out there. Keep it up.\""; ltLine = VO_LT_SOLID; }
     else if (pts > 0) word = "Lt.: \"Quiet tour. They can't all be busy.\"";

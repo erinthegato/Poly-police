@@ -104,7 +104,8 @@ void Game::init(uint32_t seed) {
     }
     for (int c = 0; c < World::CELLS; ++c) { jailPed[c] = -1; cellDoor[c] = 1.0f; }
     nightDrunk = -1; drunkTalk = 0.0f;
-    erPatient = -1; erStory = 0; erPatientTimer = 0.0f;
+    erPatient = -1; erStory = 0; erPatientTimer = 0.0f; erAmbulanceTimer = 60.0f;
+    for (int k = 0; k < 3; ++k) erNight[k] = -1;
     lockupPed = -1; lockupCell = 0; trailSeq = 0;
     interviewPed = -1; pendingLead = 0;
     briefingStage = 0; briefingTimer = 0.0f; briefingPed = -1;
@@ -151,10 +152,11 @@ void Game::init(uint32_t seed) {
     emsUnit = fireUnit = spareUnit = spareCar = -1;
     towTruck = towWreck = -1; towStage = 0; towTimer = 0.0f; towTilt = 0.0f;
     towedCount = 0; yardClerk = -1;
+    yardOwner = yardOwnerSlot = -1; yardOwnerStage = 0; yardOwnerTimer = 60.0f; yardOwnerBad = yardOwnerChecked = false; yardReleased = 0;
     for (int k = 0; k < 8; ++k) yardCar[k] = -1;
     lastInterior = -1; evidenceRemind = 0.0f;
     aiming = false; pistolDraw = 0.0f; coverTarget = -1; orderCooldown = 0.0f;
-    weapon = 0; taserCartridges = TASER_SHOTS; taserWire = 0.0f; taserAt = Vec2(0, 0);
+    lastCovered = -1; weapon = 0; taserCartridges = TASER_SHOTS; taserWire = 0.0f; taserAt = Vec2(0, 0);
     healOfficer(); hitFlash = downTimer = 0.0f; lastCarHealth = 100.0f; timesDown = 0;
     nextAmbientEms = 150.0f;
     partnerPed = -1;
@@ -1041,10 +1043,11 @@ void Game::manageEmergencyUnits(float dt) {
             }
             continue;
         }
-        if (d.mode == DRIVE_RESPOND && (car.pos - d.respondPos).len() < 24.0f) {
+        if (d.mode == DRIVE_RESPOND && (car.pos - d.respondPos).len() < (d.toHospital ? 12.0f : 24.0f)) {
             d.mode = DRIVE_STOPPED;     // on scene: lights stay on, siren off
             car.siren = SIREN_OFF;
             d.sceneTimer = 0.0f;
+            if (d.toHospital) car.lightsOn = false;   // at the ER doors: the crew wheels the patient in
             if (v == emsUnit) notice(1, "Dispatch: EMS on scene.");
             if (v == fireUnit) notice(1, "Dispatch: Fire department on scene.");
         }
@@ -1061,8 +1064,21 @@ void Game::manageEmergencyUnits(float dt) {
                 done = true;
             } else if (v == emsUnit && calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) done = false;
             if (v == fireUnit && calloutState == CO_ACTIVE && calloutType == CALLOUT_CRASH) done = d.sceneTimer > 30.0f;
+            if (done && car.model == MODEL_AMBULANCE && !d.toHospital && world.hospitalBuilding >= 0 && v == emsUnit) {
+                // With a patient on board: to Hudson General, lights on
+                d.toHospital = true;
+                d.mode = DRIVE_RESPOND;
+                d.respondPos = hospitalBay();
+                d.sceneTimer = 0.0f;
+                d.next = pickNextNode(v, d.from, d.to);
+                car.lightsOn = true;
+                car.siren = SIREN_WAIL;
+                emsUnit = -1;
+                done = false;
+            }
             if (done) {
                 // Back in service: drive off and leave
+                d.toHospital = false;
                 d.mode = DRIVE_CRUISE;
                 d.role = ROLE_CIVILIAN;
                 car.lightsOn = v == emsUnit;   // the ambulance runs lights to the hospital
@@ -1072,6 +1088,13 @@ void Game::manageEmergencyUnits(float dt) {
                 if (v == fireUnit) fireUnit = -1;
             }
         }
+    }
+    // An ambulance on its way to the ER that has been stuck for a long time just gets there
+    for (int v = 0; v < MAX_VEHICLES; ++v) {
+        AiDriver& d = ai[v];
+        if (!vehicles[v].active || !d.toHospital || d.mode != DRIVE_RESPOND) continue;
+        d.sceneTimer += dt;
+        if (d.sceneTimer > 240.0f) { d.mode = DRIVE_CRUISE; d.role = ROLE_CIVILIAN; d.toHospital = false; vehicles[v].lightsOn = false; vehicles[v].siren = SIREN_OFF; }
     }
     // Now and then an ambulance or fire engine goes past on another call
     nextAmbientEms -= dt;

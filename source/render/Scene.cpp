@@ -165,6 +165,10 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
         float dist = (m.center - eye).len() - m.radius;
         if (dist > 260.0f || !visible(m.center, m.radius)) continue;
         DrawItem* roomIt = add(MeshLibrary::MESH_ROOM0 + i, PASS_OPAQUE, Mat4());
+        if (roomIt && i == g.world.hospitalInterior && g.lateNight()) {
+            // The ER after midnight: half the overheads off, a cooler cast
+            roomIt->tint[0] = 0.78f; roomIt->tint[1] = 0.8f; roomIt->tint[2] = 0.84f;
+        }
         if (roomIt && i == g.world.precinctInterior) {
             // The night shift: the overheads go down to half, a warmer cast
             float dim = precinctDim(g);
@@ -636,6 +640,7 @@ void Scene::addPeds(const Game& g) {
             int room = g.world.interiorAt(p.pos);
             skin[3] = (room >= 0 || p.underground) ? 2.0f : 1.0f;
             if (room >= 0 && room == g.world.precinctInterior) skin[3] = 2.0f + (1.0f - precinctDim(g));   // dimmed with the room
+            if (room >= 0 && room == g.world.hospitalInterior && g.lateNight()) skin[3] = 2.2f;
         }
         DrawItem* it;
 #define PART(PP, MAT, COLOR) it = add(MeshLibrary::pedMesh(PP, lod), pass, MAT); if (it) { memcpy(it->tint, COLOR, sizeof(float) * 4); memcpy(it->flash, skin, sizeof(float) * 4); }
@@ -1080,6 +1085,8 @@ void Scene::drawCad(const Game& g, float w, float h) {
         int bad = g.mistakes - g.shiftStartMistakes;
         snprintf(buf, sizeof(buf), "%d", bad);
         FIELD("MISTAKES", buf, bad > 0 ? red : white);
+        snprintf(buf, sizeof(buf), "drawn %d  taser %d%s", g.shiftDrawn, g.shiftTased, g.shiftForceBad ? "  UNDER REVIEW" : "");
+        FIELD("USE OF FORCE", buf, g.shiftForceBad ? red : white);
         snprintf(buf, sizeof(buf), "%+d", g.score - g.shiftStartScore);
         FIELD("POINTS", buf, green);
     } else if (g.cadTab == CAD_CASES) {

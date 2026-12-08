@@ -105,7 +105,9 @@ bool World::nearHospitalFront(const Vec2& p) const {
 }
 
 bool World::nearCourtFront(const Vec2& p) const {
-    if (nearHospitalFront(p)) return true;   // (the hospital's ER canopy needs the same clear sidewalk)
+    if (nearHospitalFront(p)) return true;
+    // The impound yard's driveway and the sign posts by the gate
+    if (yard.valid && p.x > yard.gate0 - 4.0f && p.x < yard.gate1 + 4.0f && p.z < yard.z0 + 0.5f && p.z > yard.z0 - SIDEWALK - 1.5f) return true;   // (the hospital's ER canopy needs the same clear sidewalk)
     if (courtInterior < 0) return false;
     const Interior& r = interiors[courtInterior];
     Vec2 rel = p - r.doorPos();

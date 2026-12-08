@@ -948,6 +948,18 @@ int main(int argc, char** argv) {
         shot(dir, "68_hospital_er");
     }
 
+    // Inside Hudson General's ER: the waiting room and the nurses' station, by day and after midnight
+    if (w.hospitalInterior >= 0) {
+        const Interior& r = w.interiors[w.hospitalInterior];
+        Ped& me = game.peds[game.playerPed];
+        me.pos = r.toWorld(r.doorU, 1.5f);
+        Input none;
+        for (int f = 0; f < 60; ++f) game.update(none, 1.0f / 60.0f);
+        Vec2 e = r.toWorld(r.width - 1.0f, 0.8f), t = r.toWorld(r.width * 0.35f, r.depth * 0.45f);
+        look(Vec3(e.x, 1.7f, e.z), Vec3(t.x, 1.0f, t.z));
+        shot(dir, "75_er_waiting");
+    }
+
     // Walking into the diner: the door swings back toward the wall, out of the way
     for (int i = 0; i < w.interiorCount; ++i) {
         const Interior& r = w.interiors[i];
@@ -978,6 +990,17 @@ int main(int argc, char** argv) {
         Vec2 c0 = r.toWorld(w.cells[1].barsU - 0.6f, w.cells[1].benchD), c1 = r.toWorld(w.cells[1].benchU, w.cells[1].benchD);
         look(Vec3(c0.x, 1.55f, c0.z), Vec3(c1.x, 0.8f, c1.z));
         shot(dir, "66_drunk_tank");
+    }
+    // The ER after midnight: dimmer, a guard by the door, more people waiting
+    if (w.hospitalInterior >= 0) {
+        const Interior& r = w.interiors[w.hospitalInterior];
+        Ped& me = game.peds[game.playerPed];
+        me.pos = r.toWorld(r.doorU, 1.5f);
+        Input none;
+        for (int f = 0; f < 90; ++f) game.update(none, 1.0f / 60.0f);
+        Vec2 e = r.toWorld(r.width - 1.0f, 0.8f), t = r.toWorld(r.width * 0.35f, r.depth * 0.45f);
+        look(Vec3(e.x, 1.7f, e.z), Vec3(t.x, 1.0f, t.z));
+        shot(dir, "76_er_night");
     }
     return 0;
 }

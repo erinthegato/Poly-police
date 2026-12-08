@@ -161,6 +161,8 @@ More of the station house:
   the wreck onto its bed (the flatbed tips into a ramp) and drives off with it. Towed cars end up
   at the **Hudson Towing impound yard** in Northport (yellow **T** on the GPS): a fenced lot full of
   impounded cars, with your wrecks in the first row; the clerk at the trailer reads you the log.
+  Owners come in now and then to collect their cars: check their release papers at the window
+  (Cross). Most check out and they drive off through the gate; now and then the papers are forged.
 - **Your sidearm**: on foot, hold **L2** to draw and aim (you walk slowly, no sprinting). Put
   the sights on an armed suspect and press **Cross** to order "Police! Drop the weapon!", or on a
   runner "Show me your hands!". They may comply (hands up, the gun on the ground counts as
@@ -169,7 +171,8 @@ More of the station house:
 - **Taser**: **D-pad right** on foot switches between the pistol and the taser. Aim with L2 and
   fire with **R2**: it reaches 7.5 m and drops a runner, a gunman or someone who squares up long
   enough to cuff them. Two cartridges; fresh ones are in your locker. Tasing someone who wasn't a
-  threat is an unjustified use of force (-30).
+  threat is an unjustified use of force (-30). Every time you point a weapon at someone and every
+  taser hit goes into the **use-of-force** log: the CAD's Shift tab and your end-of-tour report.
 - **Officer health**: on foot you have two bars at the lower right, **HP** (green) and the
   **VEST** (blue); they fade away when you're unhurt with a full vest. Armed suspects shoot back while they run (and a cornered gunman may fire and
   bolt); the vest stops most chest hits until it's spent. Cornered hostile suspects may throw
@@ -182,6 +185,8 @@ More of the station house:
 - **Hudson General's ER** is a real room: waiting chairs, the triage nurse at her station, the ER
   doctor, and three curtained bays. A hurt person sits on one of the beds (a shooting, a mugging, a
   crash): take their statement (Cross, +10). Some of them know who did it, which opens a case.
+  Ambulances bring patients in (the one from your crash call drives to the ER), more often at
+  night; after 22:00 the ER is dimmer, a security guard stands by the door and the waiting room fills up.
 - Officers on duty (your partner, the precinct staff, patrol units) wear outer vest carriers with
   a POLICE placard.
 
@@ -379,3 +384,4 @@ tools/make_font.py  regenerates the HUD font atlas
 - [x] Tow trucks, the sidearm (cover and order), Hudson General Hospital
 - [x] Taser, the ER inside the hospital, the impound yard, vests on officers; desk sergeant, Lt. Moran,
       judge and second dispatcher voiced
+- [x] Use-of-force log, impound releases, ambulance runs to the ER, the night ER

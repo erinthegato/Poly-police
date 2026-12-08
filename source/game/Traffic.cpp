@@ -32,6 +32,7 @@ void Game::initAiOnLane(int v, const Node& from, const Node& to) {
     d.sceneTimer = 0.0f;
     d.order = ORD_NONE;
     d.orderTimer = 0.0f;
+    d.toHospital = false;
 }
 
 Node Game::pickNextNode(int v, const Node& from, const Node& to) {

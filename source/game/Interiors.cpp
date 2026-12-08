@@ -434,6 +434,43 @@ void Game::manageHospital(float dt) {
         }
     }
     if (erPatient >= 0 && d > 110.0f) { peds[erPatient].active = false; erPatient = -1; }
+    // Ambulances pull up at the ER now and then (more often at night)
+    erAmbulanceTimer -= dt;
+    if (erAmbulanceTimer <= 0.0f) {
+        erAmbulanceTimer = lateNight() ? rng.range(60.0f, 110.0f) : rng.range(120.0f, 200.0f);
+        if (d < 180.0f) {
+            int v = dispatchUnit(MODEL_AMBULANCE, hospitalBay());
+            if (v >= 0) { ai[v].toHospital = true; vehicles[v].siren = rng.chance(0.5f) ? SIREN_WAIL : SIREN_OFF; }
+        }
+    }
+    // The night ER: after 22:00 a security guard by the door and more people waiting (seated)
+    bool night = lateNight() && d < 70.0f;
+    for (int k = 0; k < 3; ++k) {
+        int& e = erNight[k];
+        if (e >= 0 && (!peds[e].active || peds[e].state != PED_STAFF)) e = -1;
+        if (!night && e >= 0) { peds[e].active = false; e = -1; continue; }
+        if (night && e < 0) {
+            static const float U[3] = {-1.6f, 0.0f, 0.0f}, Dd[3] = {1.3f, 2.1f, 2.7f};
+            float u = k == 0 ? room.doorU + U[0] : (k == 1 ? 1.6f : room.width - 2.2f);
+            Vec2 at = room.toWorld(u, Dd[k]);
+            int p = spawnPed(at, 0.0f, 0.2f);
+            if (p < 0) continue;
+            Ped& s = peds[p];
+            s.state = PED_STAFF;
+            s.interior = hr;
+            s.target = at;
+            s.pose = k == 0 ? 0 : 1;
+            s.homeHeading = s.heading = dirHeading(k == 0 ? room.across : room.inward);
+            s.interview = 2;
+            if (k == 0) {   // hospital security: dark uniform
+                s.outfit = s.female ? OUTFIT_F_COAT : OUTFIT_JACKET;
+                s.shirt[0] = 26; s.shirt[1] = 28; s.shirt[2] = 36;
+                s.pants[0] = 26; s.pants[1] = 28; s.pants[2] = 36;
+                if (s.hairStyle == HAIR_CAP) s.hairStyle = HAIR_SHORT;
+            }
+            e = p;
+        }
+    }
     if (erPatientTimer > 0.0f) erPatientTimer -= dt;
     if (erPatient < 0 || playerInCar() || playerInterior != hr || menu.id != MENU_NONE || prompt[0]) return;
     Ped& s = peds[erPatient];

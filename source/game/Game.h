@@ -180,6 +180,7 @@ struct AiDriver {
     int lotStep, lotCount;
     bool lotExit;
     Node exitFrom, exitTo;
+    bool toHospital;       // an ambulance driving its patient to Hudson General's ER
     int order;             // a sergeant's radio order this unit is on (SgtOrder), 0 = none
     float orderTimer;
 };
@@ -410,7 +411,14 @@ public:
     int towedCount;
     int yardCar[8];
     int yardClerk;
+    // Owners come to collect their cars: walk in to the clerk, show papers (you can check them),
+    // then drive out through the gate. Now and then the papers are forged.
+    int yardOwner, yardOwnerSlot, yardOwnerStage;
+    float yardOwnerTimer;
+    bool yardOwnerBad, yardOwnerChecked;
+    uint8_t yardReleased;   // slots whose car has gone home this visit
     void manageYard(float dt);
+    void manageYardOwner(float dt);
     bool isYardCar(int v) const { for (int k = 0; k < 8; ++k) if (yardCar[k] == v) return true; return false; }
     int spareUnit;               // a spare cruiser on its way after yours was wrecked (-1: none)
     int spareCar;                // the spare, parked and waiting for you (-1: none)
@@ -471,6 +479,9 @@ public:
     int erStory;
     float erPatientTimer;
     void manageHospital(float dt);
+    Vec2 hospitalBay() const { return world.hospitalCurb - Vec2(17.0f, 0.0f); }   // the ER ambulance bay at the curb
+    int erNight[3];                         // the night ER: a guard and two more people waiting
+    float erAmbulanceTimer;
     int nightDrunk;                         // late at night a drunk sleeps it off in cell B (-1 = none)
     float drunkTalk;                        // cooldown between his mumbles
     float cellDoor[World::CELLS];           // 0 shut .. 1 swung open
@@ -533,6 +544,9 @@ public:
     int shiftStartScore, shiftStartArrests, shiftStartCitations, shiftStartWarnings, shiftStartMistakes, shiftStartEscapes;
     float shiftStartMinutes;
     int shiftCases, shiftBolos, shiftLeads;
+    // Use of force this tour: weapons pointed at someone, taser hits, the unjustified ones
+    int shiftDrawn, shiftTased, shiftForceBad;
+    int lastCovered;   // who the drawn weapon was last pointed at (counted once per draw)
     void beginShiftStats();
     void openReport();
     int briefingStage;                      // 0 not yet this shift, 1..3 talking, 4 done

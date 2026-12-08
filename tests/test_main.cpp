@@ -2412,6 +2412,28 @@ static void testDamage() {
                 CHECK(G->yardClerk >= 0 && strstr(G->prompt, "impound clerk") != 0, "the clerk is at the trailer");
                 tap(&Input::cross);
                 CHECK(strstr(G->subtitle, "HCPD-33") != 0, "the clerk reads you the log");
+                // An owner comes for an impounded car: papers at the window, then out through the gate
+                G->yardOwnerTimer = 0.0f;
+                run(0.1f);
+                CHECK(G->yardOwner >= 0 && G->yardOwnerStage == 1, "an owner walks in to collect a car");
+                if (G->yardOwner >= 0) {
+                    G->yardOwnerBad = false;
+                    G->peds[G->yardOwner].profile.warrant = WARRANT_NONE;
+                    int own = G->yardOwner, car = G->peds[own].homeCar;
+                    for (int k = 0; k < 60 && G->yardOwnerStage == 1; ++k) run(1.0f);
+                    CHECK(G->yardOwnerStage == 2, "the owner is at the clerk's window");
+                    me.pos = G->peds[own].pos + Vec2(1.2f, 0.0f);
+                    run(0.2f);
+                    CHECK(strstr(G->prompt, "papers") != 0, "you can check the papers");
+                    int sc = G->score;
+                    tap(&Input::cross);
+                    CHECK(G->score > sc, "the papers check out");
+                    me.pos = Y.clerk + Vec2(0.0f, -6.0f);
+                    for (int k = 0; k < 40 && G->vehicles[car].driver != own; ++k) run(1.0f);
+                    CHECK(G->vehicles[car].driver == own, "the owner gets in the car");
+                    run(1.0f);
+                    CHECK(G->ai[car].mode == DRIVE_LOT && !G->isYardCar(car), "and drives out through the gate");
+                }
             }
             // Hudson General's ER: walk in, take a statement from the patient
             int hr = G->world.hospitalInterior;
@@ -2432,6 +2454,17 @@ static void testDamage() {
                     tap(&Input::cross);
                     CHECK(G->score > sc && strstr(G->subtitle, "Patient") != 0, "the patient tells you what happened");
                 }
+                // Ambulances pull up at the ER
+                G->erAmbulanceTimer = 0.0f;
+                run(0.1f);
+                int amb = -1;
+                for (int v = 0; v < Game::MAX_VEHICLES; ++v)
+                    if (G->vehicles[v].active && G->vehicles[v].model == MODEL_AMBULANCE && G->ai[v].toHospital) amb = v;
+                CHECK(amb >= 0, "an ambulance heads for the ER");
+                // The night ER: a guard and more people waiting
+                G->startShift(23 * 60);
+                run(1.0f);
+                CHECK(G->erNight[0] >= 0 && G->erNight[1] >= 0 && G->erNight[2] >= 0, "after 22:00 the ER has a guard and a fuller waiting room");
             }
         }
     }
@@ -2476,6 +2509,7 @@ static void testSidearm() {
     run(0.2f);
     for (int k = 0; k < 8 && s.state != PED_HANDS_UP; ++k) { tap(&Input::cross); run(1.3f); G->camYaw = dirHeading(s.pos - me.pos); }
     CHECK(s.state == PED_HANDS_UP && s.profile.searched, "he dropped the gun and put his hands up");
+    CHECK(G->shiftDrawn >= 1, "drawing on him is in the use-of-force log");
     held.l2 = 0.0f;
     run(0.8f);
     CHECK(!G->aiming && G->pistolDraw < 0.1f, "released L2: holstered");
@@ -2503,7 +2537,8 @@ static void testSidearm() {
         }
         CHECK(G->taserCartridges < before, "a cartridge is used");
         CHECK(down, "the taser drops the brawler");
-        CHECK(G->mistakes == mis, "tasing a man who squares up is justified");
+        CHECK(G->mistakes == mis && G->shiftForceBad == 0, "tasing a man who squares up is justified");
+        CHECK(G->shiftTased >= 1, "the taser hit is in the use-of-force log");
         held.l2 = 0.0f;
         run(0.5f);
         G->peds[r].active = false;

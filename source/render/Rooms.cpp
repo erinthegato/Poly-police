@@ -283,12 +283,14 @@ static void backBar(RoomBuilder& R, const Prop& p) {
 
 static void desk(RoomBuilder& R, const Prop& p, bool precinct) {
     MeshBuilder& b = R.b;
-    if (precinct) b.color(110, 72, 42, MAT_INDOOR); else b.color(36, 36, 40, MAT_INDOOR);
+    bool er = R.r.type == INT_HOSPITAL;   // the nurses' station: white laminate with a blue kick panel
+    if (precinct) b.color(110, 72, 42, MAT_INDOOR); else if (er) b.color(225, 228, 226, MAT_INDOOR); else b.color(36, 36, 40, MAT_INDOOR);
     R.box(p.u0, p.u1, p.d0, p.d1, 0.0f, p.h - 0.04f);
-    if (precinct) b.color(140, 95, 58, MAT_INDOOR); else b.color(190, 185, 175, MAT_INDOOR);
+    if (er) { b.color(60, 110, 170, MAT_INDOOR); R.box(p.u0 - 0.01f, p.u1 + 0.01f, p.d0 - 0.01f, p.d0, 0.0f, 0.25f); }
+    if (precinct) b.color(140, 95, 58, MAT_INDOOR); else if (er) b.color(205, 200, 190, MAT_INDOOR); else b.color(190, 185, 175, MAT_INDOOR);
     R.box(p.u0 - 0.05f, p.u1 + 0.05f, p.d0 - 0.06f, p.d1 + 0.04f, p.h - 0.04f, p.h);
     // Raised panels on the front
-    if (precinct) b.color(95, 60, 35, MAT_INDOOR); else b.color(60, 60, 66, MAT_INDOOR);
+    if (precinct) b.color(95, 60, 35, MAT_INDOOR); else if (er) b.color(205, 210, 208, MAT_INDOOR); else b.color(60, 60, 66, MAT_INDOOR);
     for (float u = p.u0 + 0.15f; u + 0.6f < p.u1; u += 0.8f) R.box(u, u + 0.6f, p.d0 - 0.015f, p.d0, 0.2f, p.h - 0.2f, false);
     // Monitors near the front edge, screens facing the people working behind the desk
     for (float u = p.u0 + 0.6f; u < p.u1 - 0.3f; u += precinct ? p.u1 - p.u0 - 1.2f : 1.6f) {

@@ -306,6 +306,12 @@ void Game::updateSidearm(float dt) {
     pistolDraw = approach(pistolDraw, aiming ? 1.0f : 0.0f, dt * (aiming ? 4.5f : 3.0f));
     orderCooldown = maxf(0.0f, orderCooldown - dt);
     coverTarget = aiming && pistolDraw > 0.8f ? aimedTarget() : -1;
+    if (!aiming) lastCovered = -1;
+    if (coverTarget >= 0 && coverTarget != lastCovered) {   // the use-of-force log: once per person per draw
+        lastCovered = coverTarget;
+        shiftDrawn++;
+        addCadLog(1, "Use of force: %s drawn", weapon ? "taser" : "sidearm");
+    }
     // The taser: R2 fires the probes at whoever is in the sights (7.5 m reach, two cartridges)
     if (weapon == 1 && aiming && pistolDraw > 0.8f && cur.r2 > 0.5f && prevInput.r2 <= 0.5f && orderCooldown <= 0.0f) {
         orderCooldown = 1.0f;
@@ -326,11 +332,13 @@ void Game::updateSidearm(float dt) {
             s.brawl = false;
             events.tackles++;
             say("*Click-click-click* Suspect: \"Aaagh!\"");
+            shiftTased++;
             if (justified) {
                 s.resisted = true;
                 notice(2, "Taser hit. They're down: cuff them (hold Square).");
             } else {
                 mistakes++;
+                shiftForceBad++;
                 score = score > 30 ? score - 30 : 0;
                 notice(3, "Unjustified use of force: that person wasn't a threat. -30");
                 addCadLog(2, "Use of force review: taser on a compliant subject");
