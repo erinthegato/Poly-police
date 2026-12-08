@@ -16,3 +16,4 @@ install_vita_config.txt
 install_vita_manifest.json
 downloads/
 __pycache__/
+install_vita_log.txt

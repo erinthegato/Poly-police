@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "../../render/FontData.h"
 #include <vitaGL.h>
+#include <psp2/io/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,25 +29,45 @@ char* readFile(const char* path) {
     return s;
 }
 
+// Writes why a shader failed to ux0:data/PolyPolice/shader_log.txt (the Vita has no console)
+void logShaderError(const char* path, GLuint sh) {
+    sceIoMkdir("ux0:data/PolyPolice", 0777);
+    FILE* f = fopen("ux0:data/PolyPolice/shader_log.txt", "a");
+    if (!f) return;
+    fprintf(f, "shader failed: %s\n", path);
+    if (sh) {
+        static char log[4096];
+        GLsizei n = 0;
+        log[0] = 0;
+        glGetShaderInfoLog(sh, sizeof(log), &n, log);
+        fprintf(f, "%s\n", log);
+    }
+    fclose(f);
+}
+
 GLuint compile(GLenum type, const char* path) {
     char* src = readFile(path);
-    if (!src) return 0;
-    GLuint sh = glCreateShader(type);
+    if (!src) { logShaderError(path, 0); return 0; }
+    // Our shaders are Cg, not GLSL: say so, or vitaGL runs them through its GLSL translator
+    // (which breaks them, and linking the broken program crashes the game).
+    GLuint sh = glCreateShader(type == GL_VERTEX_SHADER ? GL_CG_VERTEX_SHADER_EXT : GL_CG_FRAGMENT_SHADER_EXT);
     GLint len = (GLint)strlen(src);
     glShaderSource(sh, 1, (const GLchar**)&src, &len);
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-    if (!ok) printf("shader failed: %s\n", path);
     free(src);
+    if (!ok) { printf("shader failed: %s\n", path); logShaderError(path, sh); glDeleteShader(sh); return 0; }
     return sh;
 }
 
 // Attribute slots: 0 position, 1 normal, 2 texcoord, 3 color
 GLuint link(const char* vs, const char* fs, bool world) {
+    GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
+    if (!v || !f) return 0;   // never link a shader that didn't compile: vitaGL crashes on it
     GLuint p = glCreateProgram();
-    glAttachShader(p, compile(GL_VERTEX_SHADER, vs));
-    glAttachShader(p, compile(GL_FRAGMENT_SHADER, fs));
+    glAttachShader(p, v);
+    glAttachShader(p, f);
     glBindAttribLocation(p, 0, "position");
     if (world) glBindAttribLocation(p, 1, "normal");
     glBindAttribLocation(p, 2, "texcoord");
@@ -126,6 +147,7 @@ bool Renderer::init() {
 
     worldProg = link("app0:shaders/world_v.cg", "app0:shaders/world_f.cg", true);
     hudProg = link("app0:shaders/hud_v.cg", "app0:shaders/hud_f.cg", false);
+    if (!worldProg || !hudProg) return false;   // the reason is in ux0:data/PolyPolice/shader_log.txt
     uMvp = glGetUniformLocation(worldProg, "mvp");
     uModel = glGetUniformLocation(worldProg, "model");
     uTint = glGetUniformLocation(worldProg, "tint");

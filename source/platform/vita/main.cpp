@@ -238,7 +238,32 @@ int main() {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 
-    if (!renderer.init()) printf("renderer: shaders missing (is libshacccg.suprx installed?)\n");
+    // vitaGL compiles our shaders on the Vita with Sony's shader compiler. Without
+    // ur0:data/libshacccg.suprx that crashes the game with an error code, so check first:
+    // leave a note and go back to the LiveArea instead of crashing.
+    SceIoStat st;
+    if (sceIoGetstat("ur0:data/libshacccg.suprx", &st) < 0 && sceIoGetstat("ur0:data/external/libshacccg.suprx", &st) < 0) {
+        sceIoMkdir("ux0:data/PolyPolice", 0777);
+        FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
+        if (f) {
+            fprintf(f, "Poly Police needs ur0:data/libshacccg.suprx (the shader compiler).\n"
+                       "Extract it once with ShaRKF00D, then start the game again.\n");
+            fclose(f);
+        }
+        sceKernelExitProcess(0);
+        return 0;
+    }
+    if (!renderer.init()) {
+        // Don't crash with an error code: leave a note and go back to the LiveArea
+        FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
+        if (f) {
+            fprintf(f, "Poly Police couldn't compile its shaders.\n"
+                       "Details: ux0:data/PolyPolice/shader_log.txt (please send it to the developer).\n");
+            fclose(f);
+        }
+        sceKernelExitProcess(0);
+        return 0;
+    }
     applyBudgets(false);
     meshes.ps1People = true;
     game.hasPerfOption = true;

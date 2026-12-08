@@ -219,17 +219,20 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
     if (light.night > 0.3f) {
         float k = clampf((light.night - 0.3f) / 0.4f, 0.0f, 1.0f);
         Vec3 heads[4], aims[4];
+        float room[4];   // how far the pool can spread before it reaches the fence
         int np = 0;
         if (g.world.yard.valid) {
             const World::Yard& Y = g.world.yard;
             float zm = (Y.z0 + Y.z1) * 0.5f;
-            heads[np] = Vec3(Y.x0 + 0.5f, 7.25f, zm); aims[np++] = Vec3(Y.x0 + 8.0f, 0.2f, zm);
-            heads[np] = Vec3(Y.x1 - 0.5f, 7.25f, zm); aims[np++] = Vec3(Y.x1 - 8.0f, 0.2f, zm);
+            float zr = (Y.z1 - Y.z0) * 0.5f - 0.6f;
+            heads[np] = Vec3(Y.x0 + 0.5f, 7.25f, zm); room[np] = minf(8.0f, zr); aims[np++] = Vec3(Y.x0 + 8.6f, 0.2f, zm);
+            heads[np] = Vec3(Y.x1 - 0.5f, 7.25f, zm); room[np] = minf(8.0f, zr); aims[np++] = Vec3(Y.x1 - 8.6f, 0.2f, zm);
         }
         if (g.world.lot.valid) {
             const World::Lot& L = g.world.lot;
-            heads[np] = Vec3(L.x0 + 0.5f, 6.25f, L.z1 - 0.85f); aims[np++] = Vec3(L.x0 + 6.5f, 0.18f, L.z1 - 7.0f);
-            heads[np] = Vec3(L.x1 - 0.5f, 6.25f, L.z1 - 0.85f); aims[np++] = Vec3(L.x1 - 6.5f, 0.18f, L.z1 - 7.0f);
+            // Pools inside the fence: centered 7.6 m in from the side and back fences, 7 m across at most
+            heads[np] = Vec3(L.x0 + 0.5f, 6.25f, L.z1 - 0.85f); room[np] = 7.0f; aims[np++] = Vec3(L.x0 + 7.6f, 0.18f, L.z1 - 7.6f);
+            heads[np] = Vec3(L.x1 - 0.5f, 6.25f, L.z1 - 0.85f); room[np] = 7.0f; aims[np++] = Vec3(L.x1 - 7.6f, 0.18f, L.z1 - 7.6f);
         }
         for (int i = 0; i < np; ++i) {
             if ((aims[i] - eye).len() > 220.0f) continue;
@@ -238,15 +241,15 @@ void Scene::build(const Game& g, const MeshLibrary& lib, float aspect) {
             Vec3 yAxis = dir * (-1.0f / Ln);
             Vec3 xAxis = yAxis.cross(Vec3(0, 1, 0)).normalized();
             Vec3 zAxis = xAxis.cross(yAxis).normalized();
-            float r = 6.5f;
+            float r = room[i] * 0.8f;   // the beam's footprint stays inside the pool
             Mat4 cone;
             float X[3] = {xAxis.x, xAxis.y, xAxis.z}, Yv[3] = {yAxis.x, yAxis.y, yAxis.z}, Z[3] = {zAxis.x, zAxis.y, zAxis.z}, T[3] = {heads[i].x, heads[i].y, heads[i].z};
             for (int j = 0; j < 3; ++j) { cone.at(j, 0) = X[j] * r; cone.at(j, 1) = Yv[j] * Ln; cone.at(j, 2) = Z[j] * r; cone.at(j, 3) = T[j]; }
             DrawItem* c = add(MESH_SPOT_CONE, PASS_BLEND, cone);
             if (c) { c->tint[0] = 1.0f; c->tint[1] = 0.86f; c->tint[2] = 0.62f; c->tint[3] = 0.11f * k; }
-            DrawItem* pl = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i]) * Mat4::scale(Vec3(9.5f, 0.05f, 9.5f)));
+            DrawItem* pl = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i]) * Mat4::scale(Vec3(room[i], 0.05f, room[i])));
             if (pl) { pl->tint[0] = 1.0f; pl->tint[1] = 0.82f; pl->tint[2] = 0.55f; pl->tint[3] = 0.2f * k; }
-            DrawItem* hot = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i] + Vec3(0, 0.01f, 0)) * Mat4::scale(Vec3(4.5f, 0.05f, 4.5f)));
+            DrawItem* hot = add(MESH_GLOW_BALL, PASS_BLEND, Mat4::translation(aims[i] + Vec3(0, 0.01f, 0)) * Mat4::scale(Vec3(room[i] * 0.48f, 0.05f, room[i] * 0.48f)));
             if (hot) { hot->tint[0] = 1.0f; hot->tint[1] = 0.88f; hot->tint[2] = 0.66f; hot->tint[3] = 0.14f * k; }
         }
     }

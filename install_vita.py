@@ -32,6 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "install_vita_config.txt"
+LOG = HERE / "install_vita_log.txt"             # every run is added here, for troubleshooting
 MANIFEST = HERE / "install_vita_manifest.json"   # what's on the Vita, file -> crc
 DOWNLOADS = HERE / "downloads"
 
@@ -249,6 +250,22 @@ def check_space(ftp, path, need):
         ])
 
 
+def has_shader_compiler(ftp):
+    """True/False if libshacccg.suprx is (not) on the Vita, None if we can't tell.
+    The game compiles its shaders with it; without it, it can't start."""
+    found = None
+    for folder in ("/ur0:/data", "/ur0:/data/external"):
+        lines = []
+        try:
+            ftp.retrlines("LIST " + folder, lines.append)
+        except (ftplib.Error, OSError, EOFError):
+            continue
+        found = found or False
+        if any(l.split()[-1].lower() == "libshacccg.suprx" for l in lines if l.split()):
+            return True
+    return found
+
+
 def make_dirs(ftp, path, made):
     parts = path.strip("/").split("/")
     cur = ""
@@ -276,6 +293,10 @@ def upload(ftp, src_file, size, remote, label):
             sent[0] = 0
             ftp.storbinary("STOR " + remote, src_file, blocksize=1 << 16, callback=tick)
             say("")
+            # Check it arrived whole: a cut-off eboot.bin makes the game crash on startup
+            got = remote_size(ftp, remote)
+            if got is not None and got != size:
+                raise OSError("only %d of %d bytes arrived" % (got, size))
             return
         except (OSError, ftplib.Error) as e:
             say("")
@@ -384,6 +405,15 @@ def main(argv):
     say("[2/3] Connecting to your Vita at %s:%d" % (ip, port))
     ftp = connect(ip, port)
     say("  connected")
+    shaders = has_shader_compiler(ftp)
+    if shaders is False:
+        say("")
+        say("  [WARNING] ur0:data/libshacccg.suprx is missing on your Vita.")
+        say("            Poly Police compiles its shaders with it and can't start without it")
+        say("            (this is what an error code on startup usually means).")
+        say("            Get it once with the ShaRKF00D app, then start the game.")
+    elif shaders:
+        say("  shader compiler (libshacccg.suprx) found")
 
     say("")
     if exists_dir(ftp, APP_DIR):
@@ -402,7 +432,36 @@ def main(argv):
     say("")
 
 
+class _Tee(object):
+    """Writes to the screen and to install_vita_log.txt (without the progress bar redraws)."""
+    def __init__(self, screen, log):
+        self.screen, self.log = screen, log
+
+    def write(self, text):
+        self.screen.write(text)
+        if "\r" not in text:
+            self.log.write(text)
+
+    def flush(self):
+        self.screen.flush()
+        self.log.flush()
+
+
+def _open_log():
+    try:
+        if LOG.exists() and LOG.stat().st_size > 200000:   # keep the file small: drop old runs
+            LOG.write_text(LOG.read_text(encoding="utf-8", errors="replace")[-100000:], encoding="utf-8")
+        f = open(LOG, "a", encoding="utf-8")
+        f.write("\n\n----- %s  (Python %s, %s) -----\n" % (time.strftime("%Y-%m-%d %H:%M:%S"),
+                                                     sys.version.split()[0], sys.platform))
+        sys.stdout = _Tee(sys.stdout, f)
+        sys.stderr = _Tee(sys.stderr, f)
+    except OSError:
+        pass   # no log is fine
+
+
 if __name__ == "__main__":
+    _open_log()
     code = 0
     try:
         main([a for a in sys.argv[1:] if a != "--no-pause"])
@@ -418,6 +477,8 @@ if __name__ == "__main__":
         say("  [FAIL] Something went wrong. Please send this to the developer:")
         say("")
         traceback.print_exc()
+        say("")
+        say("  This is also saved in install_vita_log.txt next to the installer.")
         code = 1
     finally:
         if os.name == "nt" and "--no-pause" not in sys.argv:

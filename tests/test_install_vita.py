@@ -60,6 +60,7 @@ def main():
     tmp = Path(tempfile.mkdtemp())
     root = tmp / "vita"
     (root / "ux0:" / "data").mkdir(parents=True)
+    (root / "ur0:" / "data").mkdir(parents=True)
     iv.CONFIG = tmp / "cfg.txt"
     iv.MANIFEST = tmp / "manifest.json"
 
@@ -79,11 +80,15 @@ def main():
     print("first install (game not on the Vita yet)")
     log = run(vpk, port)
     check((root / "ux0:/data/polypolice.vpk").exists(), "the VPK lands in ux0:data")
+    check("WARNING] ur0:data/libshacccg.suprx is missing" in log, "warns when the shader compiler is missing")
+    (root / "ur0:/data").mkdir(parents=True, exist_ok=True)
+    (root / "ur0:/data/libshacccg.suprx").write_bytes(b"x")
     check("One-time step" in log, "it explains the one-time VitaShell install")
 
     print("update in place")
     (root / "ux0:/app/PPOL00027").mkdir(parents=True)
     log = run(vpk, port)
+    check("shader compiler (libshacccg.suprx) found" in log, "finds the shader compiler")
     app = root / "ux0:/app/PPOL00027"
     check(all((app / n).read_bytes() == d for n, d in files.items()), "every file copied into ux0:app/PPOL00027")
     check("4 of 4 files changed" in log, "all 4 files were new")

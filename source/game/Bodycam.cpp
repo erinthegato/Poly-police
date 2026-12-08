@@ -7,6 +7,16 @@
 // ================================================================== bodycam
 // Four frames a second: the officer and the six nearest people (what they are: subject / cop / other).
 void Game::updateBodycam(float dt) {
+    // A hard hit in the cruiser starts a dashcam clip (checked every frame: a crash lasts one frame)
+    lastDashCrash = maxf(0.0f, lastDashCrash - dt);
+    if (playerInCar() && events.crash > 10.0f && lastDashCrash <= 0.0f && (events.crashPos - vehicles[playerCar].pos).len() < 6.0f) {
+        lastDashCrash = 20.0f;
+        int other = -1;
+        float best = 8.0f;
+        for (int v = 0; v < MAX_VEHICLES; ++v)
+            if (vehicles[v].active && v != playerCar && (vehicles[v].pos - events.crashPos).len() < best) { best = (vehicles[v].pos - events.crashPos).len(); other = v; }
+        dashcamEvent(other, other >= 0 ? "Collision with another vehicle" : "Collision");
+    }
     bodyTimer += dt;
     if (bodyTimer < 0.25f) return;
     bodyTimer -= 0.25f;
@@ -50,16 +60,6 @@ void Game::updateBodycam(float dt) {
         }
         cd[slot] = d;
         f.c[slot] = c.pos; f.ch[slot] = c.heading; f.cid[slot] = v;
-    }
-    // A hard hit in the cruiser starts a dashcam clip
-    lastDashCrash = maxf(0.0f, lastDashCrash - 0.25f);
-    if (playerInCar() && events.crash > 10.0f && lastDashCrash <= 0.0f && (events.crashPos - vehicles[playerCar].pos).len() < 6.0f) {
-        lastDashCrash = 20.0f;
-        int other = -1;
-        float best = 8.0f;
-        for (int v = 0; v < MAX_VEHICLES; ++v)
-            if (vehicles[v].active && v != playerCar && (vehicles[v].pos - events.crashPos).len() < best) { best = (vehicles[v].pos - events.crashPos).len(); other = v; }
-        dashcamEvent(other, other >= 0 ? "Collision with another vehicle" : "Collision");
     }
     bodyHead++;
     // Finish a clip: copy the last frames once the 4 seconds after the event are in
@@ -391,7 +391,10 @@ void Game::manageCitizens(float dt) {
             s.target = at;
             s.pose = 0;
             s.interview = 2;
-            s.homeHeading = s.heading = dirHeading(room.inward);
+            {   // facing the desk sergeant, not the street
+                Vec2 desk = precinctPoint(world.deskU, world.deskD);
+                s.homeHeading = s.heading = dirHeading((desk - at).normalized());
+            }
             citizenKind = complaintsDue > 0 ? 1 : 2;
             if (citizenKind == 1) complaintsDue--; else thanksDue--;
             citizenPed = p;

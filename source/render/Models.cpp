@@ -20,27 +20,67 @@ struct Station {
 };
 
 // 9 profile points from the bottom of the side up to the roof center (right side).
+// Late-80s boxy: slab sides, a tight radius at the rocker, a crisp edge at the belt, flat hood
+// and roof, and fairly upright glass (the Vice City look rather than modern rounded panels).
 static void profile(const Station& s, Vec3 P[9]) {
     float hw = s.hw;
-    P[0] = Vec3(hw * 0.86f, s.yb, s.z);
-    P[1] = Vec3(hw * 0.97f, s.yb + 0.07f, s.z);
-    P[2] = Vec3(hw, s.yb + 0.26f, s.z);
+    P[0] = Vec3(hw * 0.94f, s.yb, s.z);
+    P[1] = Vec3(hw * 0.99f, s.yb + 0.05f, s.z);
+    P[2] = Vec3(hw, s.yb + 0.2f, s.z);
     // Keep the profile rising monotonically (short nose/tail stations would otherwise fold back).
-    float y3 = maxf(lerpf(s.yb, s.belt, 0.74f), s.yb + 0.30f);
+    float y3 = maxf(lerpf(s.yb, s.belt, 0.8f), s.yb + 0.26f);
     float belt = maxf(s.belt, y3 + 0.03f);
-    P[3] = Vec3(hw * 0.995f, y3, s.z);
-    P[4] = Vec3(hw * 0.95f, belt, s.z);
+    P[3] = Vec3(hw, y3, s.z);
+    P[4] = Vec3(hw * 0.985f, belt, s.z);
     if (s.high) {
-        P[5] = Vec3(lerpf(hw * 0.95f, s.rhw, 0.55f), s.belt + (s.roof - s.belt) * 0.6f, s.z);
-        P[6] = Vec3(s.rhw, s.roof - 0.035f, s.z);
+        P[5] = Vec3(lerpf(hw * 0.985f, s.rhw, 0.82f), lerpf(belt, s.roof, 0.82f), s.z);
+        P[6] = Vec3(s.rhw, s.roof - 0.02f, s.z);
         P[7] = Vec3(s.rhw * 0.55f, s.roof, s.z);
-        P[8] = Vec3(0.0f, s.roof + 0.02f, s.z);
+        P[8] = Vec3(0.0f, s.roof + 0.005f, s.z);
     } else {
-        P[5] = Vec3(hw * 0.82f, belt + 0.02f, s.z);
-        P[6] = Vec3(hw * 0.60f, belt + 0.035f, s.z);
-        P[7] = Vec3(hw * 0.30f, belt + 0.045f, s.z);
-        P[8] = Vec3(0.0f, belt + 0.05f, s.z);
+        P[5] = Vec3(hw * 0.93f, belt + 0.025f, s.z);
+        P[6] = Vec3(hw * 0.62f, belt + 0.03f, s.z);
+        P[7] = Vec3(hw * 0.31f, belt + 0.032f, s.z);
+        P[8] = Vec3(0.0f, belt + 0.033f, s.z);
     }
+}
+
+// Squares up a body's stations: nearly constant width end to end, flat hood and trunk lids
+// that end in an upright nose and tail, and a wider, flatter roof.
+static int boxify(const Station* in, int n, Station* out) {
+    float maxHw = 0.0f, midYb = 1e9f, hoodTop = 0.0f, deckTop = 0.0f;
+    int firstHigh = n, lastHigh = -1;
+    for (int i = 0; i < n; ++i) {
+        maxHw = maxf(maxHw, in[i].hw);
+        midYb = minf(midYb, in[i].yb);
+        if (in[i].high) { if (i < firstHigh) firstHigh = i; lastHigh = i; }
+    }
+    for (int i = 0; i < n; ++i) {
+        if (i < firstHigh) hoodTop = maxf(hoodTop, in[i].belt);
+        if (i > lastHigh) deckTop = maxf(deckTop, in[i].belt);
+    }
+    for (int i = 0; i < n; ++i) {
+        Station s = in[i];
+        bool end = i == 0 || i == n - 1;
+        s.hw = maxHw * (end ? 0.965f : 1.0f);
+        s.yb = midYb + (end ? 0.05f : 0.0f);
+        if (i < firstHigh) s.belt = maxf(s.belt, hoodTop - (i == 0 ? 0.09f : 0.04f));   // flat hood, upright nose
+        if (i > lastHigh && lastHigh >= 0) s.belt = maxf(s.belt, deckTop - (i == n - 1 ? 0.07f : 0.03f));
+        if (!s.high) s.roof = s.belt;
+        else s.rhw = maxf(s.rhw, maxHw * 0.86f);
+        out[i] = s;
+    }
+    // More upright windshield and rear glass: pull the roof's first station forward and the
+    // trunk's first station back toward the cabin (not on vans and trucks, already upright)
+    if (firstHigh > 0 && firstHigh < n && lastHigh >= firstHigh) {
+        float rake = out[firstHigh].z - out[firstHigh - 1].z;
+        if (rake > 0.35f) out[firstHigh].z = out[firstHigh - 1].z + rake * 0.62f;
+        if (lastHigh + 1 < n) {
+            float back = out[lastHigh + 1].z - out[lastHigh].z;
+            if (back > 0.35f) out[lastHigh + 1].z = out[lastHigh].z + back * 0.6f;
+        }
+    }
+    return n;
 }
 
 static uint8_t glassShade = 20;   // the side and windshield glass (the tow truck's cab is lighter)
@@ -79,7 +119,7 @@ static void loftCar(MeshBuilder& b, const Station* st, int n) {
         if (end == 0) b.tri(c, P[0], mirrorX(P[0]));
         else b.tri(c, mirrorX(P[0]), P[0]);
     }
-    b.smoothFrom(start, 38.0f);   // smooth, glossy panels; creases at the hood and roof edges stay crisp
+    b.smoothFrom(start, 24.0f);   // flat panels with crisp edges at the belt, hood and roof
 }
 
 // Width of the body at a given z (for placing trim on the surface).
@@ -752,6 +792,8 @@ void buildCarModel(MeshData* m, int model) {
         default: USE(FULLSIZE); break;
     }
 #undef USE
+    Station boxed[16];
+    if (n <= 16) { boxify(st, n, boxed); st = boxed; }
     glassShade = model == MODEL_TOW ? 78 : 20;   // see-through cab glass on the tow truck
     loftCar(b, st, n);
     glassShade = 20;

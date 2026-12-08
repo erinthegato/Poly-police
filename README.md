@@ -85,6 +85,11 @@ so you can read what happened. Before copying it checks the memory card has room
 can tell it. Options: `--full` sends every file, `--vpk file.vpk` uses a VPK you
 already have, `--ip 192.168.1.23` skips the saved IP.
 
+**If it won't start:** the game needs `ur0:data/libshacccg.suprx` (the installer warns if it's
+missing). If the shaders can't be compiled, the game goes back to the LiveArea and leaves
+`ux0:data/PolyPolice/error.txt` and `shader_log.txt` explaining why. Each installer run is
+logged in `install_vita_log.txt` next to the installer.
+
 **Install by hand:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
 when the game starts, which needs `ur0:data/libshacccg.suprx`. Most vitaGL games need it too;
 if you don't have it, extract it once with ShaRKF00D.

@@ -2791,6 +2791,21 @@ static void testAccountability() {
             CHECK(!G->cadOpen || (G->clipShown == 0 && G->clipPlay > 0.5f && G->clipPlay < 1.5f), "the replay starts when the clip comes up");
             G->cadOpen = false;
             G->endPursuit(false);
+            // A hard crash in the cruiser saves a clip too
+            run(5.0f);
+            if (G->playerInCar()) {
+                Vehicle& mine = G->vehicles[G->playerCar];
+                Vehicle& them = G->vehicles[v];
+                them.pos = mine.pos + mine.forward() * 7.0f; them.heading = mine.heading; them.vel = Vec2(0, 0);
+                mine.vel = mine.forward() * 22.0f;
+                G->lastDashCrash = 0.0f;
+                int n0 = G->clipCount;
+                run(1.0f);
+                CHECK((G->clipCount > n0 || G->clipCount == Game::BODY_CLIPS) && G->clips[0].dash && strstr(G->clips[0].caption, "Collision"),
+                      "a hard crash saves a dashcam clip");
+                printf("  crash clip: %s\n", G->clips[0].caption);
+            }
+            if (G->pursuit) G->endPursuit(false);
         }
     }
     // Citizens at the desk: a warning earns a thank-you visit; the Lieutenant's desk at rank 3
@@ -2802,6 +2817,9 @@ static void testAccountability() {
         run(1.0f);
         CHECK(G->citizenPed >= 0, "a citizen waits at the desk");
         if (G->citizenPed >= 0) {
+            const Ped& cz = G->peds[G->citizenPed];
+            Vec2 toDesk = (pr.toWorld(w.deskU, w.deskD) - cz.pos).normalized();
+            CHECK(headingDir(cz.homeHeading).dot(toDesk) > 0.8f, "the citizen faces the desk (turning to you when you come close)");
             me.pos = G->peds[G->citizenPed].pos + Vec2(0.0f, 0.0f) + pr.inward * -1.0f;
             run(0.3f);
             CHECK(strstr(G->prompt, "citizen") != 0, "you can talk to the citizen");
