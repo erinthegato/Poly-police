@@ -358,6 +358,14 @@ static void shot(const char* dir, const char* name) {
     render(scene, lib, path);
 }
 
+// The Vita's loading screen (replaces vitaGL's splash while the city loads)
+static void loadingShot(const char* dir) {
+    char path[256];
+    snprintf(path, sizeof(path), "%s/82_loading.ppm", dir);
+    scene.buildLoading("sending models to the GPU (480/1250)", 0.7f);
+    render(scene, lib, path);
+}
+
 // A camera spot on the sidewalk that isn't inside a street tree's canopy
 static float treeFreeX(const World& w, float x, float z) {
     static const float tries[6] = {0.0f, -4.0f, 4.0f, -8.0f, 8.0f, -12.0f};
@@ -1089,5 +1097,6 @@ int main(int argc, char** argv) {
             shot(dir, "80_cad_dashcam");
         }
     }
+    loadingShot(dir);
     return 0;
 }

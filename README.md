@@ -87,7 +87,9 @@ already have, `--ip 192.168.1.23` skips the saved IP.
 
 **If it won't start:** the game needs `ur0:data/libshacccg.suprx` (the installer warns if it's
 missing). If the shaders can't be compiled, the game goes back to the LiveArea and leaves
-`ux0:data/PolyPolice/error.txt` and `shader_log.txt` explaining why. Each installer run is
+`ux0:data/PolyPolice/error.txt` and `shader_log.txt` explaining why. While it loads, the game
+shows each step on screen and writes it to `ux0:data/PolyPolice/boot_log.txt` (with free
+memory), so if it ever stops loading, that file says where. Each installer run is
 logged in `install_vita_log.txt` next to the installer.
 
 **Crash dumps:** if the Vita shows an error code, copy the newest

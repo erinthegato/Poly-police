@@ -1516,6 +1516,34 @@ bool Scene::canvasPoint(int ci, float sx, float sy, float* u, float* v) const {
     return w > 0.0f;
 }
 
+// ================================================================== loading screen
+void Scene::buildLoading(const char* step, float progress) {
+    itemCount = 0;
+    hudQuadCount = 0;
+    canvasCount = 0;
+    interiorVisible = false;
+    overlayCanvas = 0;
+    eye = Vec3(0, 0, 0);
+    light.sunDir = Vec3(0, 1, 0);
+    light.sunColor = light.skyColor = light.horizonColor = light.groundColor = Vec3(0, 0, 0);
+    light.fogColor = Vec3(0.03f, 0.035f, 0.05f);
+    light.fogStart = 0.0f; light.fogRange = 1.0f; light.fogMax = 0.0f;
+    light.night = light.wetness = light.puddles = light.rain = 0.0f;
+    Mat4 ortho;
+    ortho.at(0, 0) = 2.0f / HUD_W; ortho.at(0, 3) = -1.0f;
+    ortho.at(1, 1) = -2.0f / HUD_H; ortho.at(1, 3) = 1.0f;
+    beginCanvas(ortho, false, false);
+    const char* title = "POLY POLICE";
+    text((HUD_W - textWidth(title, 1.6f)) * 0.5f, HUD_H * 0.4f, title, 1.6f, RGBA(235, 238, 245));
+    const char* sub = "Hudson City Police Department";
+    text((HUD_W - textWidth(sub, 0.6f)) * 0.5f, HUD_H * 0.4f + 62.0f, sub, 0.6f, RGBA(120, 150, 210));
+    float bw = 420.0f, bx = (HUD_W - bw) * 0.5f, by = HUD_H * 0.62f;
+    rect(bx, by, bw, 6.0f, RGBA(40, 46, 60));
+    rect(bx, by, bw * clampf(progress, 0.0f, 1.0f), 6.0f, RGBA(70, 120, 230));
+    text((HUD_W - textWidth(step, 0.5f)) * 0.5f, by + 18.0f, step, 0.5f, RGBA(150, 156, 170));
+    endCanvas();
+}
+
 // ================================================================== flat overlay (minimal)
 void Scene::drawOverlay(const Game& g) {
     overlayCanvas = canvasCount;

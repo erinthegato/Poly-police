@@ -9,6 +9,8 @@
 #include <psp2/power.h>
 #include <psp2/rtc.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/fcntl.h>
+#include <psp2/kernel/sysmem.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,6 +231,27 @@ static void applyBudgets(bool fast) {
     renderer.setPerformance(fast);
 }
 
+// ------------------------------------------------------------------ boot log + loading screen
+// Each step is appended to ux0:data/PolyPolice/boot_log.txt (opened and closed every time, so
+// the lines survive a hang or a crash), and once the shaders are up it's shown on screen too.
+static bool screenReady = false;
+static void bootStep(const char* step, float progress) {
+    SceKernelFreeMemorySizeInfo mem;
+    memset(&mem, 0, sizeof(mem));
+    mem.size = sizeof(mem);
+    sceKernelGetFreeMemorySize(&mem);
+    char line[200];
+    int n = snprintf(line, sizeof(line), "%8.2f s  %-34s free: user %d KB, cdram %d KB, phycont %d KB\n",
+                     sceKernelGetProcessTimeWide() / 1000000.0, step, mem.size_user / 1024, mem.size_cdram / 1024, mem.size_phycont / 1024);
+    SceUID f = sceIoOpen("ux0:data/PolyPolice/boot_log.txt", SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0777);
+    if (f >= 0) { sceIoWrite(f, line, n); sceIoClose(f); }
+    if (screenReady) {
+        scene.buildLoading(step, progress);
+        renderer.draw(scene, false);
+        renderer.flip();
+    }
+}
+
 // ------------------------------------------------------------------ main
 int main() {
     scePowerSetArmClockFrequency(444);
@@ -241,6 +264,9 @@ int main() {
     // vitaGL compiles our shaders on the Vita with Sony's shader compiler. Without
     // ur0:data/libshacccg.suprx that crashes the game with an error code, so check first:
     // leave a note and go back to the LiveArea instead of crashing.
+    sceIoMkdir("ux0:data/PolyPolice", 0777);
+    sceIoRemove("ux0:data/PolyPolice/boot_log.txt");   // a fresh log every start
+    bootStep("starting", 0.0f);
     SceIoStat st;
     if (sceIoGetstat("ur0:data/libshacccg.suprx", &st) < 0 && sceIoGetstat("ur0:data/external/libshacccg.suprx", &st) < 0) {
         sceIoMkdir("ux0:data/PolyPolice", 0777);
@@ -253,6 +279,7 @@ int main() {
         sceKernelExitProcess(0);
         return 0;
     }
+    bootStep("compiling shaders", 0.02f);
     if (!renderer.init()) {
         // Don't crash with an error code: leave a note and go back to the LiveArea
         FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
@@ -264,35 +291,54 @@ int main() {
         sceKernelExitProcess(0);
         return 0;
     }
+    screenReady = true;          // from here on the loading screen replaces vitaGL's splash
+    bootStep("shaders ready", 0.05f);
     applyBudgets(false);
     meshes.ps1People = true;
     game.hasPerfOption = true;
 
+    bootStep("loading sounds and music", 0.08f);
     loadSounds();
+    bootStep("starting audio", 0.15f);
     initAudio();
 
     SceDateTime now;
     sceRtcGetCurrentClockLocalTime(&now);
+    bootStep("building Hudson City", 0.18f);
     game.init((uint32_t)(now.hour * 3600 + now.minute * 60 + now.second + now.microsecond) | 1u);
+    bootStep("loading your save", 0.25f);
     loadSave();
+    bootStep("building models", 0.3f);
     meshes.build(game.world);
     meshes.gpuManaged = true;
+    bootStep("building the streets around you", 0.45f);
     meshes.streamSync(game.world, game.playerPos(), 30);
-    renderer.upload(meshes);
+    for (int i = 0; i < MeshLibrary::MESH_COUNT; ++i) {   // upload, showing progress now and then
+        if (i % 96 == 0) {
+            char step[64];
+            snprintf(step, sizeof(step), "sending models to the GPU (%d/%d)", i, (int)MeshLibrary::MESH_COUNT);
+            bootStep(step, 0.55f + 0.4f * i / (float)MeshLibrary::MESH_COUNT);
+        }
+        renderer.uploadMesh(meshes, i);
+    }
+    bootStep("models on the GPU", 0.96f);
     for (int c = 0; c < MeshLibrary::CHUNK_COUNT; ++c)
         if (meshes.chunkState[c] == MeshLibrary::CH_READY) { meshes.releaseChunkCpu(c); meshes.chunkState[c] = MeshLibrary::CH_ON_GPU; }
     meshes.releaseGeometry();
     SceUID w = sceKernelCreateThread("chunks", chunkWorker, 0x10000100 + 10, 0x40000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
     if (w >= 0) sceKernelStartThread(w, 0, NULL);
 
+    bootStep("starting the game", 1.0f);
     uint64_t last = sceKernelGetProcessTimeWide();
     Input input;
+    int frame = 0;
     for (;;) {
         uint64_t t = sceKernelGetProcessTimeWide();
         float dt = (float)(t - last) / 1000000.0f;
         last = t;
 
         readInput(input);
+        if (frame < 3) bootStep("frame: update", 1.0f);
         game.update(input, dt);
         if (game.saveRequested) { game.saveRequested = false; writeSave(); }
         static bool lastPerf = false;
@@ -314,10 +360,15 @@ int main() {
         if (audioPort >= 0) sceKernelLockMutex(audioLock, 1, NULL);
         mixer.update(game);
         if (audioPort >= 0) sceKernelUnlockMutex(audioLock, 1);
+        if (frame < 3) bootStep("frame: chunks", 1.0f);
         streamChunks();
+        if (frame < 3) bootStep("frame: scene", 1.0f);
         scene.build(game, meshes, renderer.aspect());
+        if (frame < 3) { screenReady = false; bootStep("frame: draw", 1.0f); }
         renderer.draw(scene, game.cullFlip);
         renderer.flip();
+        if (frame < 3) bootStep("frame: shown", 1.0f);
+        ++frame;
     }
     return 0;
 }

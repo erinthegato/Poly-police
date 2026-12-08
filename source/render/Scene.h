@@ -83,6 +83,8 @@ public:
 
     Scene();
     void build(const Game& game, const MeshLibrary& lib, float aspect);
+    // A plain loading screen (title, what's loading, a progress bar): nothing 3D, just the overlay
+    void buildLoading(const char* step, float progress);
 
     DrawItem items[MAX_ITEMS];
     int itemCount;
