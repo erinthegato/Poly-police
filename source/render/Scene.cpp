@@ -639,6 +639,7 @@ void Scene::addPeds(const Game& g) {
                    Mat4::scale(Vec3(p.height, p.height, p.height));
             walk = run = 0.0f;
         }
+        if (rider) add(MESH_SEATBELT, PASS_INTERIOR, vehicleBody(g.vehicles[p.vehicle]));   // buckled in
         // Lean into turns, like a person carrying momentum.
         float bank = clampf(-p.turnRate * spd * 0.035f, -0.25f, 0.25f);
         Mat4 hip = base * Mat4::translation(Vec3(sway, hipY, 0)) * Mat4::rotationZ(bank) * Mat4::rotationX(tilt);

@@ -40,6 +40,19 @@ bool Game::requestTow(int wreck) {
 }
 
 void Game::manageTow(float dt) {
+    // A rolled car at a crash scene: dispatch sends Hudson Towing without being asked
+    if (pendingTowWreck >= 0) {
+        pendingTowTimer -= dt;
+        if (!vehicles[pendingTowWreck].active) pendingTowWreck = -1;
+        else if (pendingTowTimer <= 0.0f && towStage == 0) {
+            if (requestTow(pendingTowWreck)) {
+                events.radioChirps++;
+                notice(1, "Dispatch: Units at the rollover, Hudson Towing is on the way for the car on its roof.");
+                addCadLog(0, "Tow dispatched for the rollover, plate %s", vehicles[pendingTowWreck].plate);
+            }
+            pendingTowWreck = -1;
+        }
+    }
     if (towStage == 0) return;
     if (towTruck < 0 || !vehicles[towTruck].active) { towStage = 0; towTruck = -1; return; }
     Vehicle& tr = vehicles[towTruck];
@@ -138,10 +151,11 @@ void Game::manageYard(float dt) {
     if (d < 150.0f) {
         Rng r(4711);   // the same cars each visit
         static const int MODELS[6] = {MODEL_SEDAN, MODEL_COUPE, MODEL_SUV, MODEL_COMPACT, MODEL_PICKUP, MODEL_TAXI};
-        static const uint8_t PAINT[6][3] = {{30, 30, 34}, {200, 200, 205}, {120, 20, 24}, {24, 46, 96}, {60, 70, 60}, {150, 120, 70}};
+
         for (int k = 0; k < 8; ++k) {
             int m = MODELS[r.next() % 6];
-            const uint8_t* c = PAINT[r.next() % 6];
+            uint8_t c[3];
+            civilianPaint(r.next(), c);
             float jitter = r.range(-0.15f, 0.15f);
             if (yardCar[k] >= 0 || (yardReleased & (1 << k))) continue;
             bool taken = false;

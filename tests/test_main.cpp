@@ -1533,6 +1533,17 @@ static void testNewCallouts() {
     G->stopPed = G->calloutPed;
     G->resolveStop(ACT_CITE);
     CHECK(G->score > before && G->calloutState == CO_IDLE && G->mistakes == 0, "crash: ticket closes the call, no penalty");
+    // ---- A rollover: the car on its roof gets a tow truck without anyone asking
+    startFresh(31);
+    G->forceCrashScene = 2;
+    forceCallout(CALLOUT_CRASH);
+    G->forceCrashScene = -1;
+    int rolled = -1;
+    for (int v = 0; v < Game::MAX_VEHICLES; ++v) if (G->vehicles[v].active && G->vehicles[v].roofCrush > 0.4f) rolled = v;
+    CHECK(rolled >= 0 && G->pendingTowWreck == rolled, "rollover: the car's roof is crushed, a tow is pending");
+    run(27.0f);
+    printf("  rollover: tow stage %d for vehicle %d\n", G->towStage, G->towWreck);
+    CHECK(G->towStage != 0 && G->towWreck == rolled, "rollover: dispatch sends Hudson Towing by itself");
     // ---- Burglary at night: nobody at work, someone inside
     startFresh(24);
     G->startShift(23 * 60);

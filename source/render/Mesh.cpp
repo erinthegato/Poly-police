@@ -528,6 +528,26 @@ static void buildEffects(MeshLibrary& lib) {
         b.box(Vec3(-0.5f, -0.5f, -1.0f), Vec3(0.5f, 0.5f, 0.0f), true, true);
         b.finish();
     }
+    {   // The partner's seat belt: from the pillar over the outboard shoulder, across the chest to
+        // the buckle by the inboard hip, then back across the lap (cabin space, matches the rider)
+        MeshBuilder b(&lib.edit(MESH_SEATBELT));
+        b.color(84, 86, 92);   // grey webbing, so it reads against the navy uniform
+        auto ribbon = [&](const Vec3& a, const Vec3& c, float w) {
+            Vec3 d = (c - a).normalized(), side = d.cross(Vec3(0.0f, 0.0f, -1.0f));
+            if (side.len() < 0.2f) side = d.cross(Vec3(0.0f, 1.0f, 0.0f));
+            side = side.normalized() * (w * 0.5f);
+            b.quad(a - side, c - side, c + side, a + side);
+            b.quad(a + side, c + side, c - side, a - side);
+        };
+        const Vec3 pts[5] = {Vec3(0.75f, 1.24f, 0.24f), Vec3(0.65f, 1.15f, 0.04f), Vec3(0.50f, 0.96f, -0.08f),
+                             Vec3(0.38f, 0.78f, -0.07f), Vec3(0.30f, 0.66f, -0.03f)};
+        for (int i = 0; i < 4; ++i) ribbon(pts[i], pts[i + 1], 0.048f);
+        ribbon(Vec3(0.30f, 0.66f, -0.05f), Vec3(0.50f, 0.68f, -0.11f), 0.048f);   // lap
+        ribbon(Vec3(0.50f, 0.68f, -0.11f), Vec3(0.71f, 0.64f, -0.04f), 0.048f);
+        b.color(150, 152, 158, MAT_CHROME);   // the buckle
+        b.box(Vec3(0.27f, 0.62f, -0.06f), Vec3(0.33f, 0.70f, 0.0f));
+        b.finish();
+    }
     {   // Cracked windshield: a spider web from an impact point low on the passenger side
         using namespace cabin;
         MeshBuilder b(&lib.edit(MESH_WINDSHIELD_CRACK));
@@ -2414,7 +2434,7 @@ static void buildChunkLod(MeshBuilder& b, const World& world, int a, int s) {
 // ======================================================================== cabin
 namespace cabin {
 static const Screen SCREENS[SCREEN_COUNT] = {
-    {Vec3(0.13f, 0.90f, -0.30f), 0.340f, 0.249f, 536, 392},  // laptop (CAD), low on the console mount
+    {Vec3(0.09f, 0.90f, -0.31f), 0.340f, 0.249f, 536, 392},  // laptop (CAD), low on the console mount, turned toward the driver
     {Vec3(-0.38f, 0.885f, -0.60f), 0.330f, 0.116f, 340, 120}, // gauge cluster
     {Vec3(0.30f, 1.035f, -0.80f), 0.170f, 0.055f, 255, 82},   // radar unit on the dash top
     {Vec3(0.04f, 1.03f, -0.74f), 0.190f, 0.120f, 228, 144},   // GPS in the center of the dash
@@ -2494,13 +2514,13 @@ static void buildInterior(MeshData* m) {
     b.box(Vec3(-0.12f, 0.28f, -0.62f), Vec3(0.22f, 0.62f, 0.45f), true);
     // Laptop mount: pole and keyboard tray
     b.color(50, 50, 54);
-    b.beam(Vec3(0.10f, 0.62f, -0.06f), Vec3(0.13f, 0.77f, -0.18f), 0.035f);
+    b.beam(Vec3(0.06f, 0.62f, -0.06f), Vec3(0.09f, 0.77f, -0.18f), 0.035f);
     b.color(28, 29, 32);
-    b.quad(Vec3(-0.03f, 0.77f, 0.0f), Vec3(0.31f, 0.77f, -0.04f), Vec3(0.29f, 0.79f, -0.24f), Vec3(-0.05f, 0.79f, -0.20f));
+    b.quad(Vec3(-0.07f, 0.77f, 0.0f), Vec3(0.27f, 0.77f, -0.04f), Vec3(0.25f, 0.79f, -0.24f), Vec3(-0.09f, 0.79f, -0.20f));
     b.color(60, 62, 66);
     for (int row = 0; row < 4; ++row)
         for (int k = 0; k < 9; ++k) {
-            float x = -0.02f + k * 0.034f, z = -0.19f + row * 0.04f;
+            float x = -0.06f + k * 0.034f, z = -0.19f + row * 0.04f;
             b.box(Vec3(x, 0.791f, z), Vec3(x + 0.026f, 0.799f, z + 0.03f));
         }
     screenHousing(b, cabin::LAPTOP, 0.015f, 0.012f);

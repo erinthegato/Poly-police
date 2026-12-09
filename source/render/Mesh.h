@@ -114,6 +114,7 @@ enum MeshId {
     MESH_SIDEARM,       // the officer's hands and pistol, first person (camera space: -Z forward, +Y up)
     MESH_TASER,         // the same hands holding the yellow taser
     MESH_WIRE,          // a unit-length thin wire along -Z (taser probes), unlit
+    MESH_SEATBELT,      // the partner's shoulder and lap belt (cabin space, drawn with a rider)
     MESH_WINDSHIELD_CRACK,  // spider-web crack on the inside of the windshield (blended)
     MESH_DOOR,          // shop door (glass in a metal frame), hinge at the origin, 1 m wide
     MESH_RAIN,          // rain streaks in a 24 x 12 x 24 m box (drawn around the camera)

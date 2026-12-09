@@ -599,6 +599,9 @@ public:
     int iaReprimands;     // career total (saved)
     bool pauseSettings = false;   // the pause menu is showing its settings page
     int lastSettingsAction = 0;   // reopen Settings on the item you last changed
+    int forceCrashScene = -1;     // tests: 0 T-bone, 1 rear-end, 2 rollover (-1 = by chance)
+    int pendingTowWreck = -1;     // a rolled car: dispatch sends a tow truck on its own
+    float pendingTowTimer = 0.0f;
     int caseScroll = 0;           // CAD CASES tab: first case / appeal shown
     // ---- The Lieutenant's desk (rank 3+): hand cases to detectives, review footage, add a unit
     int extraUnits;
@@ -825,3 +828,4 @@ private:
 
 const char* modelName(int model);
 void colorName(const uint8_t c[3], char* out, int size);
+void civilianPaint(uint32_t roll, uint8_t out[3]);   // an 80s Vice City paint (or an everyday one)

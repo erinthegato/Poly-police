@@ -1423,7 +1423,7 @@ void Game::startCallout() {
         vehicles[b].health = 0.0f;
         // Three kinds of wreck: a T-bone (caved-in nose into a door side), a rear-end
         // (nose into the trunk) or a rollover (the other car only clipped)
-        int scene = (int)(rng.next() % 3);
+        int scene = forceCrashScene >= 0 ? forceCrashScene : (int)(rng.next() % 3);
         if (scene == 0) {
             vehicles[b].applyCrash(Vehicle::CRASH_HEAD_ON, rng.range(0.4f, 1.0f), rng.next());
             vehicles[a].applyCrash(rng.chance(0.5f) ? Vehicle::CRASH_T_BONED_LEFT : Vehicle::CRASH_T_BONED_RIGHT, rng.range(0.2f, 0.8f), rng.next());
@@ -1434,6 +1434,8 @@ void Game::startCallout() {
         } else {
             vehicles[b].applyCrash(Vehicle::CRASH_ROLLED, rng.range(0.4f, 1.0f), rng.next());
             vehicles[a].applyCrash(Vehicle::CRASH_HEAD_ON, rng.range(0.0f, 0.3f), rng.next());
+            pendingTowWreck = b;          // a car on its roof always gets a hook: dispatch sends one
+            pendingTowTimer = 25.0f;
         }
         vehicles[a].health = rng.range(5.0f, 25.0f);
         vehicles[b].health = 0.0f;

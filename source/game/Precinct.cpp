@@ -476,9 +476,9 @@ void Game::manageBriefing(float dt) {
         lt.waveTimer = 4.5f;
         // The lookout for the shift
         static const int MODELS[6] = {MODEL_SEDAN, MODEL_COUPE, MODEL_SUV, MODEL_COMPACT, MODEL_PICKUP, MODEL_VAN};
-        static const uint8_t PAINT[5][3] = {{30, 30, 34}, {200, 200, 205}, {120, 20, 24}, {24, 46, 96}, {60, 70, 60}};
         boloModel = MODELS[rng.next() % 6];
-        const uint8_t* c = PAINT[rng.next() % 5];
+        uint8_t c[3];
+        civilianPaint(rng.next(), c);
         boloColor[0] = c[0]; boloColor[1] = c[1]; boloColor[2] = c[2];
         makePlate(boloPlate);
         snprintf(boloReason, sizeof(boloReason), "%s", REASONS[rng.next() % 4]);

@@ -18,7 +18,33 @@ void Input::clear() {
 
 const char* modelName(int model) { return vehicleSpec(model).name; }
 
+// Civilian paint: Vice City's 80s colors (teal, hot pink, coral, baby blue, mint...) mixed with
+// everyday black, white and silver. No color grading: it's just the paint.
+static const struct { const char* name; uint8_t r, g, b; int weight; } CIVIL_PAINT[] = {
+    {"teal", 0, 150, 150, 3}, {"pink", 228, 72, 142, 3}, {"coral", 240, 112, 92, 2}, {"baby blue", 120, 180, 232, 3},
+    {"mint green", 140, 212, 172, 2}, {"cream", 236, 226, 190, 3}, {"lavender", 172, 142, 212, 2}, {"orange", 240, 140, 40, 2},
+    {"yellow", 240, 218, 70, 1}, {"maroon", 118, 22, 40, 2}, {"white", 234, 234, 230, 4}, {"black", 26, 26, 30, 4},
+    {"silver", 176, 178, 184, 3}, {"navy", 26, 40, 92, 2}, {"green", 30, 92, 62, 2}, {"tan", 190, 160, 112, 2},
+};
+static const int CIVIL_PAINTS = sizeof(CIVIL_PAINT) / sizeof(CIVIL_PAINT[0]);
+
+void civilianPaint(uint32_t roll, uint8_t out[3]) {
+    int total = 0;
+    for (int i = 0; i < CIVIL_PAINTS; ++i) total += CIVIL_PAINT[i].weight;
+    int r = (int)(roll % (uint32_t)total);
+    for (int i = 0; i < CIVIL_PAINTS; ++i) {
+        if (r < CIVIL_PAINT[i].weight) { out[0] = CIVIL_PAINT[i].r; out[1] = CIVIL_PAINT[i].g; out[2] = CIVIL_PAINT[i].b; return; }
+        r -= CIVIL_PAINT[i].weight;
+    }
+    out[0] = out[1] = out[2] = 200;
+}
+
 void colorName(const uint8_t c[3], char* out, int size) {
+    // One of the paints: its own name (so the radio says "teal coupe", "pink sedan")
+    for (int i = 0; i < CIVIL_PAINTS; ++i) {
+        int dr = c[0] - CIVIL_PAINT[i].r, dg = c[1] - CIVIL_PAINT[i].g, db = c[2] - CIVIL_PAINT[i].b;
+        if (dr * dr + dg * dg + db * db < 18 * 18) { snprintf(out, size, "%s", CIVIL_PAINT[i].name); return; }
+    }
     int r = c[0], g = c[1], b = c[2];
     int mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
     int mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
@@ -1214,9 +1240,8 @@ int Game::spawnVehicle(int model, const Node& from, const Node& to, float along,
     Vec2 pos = a + d * along + d.right() * World::LANE_OFFSET;
     Vehicle& car = vehicles[v];
     car.reset(model, pos, dirHeading(d));
-    static const uint8_t paints[8][3] = {{30, 30, 34}, {200, 200, 205}, {120, 20, 24}, {24, 46, 96},
-                                         {140, 140, 145}, {60, 70, 60}, {230, 230, 228}, {90, 60, 30}};
-    const uint8_t* c = paints[rng.next() % 8];
+    uint8_t c[3];
+    civilianPaint(rng.next(), c);
     if (model == MODEL_TAXI) { car.color[0] = 240; car.color[1] = 190; car.color[2] = 20; }
     else if (isPoliceModel(model) || model == MODEL_BUS || model == MODEL_AMBULANCE) { car.color[0] = car.color[1] = car.color[2] = 235; }
     else if (model == MODEL_FIRETRUCK) { car.color[0] = 185; car.color[1] = 18; car.color[2] = 22; }
