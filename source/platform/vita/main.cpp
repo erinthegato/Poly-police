@@ -17,6 +17,9 @@
 
 #include "../../game/Game.h"
 #include "../../game/Build.h"
+#include "../common/VpkUpdate.h"
+#include <psp2/appmgr.h>
+#include <psp2/io/dirent.h>
 #include "../../game/Audio.h"
 #include "../../render/Scene.h"
 #include "../../render/Touch.h"
@@ -253,6 +256,74 @@ static void bootStep(const char* step, float progress) {
     }
 }
 
+// ------------------------------------------------------------------ updates from an iPhone
+// The iOS Shortcut downloads the newest polypolice.vpk and sends it to VitaDrop, which saves it in
+// ux0:data/VitaDrop (as "polypolice (1).vpk" and so on if older copies are still there). At the
+// next start the game unpacks the newest one over itself and restarts into the new build.
+static const char* DROP_DIR = "ux0:data/VitaDrop";
+static int vitaMkdir(const char* path) { return sceIoMkdir(path, 0777); }
+
+static bool isUpdateName(const char* n) {
+    size_t l = strlen(n);
+    return strncmp(n, "polypolice", 10) == 0 && l > 4 && strcmp(n + l - 4, ".vpk") == 0;
+}
+
+static void installDroppedUpdate() {
+    SceUID d = sceIoDopen(DROP_DIR);
+    if (d < 0) return;
+    char best[256] = "";
+    SceDateTime bestTime;
+    memset(&bestTime, 0, sizeof(bestTime));
+    SceIoDirent e;
+    while (sceIoDread(d, &e) > 0) {
+        if (SCE_S_ISDIR(e.d_stat.st_mode) || !isUpdateName(e.d_name)) continue;
+        const SceDateTime& t = e.d_stat.st_mtime;
+        bool newer = false;
+        if (t.year != bestTime.year) newer = t.year > bestTime.year;
+        else if (t.month != bestTime.month) newer = t.month > bestTime.month;
+        else if (t.day != bestTime.day) newer = t.day > bestTime.day;
+        else if (t.hour != bestTime.hour) newer = t.hour > bestTime.hour;
+        else if (t.minute != bestTime.minute) newer = t.minute > bestTime.minute;
+        else if (t.second != bestTime.second) newer = t.second > bestTime.second;
+        if (newer || !best[0]) { snprintf(best, sizeof(best), "%s", e.d_name); bestTime = t; }
+    }
+    sceIoDclose(d);
+    if (!best[0]) return;
+    char path[320], msg[256], line[400];
+    snprintf(path, sizeof(path), "%s/%s", DROP_DIR, best);
+    snprintf(line, sizeof(line), "installing the update sent from your iPhone (%s)", best);
+    bootStep(line, 0.0f);
+    int n = applyVpkUpdate(path, "ux0:app/PPOL00027", "PPOL00027", vitaMkdir, msg, sizeof(msg));
+    snprintf(line, sizeof(line), "update: %s", msg);
+    bootStep(line, 0.0f);
+    if (n > 0) {
+        // Done: clear out every copy VitaDrop kept, then start again in the new build
+        d = sceIoDopen(DROP_DIR);
+        if (d >= 0) {
+            while (sceIoDread(d, &e) > 0) {
+                if (!isUpdateName(e.d_name)) continue;
+                char p2[320];
+                snprintf(p2, sizeof(p2), "%s/%s", DROP_DIR, e.d_name);
+                sceIoRemove(p2);
+            }
+            sceIoDclose(d);
+        }
+        bootStep("update installed, restarting into the new build", 0.0f);
+        sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
+        return;   // only if the restart didn't happen: carry on with this build
+    }
+    // Couldn't install it: keep it out of the way so it isn't tried at every start
+    char failed[340];
+    snprintf(failed, sizeof(failed), "%s.failed", path);
+    sceIoRename(path, failed);
+    FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
+    if (f) {
+        fprintf(f, "The update from your iPhone couldn't be installed: %s\n"
+                   "Install %s.failed with VitaShell instead.\n", msg, path);
+        fclose(f);
+    }
+}
+
 // ------------------------------------------------------------------ main
 int main() {
     scePowerSetArmClockFrequency(444);
@@ -268,6 +339,7 @@ int main() {
     sceIoMkdir("ux0:data/PolyPolice", 0777);
     sceIoRemove("ux0:data/PolyPolice/boot_log.txt");   // a fresh log every start
     bootStep("starting (build " PP_BUILD ")", 0.0f);
+    installDroppedUpdate();   // a new build sent from the iPhone? (before anything else, so it can fix a broken one)
     SceIoStat st;
     if (sceIoGetstat("ur0:data/libshacccg.suprx", &st) < 0 && sceIoGetstat("ur0:data/external/libshacccg.suprx", &st) < 0) {
         sceIoMkdir("ux0:data/PolyPolice", 0777);

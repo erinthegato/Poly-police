@@ -10,6 +10,7 @@ vdpm vitashark || true
 vdpm mathneon || true
 vdpm SceShaccCgExt || true
 vdpm taihen || true
+vdpm zlib || true   # unpacking an update VPK sent from an iPhone (VitaDrop)
 # vitaGL itself, built from source so we get the current version
 if [ ! -f "$VITASDK/arm-vita-eabi/lib/libvitaGL.a" ] || [ "$VITAGL_FROM_SOURCE" = "1" ]; then
   rm -rf /tmp/vitaGL

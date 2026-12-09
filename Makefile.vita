@@ -9,7 +9,7 @@ TITLE    := Poly Police
 TITLEID  := PPOL00027
 TARGET   := polypolice
 
-SOURCES  := source/game source/render source/platform/vita
+SOURCES  := source/game source/render source/platform/vita source/platform/common
 CPPFILES := $(foreach dir,$(SOURCES),$(wildcard $(dir)/*.cpp))
 OBJS     := $(patsubst %.cpp,build-vita/%.o,$(CPPFILES))
 
@@ -24,7 +24,7 @@ LDFLAGS := -Wl,--defsym,__sce_headroom=0x4000
 LIBS := -lvitaGL -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
         -lSceCommonDialog_stub -lSceGxm_stub -lSceDisplay_stub -lSceAppMgr_stub -lSceSysmodule_stub \
         -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub -lScePower_stub -lSceRtc_stub -lSceIofilemgr_stub \
-        -lstdc++ -lc -lm
+        -lz -lstdc++ -lc -lm
 
 MUSIC := $(wildcard pkgfiles/USRDIR/music/*.adp)
 VOICES := $(wildcard pkgfiles/USRDIR/voices.bin)

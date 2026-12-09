@@ -120,6 +120,19 @@ logged in `install_vita_log.txt` next to the installer.
 build). It shows why the game stopped, the call chain, and the system function it died in
 (`pip install capstone` for the instructions; `--db path/to/vita-headers/db/360` for every name).
 
+**Update from an iPhone (iOS Shortcut + VitaDrop):** with VitaDrop open on the Vita, one tap on
+the iPhone sends the newest build; the game installs it by itself the next time you start it (it
+unpacks the newest `ux0:data/VitaDrop/polypolice*.vpk` over itself and restarts; needs unsafe
+homebrew enabled in HENkaku settings, like VitaShell). Make the Shortcut once in the Shortcuts app:
+
+1. **Text**: your Vita's IP as VitaDrop shows it (just the numbers, like `192.168.1.23`).
+2. **Get Contents of URL**: `https://github.com/erinthegato/Poly-police/releases/download/latest/polypolice.vpk`
+3. **Get Contents of URL**: `http://`*Text*`:8080/upload?name=polypolice.vpk` — tap *Show More*:
+   Method **POST**, Request Body **File**, File = *Contents of URL* (from step 2).
+4. **Show Notification**: "Sent. Start Poly Police on the Vita to install it."
+
+The first install still goes through VitaShell once (or `INSTALL_VITA.bat`).
+
 **Install by hand:** install `polypolice.vpk` with VitaShell. The shaders are compiled on the Vita
 when the game starts, which needs `ur0:data/libshacccg.suprx`. Most vitaGL games need it too;
 if you don't have it, extract it once with ShaRKF00D.

@@ -7,15 +7,20 @@ GAME := $(wildcard source/game/*.cpp)
 RENDER := $(wildcard source/render/*.cpp)
 
 .PHONY: test preview clean
-test: build/pc_tests build/pc_render
+test: build/pc_tests build/pc_render build/pc_vpk
 	./build/pc_tests
 	./build/pc_render
+	python3 tests/make_vpk_fixture.py build/fixture.vpk build/fixture_other.vpk
+	./build/pc_vpk build/fixture.vpk build/fixture_other.vpk
 
 build/pc_tests: tests/test_main.cpp $(GAME) | build
 	$(CXX) $(CXXFLAGS) -fsanitize=address,undefined -o $@ tests/test_main.cpp $(GAME) -lm
 
 build/pc_render: tests/test_render.cpp $(GAME) $(RENDER) | build
 	$(CXX) $(CXXFLAGS) -o $@ tests/test_render.cpp $(GAME) $(RENDER) -lm
+
+build/pc_vpk: tests/test_vpk.cpp source/platform/common/VpkUpdate.cpp | build
+	$(CXX) $(CXXFLAGS) -o $@ tests/test_vpk.cpp source/platform/common/VpkUpdate.cpp -lz
 
 build/softrender: tests/softrender.cpp $(GAME) $(RENDER) | build
 	$(CXX) $(CXXFLAGS) -o $@ tests/softrender.cpp $(GAME) $(RENDER) -lm
