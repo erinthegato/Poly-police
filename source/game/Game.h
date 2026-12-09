@@ -202,7 +202,7 @@ enum MenuAction {
     ACT_IV_CHARGE, ACT_IV_DEAL, ACT_IV_PRESS, ACT_IV_END, ACT_REPORT_SAVE, ACT_REPORT_SIGN_OFF, ACT_REPORT_INFO,
     ACT_SPARE_CAR, ACT_TOW, ACT_SGT_BACKUP, ACT_SGT_CALL, ACT_SGT_PERIMETER, ACT_COURT_GO, ACT_COURT_A0, ACT_COURT_A1, ACT_COURT_A2,
     ACT_IA_HONEST, ACT_IA_DEFEND, ACT_IA_REP, ACT_IA_REP_TALK, ACT_DESK_CASE, ACT_DESK_FOOTAGE, ACT_DESK_UNIT,
-    ACT_APPEAL_A0, ACT_APPEAL_A1, ACT_APPEAL_A2, ACT_SETTINGS, ACT_SETTINGS_BACK
+    ACT_APPEAL_A0, ACT_APPEAL_A1, ACT_APPEAL_A2, ACT_SETTINGS, ACT_SETTINGS_BACK, ACT_UPDATES, ACT_UPDATE_INSTALL
 };
 
 struct MenuItem { char text[64]; int action; bool enabled; };
@@ -599,6 +599,19 @@ public:
     int iaReprimands;     // career total (saved)
     bool pauseSettings = false;   // the pause menu is showing its settings page
     int lastSettingsAction = 0;   // reopen Settings on the item you last changed
+    // Builds: what's newest on GitHub (the Vita edition asks at startup) and the last update
+    // installed from the iPhone. Shown on the pause menu's Updates page.
+    bool pauseUpdates = false;          // the pause menu is showing its Updates page
+    char newestBuild[16] = "";          // newest release's commit (7 chars), "" = not known
+    int updateCheck = 0;                // 0 not asked, 1 asking, 2 up to date, 3 newer out, 4 couldn't reach GitHub,
+                                        // 5 downloading the newer build, 6 downloaded (installs at the next start), 7 download failed
+    float updateProgress = 0.0f;        // 0..1 while downloading
+    bool installRequested = false;      // "Install now": the Vita side saves, installs and restarts
+    void onUpdateProgress(float done);  // the Vita is downloading the newer build by itself
+    void onUpdateDownloaded(bool ok);
+    char lastUpdateNote[96] = "";       // "polypolice.vpk, Dec 9 01:12" (from ux0:data/PolyPolice/last_update.txt)
+    void onUpdateCheck(const char* releaseSha);   // nullptr / "" = GitHub couldn't be reached
+    void openUpdatesMenu();
     int forceCrashScene = -1;     // tests: 0 T-bone, 1 rear-end, 2 rollover (-1 = by chance)
     int pendingTowWreck = -1;     // a rolled car: dispatch sends a tow truck on its own
     float pendingTowTimer = 0.0f;

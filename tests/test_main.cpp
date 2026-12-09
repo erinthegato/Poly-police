@@ -1442,6 +1442,43 @@ static void testWeatherAndShifts() {
     CHECK(G->menu.id == MENU_PAUSE && G->pauseSettings, "settings open on their own page (still paused)");
     tap(&Input::circle);
     CHECK(G->menu.id == MENU_PAUSE && !G->pauseSettings, "Circle goes back to the pause menu");
+    {   // The Updates page: this build, the newest on GitHub, the last update from the iPhone
+        G->onUpdateCheck("0000000ffff");
+        CHECK(G->updateCheck == 2 || G->updateCheck == 3, "the update check is recorded");   // "dev build" here: nothing to compare
+        G->onUpdateCheck("");
+        CHECK(G->updateCheck == 4, "no answer from GitHub: said so");
+        snprintf(G->lastUpdateNote, sizeof(G->lastUpdateNote), "polypolice.vpk, Dec 9 01:12");
+        selectAction(ACT_UPDATES);
+        bool shows = false;
+        for (int i = 0; i < G->menu.count; ++i) if (strstr(G->menu.items[i].text, "Dec 9 01:12")) shows = true;
+        CHECK(G->menu.id == MENU_PAUSE && G->pauseUpdates && shows, "the Updates page shows the last update installed");
+        bool installBtn = false;
+        for (int i = 0; i < G->menu.count; ++i) if (G->menu.items[i].action == ACT_UPDATE_INSTALL) installBtn = true;
+        CHECK(!installBtn, "nothing downloaded: no Install button");
+        // The Vita downloads a newer build by itself
+        G->updateCheck = 3;
+        snprintf(G->newestBuild, sizeof(G->newestBuild), "abc1234");
+        G->onUpdateProgress(0.42f);
+        CHECK(G->updateCheck == 5 && G->updateProgress > 0.41f, "downloading: progress recorded");
+        bool pct = false;
+        for (int i = 0; i < G->menu.count; ++i) if (strstr(G->menu.items[i].text, "Install now")) pct = true;
+        CHECK(!pct, "no Install while downloading");
+        G->onUpdateDownloaded(true);
+        CHECK(G->updateCheck == 6 && G->pauseUpdates, "downloaded: ready, page refreshed");
+        int at = -1;
+        for (int i = 0; i < G->menu.count; ++i) if (G->menu.items[i].action == ACT_UPDATE_INSTALL) at = i;
+        CHECK(at >= 0, "the Install now button appears");
+        selectAction(ACT_UPDATE_INSTALL);
+        CHECK(G->installRequested && G->saveRequested, "Install now: save first, then the Vita installs");
+        G->installRequested = false; G->saveRequested = false;
+        G->updateCheck = 5;
+        G->onUpdateDownloaded(false);
+        CHECK(G->updateCheck == 7, "a failed download is said");
+        G->updateCheck = 2;
+        G->openUpdatesMenu();
+        tap(&Input::circle);
+        CHECK(!G->pauseUpdates && G->menu.items[G->menu.selected].action == ACT_UPDATES, "Circle: back to the pause menu, on Updates");
+    }
     {   // Settings reopen on the item you last changed
         bool music = G->musicOn;
         selectAction(ACT_TOGGLE_MUSIC);

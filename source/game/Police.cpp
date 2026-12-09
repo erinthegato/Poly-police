@@ -720,12 +720,21 @@ void Game::openRadioMenu() {
 void Game::openPauseMenu() {
     menu.id = MENU_PAUSE;
     pauseSettings = false;
+    pauseUpdates = false;
     menu.selected = 0;
     menu.count = 0;
     snprintf(menu.title, sizeof(menu.title), "Paused - %s, HCPD   (shift %d, %d h on the job)", rankName(rank), shiftsWorked, (int)(careerSeconds / 3600.0f));
     addMenuItem("Resume", ACT_RESUME, true);
     addMenuItem("Respawn at the precinct", ACT_RESPAWN, true);
     addMenuItem("Settings: car, paint, partner, weather, sound, display", ACT_SETTINGS, true);
+    {
+        char t[64];
+        if (updateCheck == 6) snprintf(t, sizeof(t), "Updates: new build %s downloaded - install it", newestBuild);
+        else if (updateCheck == 5) snprintf(t, sizeof(t), "Updates: downloading the new build (%d%%)", (int)(updateProgress * 100.0f));
+        else if (updateCheck == 3) snprintf(t, sizeof(t), "Updates: a newer build is out!");
+        else snprintf(t, sizeof(t), "Updates: your build and the newest");
+        addMenuItem(t, ACT_UPDATES, true);
+    }
     addMenuItem("Start a day shift (08:00)", ACT_SHIFT_DAY, true);
     addMenuItem("Start a night shift (22:00)", ACT_SHIFT_NIGHT, true);
     addMenuItem("Drive R2/L2  Circle lights  L3 siren  L1 pull over  R1 CAD", ACT_NONE, false);
@@ -733,8 +742,65 @@ void Game::openPauseMenu() {
     addMenuItem("Build: " PP_BUILD, ACT_NONE, false);
 }
 
+void Game::onUpdateCheck(const char* releaseSha) {
+    if (!releaseSha || !releaseSha[0]) { updateCheck = 4; return; }
+    snprintf(newestBuild, sizeof(newestBuild), "%.7s", releaseSha);
+    // PP_BUILD is "abc1234 2026-12-09" (or "dev build" locally: nothing to compare)
+    const char* mine = PP_BUILD;
+    bool dev = strncmp(mine, "dev", 3) == 0;
+    bool same = !dev && strncmp(mine, newestBuild, 7) == 0;
+    updateCheck = same || dev ? 2 : 3;
+    // The Vita downloads it by itself next (onUpdateProgress); no notice until it's ready
+}
+
+void Game::onUpdateProgress(float done) {
+    if (updateCheck != 3 && updateCheck != 5) return;
+    updateCheck = 5;
+    updateProgress = done < 0.0f ? 0.0f : done > 1.0f ? 1.0f : done;
+}
+
+void Game::onUpdateDownloaded(bool ok) {
+    if (ok) {
+        updateCheck = 6;
+        updateProgress = 1.0f;
+        notice(2, "Poly Police build %s is downloaded. It installs the next time you start the game (or Pause > Updates > Install now).", newestBuild);
+    } else {
+        updateCheck = 7;
+        notice(1, "The new build (%s) couldn't be downloaded. The game tries again at the next start.", newestBuild);
+    }
+    if (pauseUpdates) openUpdatesMenu();   // the page is open: show it straight away
+}
+
+void Game::openUpdatesMenu() {
+    menu.id = MENU_PAUSE;
+    pauseSettings = false;
+    pauseUpdates = true;
+    menu.selected = 0;
+    menu.count = 0;
+    snprintf(menu.title, sizeof(menu.title), "Updates   (Circle: back)");
+    char t[64];
+    snprintf(t, sizeof(t), "This build: %s", PP_BUILD);
+    addMenuItem(t, ACT_NONE, false);
+    if (updateCheck == 3) snprintf(t, sizeof(t), "Newest on GitHub: %s  -  newer, getting it", newestBuild);
+    else if (updateCheck == 5) snprintf(t, sizeof(t), "Newest on GitHub: %s  -  downloading %d%%", newestBuild, (int)(updateProgress * 100.0f));
+    else if (updateCheck == 6) snprintf(t, sizeof(t), "Newest on GitHub: %s  -  downloaded, ready", newestBuild);
+    else if (updateCheck == 7) snprintf(t, sizeof(t), "Newest on GitHub: %s  -  download failed", newestBuild);
+    else if (updateCheck == 2) snprintf(t, sizeof(t), "Newest on GitHub: %s  -  you're up to date", newestBuild[0] ? newestBuild : "this one");
+    else if (updateCheck == 1) snprintf(t, sizeof(t), "Newest on GitHub: checking...");
+    else if (updateCheck == 4) snprintf(t, sizeof(t), "Newest on GitHub: couldn't reach GitHub");
+    else snprintf(t, sizeof(t), "Newest on GitHub: not checked");
+    addMenuItem(t, ACT_NONE, false);
+    snprintf(t, sizeof(t), "Last update installed: %s", lastUpdateNote[0] ? lastUpdateNote : "none yet");
+    addMenuItem(t, ACT_NONE, false);
+    if (updateCheck == 6) addMenuItem("Install now (saves, installs, restarts)", ACT_UPDATE_INSTALL, true);
+    addMenuItem("The game checks GitHub by itself over Wi-Fi and downloads", ACT_NONE, false);
+    addMenuItem("new builds; they install the next time you start it.", ACT_NONE, false);
+    addMenuItem("Back", ACT_SETTINGS_BACK, true);
+}
+
 void Game::openSettingsMenu() {
     menu.id = MENU_PAUSE;
+    pauseUpdates = false;
     pauseSettings = true;
     menu.selected = 0;
     menu.count = 0;
@@ -783,10 +849,11 @@ void Game::handleMenu() {
             if (menu.items[i].enabled) { menu.selected = i; break; }
         }
     }
-    if (menu.id == MENU_PAUSE && pauseSettings && pressed(&Input::circle)) {   // settings: Circle goes back
+    if (menu.id == MENU_PAUSE && (pauseSettings || pauseUpdates) && pressed(&Input::circle)) {   // a page: Circle goes back
         inputEaten = true;
+        bool fromUpdates = pauseUpdates;
         openPauseMenu();
-        selectMenuAction(ACT_SETTINGS);
+        selectMenuAction(fromUpdates ? ACT_UPDATES : ACT_SETTINGS);
         return;
     }
     if (pressed(&Input::circle) || (menu.id == MENU_PAUSE && pressed(&Input::start))) {
@@ -1109,9 +1176,19 @@ void Game::doAction(int action) {
         openSettingsMenu();
         if (lastSettingsAction) selectMenuAction(lastSettingsAction);
         return;
-    case ACT_SETTINGS_BACK:
+    case ACT_SETTINGS_BACK: {
+        bool fromUpdates = pauseUpdates;
         openPauseMenu();
-        selectMenuAction(ACT_SETTINGS);
+        selectMenuAction(fromUpdates ? ACT_UPDATES : ACT_SETTINGS);
+        return;
+    }
+    case ACT_UPDATE_INSTALL:
+        saveRequested = true;
+        installRequested = true;
+        return;
+    case ACT_UPDATES:
+        openUpdatesMenu();
+        selectMenuAction(ACT_SETTINGS_BACK);
         return;
     case ACT_SHIFT_DAY:
     case ACT_SHIFT_NIGHT:

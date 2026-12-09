@@ -18,6 +18,7 @@
 #include "../../game/Game.h"
 #include "../../game/Build.h"
 #include "../common/VpkUpdate.h"
+#include "UpdateCheck.h"
 #include <psp2/appmgr.h>
 #include <psp2/io/dirent.h>
 #include "../../game/Audio.h"
@@ -256,11 +257,12 @@ static void bootStep(const char* step, float progress) {
     }
 }
 
-// ------------------------------------------------------------------ updates from an iPhone
-// The iOS Shortcut downloads the newest polypolice.vpk and sends it to VitaDrop, which saves it in
-// ux0:data/VitaDrop (as "polypolice (1).vpk" and so on if older copies are still there). At the
-// next start the game unpacks the newest one over itself and restarts into the new build.
-static const char* DROP_DIR = "ux0:data/VitaDrop";
+// ------------------------------------------------------------------ installing updates
+// Two ways a new build arrives: the game downloads it from GitHub by itself (UpdateCheck.cpp,
+// into UPDATE_DIR), or the iOS Shortcut sends it to VitaDrop (ux0:data/VitaDrop, as
+// "polypolice (1).vpk" and so on if older copies are still there). At the next start the game
+// unpacks the newest one over itself and restarts into the new build.
+static const char* VITADROP_DIR = "ux0:data/VitaDrop";
 static int vitaMkdir(const char* path) { return sceIoMkdir(path, 0777); }
 
 static bool isUpdateName(const char* n) {
@@ -268,8 +270,10 @@ static bool isUpdateName(const char* n) {
     return strncmp(n, "polypolice", 10) == 0 && l > 4 && strcmp(n + l - 4, ".vpk") == 0;
 }
 
-static void installDroppedUpdate() {
-    SceUID d = sceIoDopen(DROP_DIR);
+// dir: where to look; from: said in the log and on the Updates page. Returns only if nothing
+// was installed (a successful install restarts the game).
+static void installUpdateFrom(const char* dir, const char* from) {
+    SceUID d = sceIoDopen(dir);
     if (d < 0) return;
     char best[256] = "";
     SceDateTime bestTime;
@@ -290,23 +294,30 @@ static void installDroppedUpdate() {
     sceIoDclose(d);
     if (!best[0]) return;
     char path[320], msg[256], line[400];
-    snprintf(path, sizeof(path), "%s/%s", DROP_DIR, best);
-    snprintf(line, sizeof(line), "installing the update sent from your iPhone (%s)", best);
+    snprintf(path, sizeof(path), "%s/%s", dir, best);
+    snprintf(line, sizeof(line), "installing the update %s (%s)", from, best);
     bootStep(line, 0.0f);
     int n = applyVpkUpdate(path, "ux0:app/PPOL00027", "PPOL00027", vitaMkdir, msg, sizeof(msg));
     snprintf(line, sizeof(line), "update: %s", msg);
     bootStep(line, 0.0f);
     if (n > 0) {
-        // Done: clear out every copy VitaDrop kept, then start again in the new build
-        d = sceIoDopen(DROP_DIR);
+        // Done: clear out every copy kept there, then start again in the new build
+        d = sceIoDopen(dir);
         if (d >= 0) {
             while (sceIoDread(d, &e) > 0) {
-                if (!isUpdateName(e.d_name)) continue;
+                if (!isUpdateName(e.d_name) && strcmp(e.d_name, "build.txt") != 0) continue;
                 char p2[320];
-                snprintf(p2, sizeof(p2), "%s/%s", DROP_DIR, e.d_name);
+                snprintf(p2, sizeof(p2), "%s/%s", dir, e.d_name);
                 sceIoRemove(p2);
             }
             sceIoDclose(d);
+        }
+        {   // for the pause menu's Updates page
+            SceDateTime now;
+            sceRtcGetCurrentClockLocalTime(&now);
+            static const char* MON[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+            FILE* nf = fopen("ux0:data/PolyPolice/last_update.txt", "w");
+            if (nf) { fprintf(nf, "%s, %s %d %02d:%02d", from, MON[(now.month + 11) % 12], now.day, now.hour, now.minute); fclose(nf); }
         }
         bootStep("update installed, restarting into the new build", 0.0f);
         sceAppMgrLoadExec("app0:eboot.bin", NULL, NULL);
@@ -318,8 +329,8 @@ static void installDroppedUpdate() {
     sceIoRename(path, failed);
     FILE* f = fopen("ux0:data/PolyPolice/error.txt", "w");
     if (f) {
-        fprintf(f, "The update from your iPhone couldn't be installed: %s\n"
-                   "Install %s.failed with VitaShell instead.\n", msg, path);
+        fprintf(f, "The update %s couldn't be installed: %s\n"
+                   "Install %s.failed with VitaShell instead.\n", from, msg, path);
         fclose(f);
     }
 }
@@ -339,7 +350,10 @@ int main() {
     sceIoMkdir("ux0:data/PolyPolice", 0777);
     sceIoRemove("ux0:data/PolyPolice/boot_log.txt");   // a fresh log every start
     bootStep("starting (build " PP_BUILD ")", 0.0f);
-    installDroppedUpdate();   // a new build sent from the iPhone? (before anything else, so it can fix a broken one)
+    // A new build downloaded by the game itself, or sent from the iPhone? Install it before
+    // anything else, so an update can fix a broken build
+    installUpdateFrom(UPDATE_DIR, "downloaded by the game");
+    installUpdateFrom(VITADROP_DIR, "sent from the iPhone");
     SceIoStat st;
     if (sceIoGetstat("ur0:data/libshacccg.suprx", &st) < 0 && sceIoGetstat("ur0:data/external/libshacccg.suprx", &st) < 0) {
         sceIoMkdir("ux0:data/PolyPolice", 0777);
@@ -418,6 +432,16 @@ int main() {
     SceUID w = sceKernelCreateThread("chunks", chunkWorker, 0x10000100 + 10, 0x40000, 0, SCE_KERNEL_CPU_MASK_USER_1, NULL);
     if (w >= 0) sceKernelStartThread(w, 0, NULL);
 
+    {   // the last update installed from the iPhone (Updates page)
+        FILE* nf = fopen("ux0:data/PolyPolice/last_update.txt", "r");
+        if (nf) {
+            size_t n = fread(game.lastUpdateNote, 1, sizeof(game.lastUpdateNote) - 1, nf);
+            game.lastUpdateNote[n] = 0;
+            fclose(nf);
+        }
+    }
+    startUpdateCheck(PP_BUILD);   // which build is newest on GitHub, and download it if newer (in the background)
+    game.updateCheck = 1;
     bootStep("starting the game", 1.0f);
     uint64_t last = sceKernelGetProcessTimeWide();
     Input input;
@@ -428,9 +452,25 @@ int main() {
         last = t;
 
         readInput(input);
+        if (game.updateCheck == 1) {
+            char sha[48];
+            int r = pollUpdateCheck(sha, sizeof(sha));
+            if (r != 0) game.onUpdateCheck(r > 0 ? sha : "");
+        }
+        if (game.updateCheck == 3 || game.updateCheck == 5) {
+            float p;
+            int r = pollUpdateDownload(&p);
+            if (r != 0) game.onUpdateDownloaded(r > 0);
+            else if (p >= 0.0f) game.onUpdateProgress(p);
+        }
         if (frame < 3) bootStep("frame: update", 1.0f);
         game.update(input, dt);
         if (game.saveRequested) { game.saveRequested = false; writeSave(); }
+        if (game.installRequested) {   // Pause > Updates > Install now (the game was just saved)
+            game.installRequested = false;
+            installUpdateFrom(UPDATE_DIR, "downloaded by the game");   // restarts into the new build
+            game.onUpdateDownloaded(false);   // only if it couldn't be installed
+        }
         static bool lastPerf = false;
         if (game.perfMode != lastPerf) { applyBudgets(game.perfMode); lastPerf = game.perfMode; }
         Scene::touchHint = touch.taps() < 8 ? 1.0f : 0.0f;

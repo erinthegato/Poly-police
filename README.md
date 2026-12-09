@@ -120,7 +120,15 @@ logged in `install_vita_log.txt` next to the installer.
 build). It shows why the game stopped, the call chain, and the system function it died in
 (`pip install capstone` for the instructions; `--db path/to/vita-headers/db/360` for every name).
 
-**Update from an iPhone (iOS Shortcut + VitaDrop):** with VitaDrop open on the Vita, one tap on
+**Updates by itself:** when the Vita is on Wi-Fi, the game asks GitHub which build is newest a
+few seconds after it starts. If it's newer, it downloads it in the background while you play
+(`ux0:data/PolyPolice/update/polypolice.vpk`; Pause > Updates shows the progress). The new build
+installs the next time you start the game, or right away with Pause > Updates > **Install now**
+(it saves first, then restarts into the new build). Needs unsafe homebrew enabled in HENkaku
+settings, like VitaShell. A build that fails to install is kept as `.failed` and explained in
+`ux0:data/PolyPolice/error.txt`.
+
+**Update from an iPhone (iOS Shortcut + VitaDrop):** still works, for when the Vita has no Internet. with VitaDrop open on the Vita, one tap on
 the iPhone sends the newest build; the game installs it by itself the next time you start it (it
 unpacks the newest `ux0:data/VitaDrop/polypolice*.vpk` over itself and restarts; needs unsafe
 homebrew enabled in HENkaku settings, like VitaShell). Make the Shortcut once in the Shortcuts app:

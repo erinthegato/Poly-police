@@ -68,6 +68,7 @@ jobs:
         with:
           tag_name: latest
           name: Latest build
+          body: "build ${{ github.sha }}"
           prerelease: true
           fail_on_unmatched_files: false
           files: |
