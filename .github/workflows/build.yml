@@ -27,7 +27,7 @@ jobs:
           name: preview-screenshots
           path: preview/
 
-  # Compile the Cg shaders with PSL1GHT's cgcomp (needs NVIDIA's Cg toolkit).
+  # The Vita shaders: up to date, created as Cg, varyings line up, compile with NVIDIA's Cg compiler.
   shaders:
     runs-on: ubuntu-24.04
     steps:
@@ -36,50 +36,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y nvidia-cg-toolkit
-      - name: Build cgcomp
-        run: |
-          git clone --depth 1 https://github.com/ps3dev/PSL1GHT.git /tmp/psl1ght
-          make -C /tmp/psl1ght/tools/cgcomp
-          ls -l /tmp/psl1ght/tools/cgcomp/cgcomp
-      - name: Compile shaders
-        run: |
-          mkdir -p shaders/compiled
-          for f in shaders/*.vcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -v "$f" "shaders/compiled/$(basename "${f%.vcg}").vpo"; done
-          for f in shaders/*.fcg; do /tmp/psl1ght/tools/cgcomp/cgcomp -f "$f" "shaders/compiled/$(basename "${f%.fcg}").fpo"; done
-          ls -l shaders/compiled
       - name: Check the Vita shaders (Cg syntax, varyings, created as Cg in the renderer)
         run: python3 tools/check_vita_shaders.py
-      - uses: actions/upload-artifact@v4
-        with:
-          name: compiled-shaders
-          path: shaders/compiled/
 
-  # Build the PS3 executable and installable .pkg inside a PS3 toolchain container.
-  ps3:
-    needs: shaders
-    runs-on: ubuntu-24.04
-    container: hldtux/ps3dev:latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: compiled-shaders
-          path: shaders/compiled
-      - name: Build
-        run: |
-          echo "#define PP_BUILD \"$(echo $GITHUB_SHA | cut -c1-7) $(date -u +%Y-%m-%d)\"" > source/game/BuildStamp.h
-          export PS3DEV=/usr/local/ps3dev
-          export PSL1GHT=$PS3DEV
-          export PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
-          make pkg
-          ls -l *.self *.pkg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: polypolice-ps3
-          path: |
-            polypolice.pkg
-            polypolice.gnpdrm.pkg
-            polypolice.self
+  # The PS3 edition isn't built any more (Vita only, Dec 2026); its code stays in source/platform/ps3.
 
   # PS Vita edition (vitasdk + vitaGL) as an installable .vpk.
   vita:
@@ -95,17 +55,13 @@ jobs:
           name: polypolice-vita
           path: polypolice.vpk
 
-  # Every push to main updates a "latest" pre-release with the newest packages.
+  # Every push to main updates a "latest" pre-release with the newest Vita package.
   release:
-    needs: [test, ps3, vita]
-    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.test.result == 'success' && needs.ps3.result == 'success'
+    needs: [test, shaders, vita]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.test.result == 'success' && needs.vita.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
-        with:
-          name: polypolice-ps3
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           name: polypolice-vita
       - uses: softprops/action-gh-release@v2
@@ -115,6 +71,4 @@ jobs:
           prerelease: true
           fail_on_unmatched_files: false
           files: |
-            polypolice.pkg
-            polypolice.self
             polypolice.vpk
